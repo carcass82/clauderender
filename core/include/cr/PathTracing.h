@@ -329,7 +329,8 @@ CR_HD inline uint32_t PtShadePixel(const PtSceneView& scene, const PtView& view,
 
     glm::vec3 l = PtTracePath(scene, ray, rng);
     // shortcut: NaN/inf samples (numerical failures) are dropped; log them if they ever show up.
-    if (std::isfinite(l.x) && std::isfinite(l.y) && std::isfinite(l.z)) accum += l;
+    // x - x == 0 only for finite x (std::isfinite is host-only in CUDA device code with MSVC).
+    if (l.x - l.x == 0.0f && l.y - l.y == 0.0f && l.z - l.z == 0.0f) accum += l;
     return PtToPixel(accum * (1.0f / float(sampleIndex + 1)));
 }
 

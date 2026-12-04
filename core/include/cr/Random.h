@@ -46,7 +46,7 @@ private:
 // Duff et al., "Building an Orthonormal Basis, Revisited" (JCGT 2017).
 CR_HD inline void BuildOrthonormalBasis(const glm::vec3& n, glm::vec3& t, glm::vec3& b)
 {
-    float sign = std::copysign(1.0f, n.z);
+    float sign = ::copysignf(1.0f, n.z);   // not std::: host-only in CUDA device code with MSVC
     float a = -1.0f / (sign + n.z);
     float c = n.x * n.y * a;
     t = glm::vec3(1.0f + sign * n.x * n.x * a, sign * c, -sign * n.x);

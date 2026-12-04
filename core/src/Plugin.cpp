@@ -3,9 +3,9 @@
 
 #include <algorithm>
 #include <filesystem>
+#include <system_error>
 
 #if defined(_WIN32)
-    #define WIN32_LEAN_AND_MEAN
     #include <windows.h>
 #else
     #include <dlfcn.h>
@@ -48,7 +48,10 @@ public:
     explicit SharedLibrary(const fs::path& path)
     {
 #if defined(_WIN32)
-        m_handle = LoadLibraryW(path.c_str());
+        // The plugin's own folder is searched for its dependencies (SDL3.dll, glew32.dll, ...):
+        // plain LoadLibrary only looks next to the executable. `path` must be absolute.
+        m_handle = LoadLibraryExW(path.c_str(), nullptr,
+                                  LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
 #else
         m_handle = dlopen(path.c_str(), RTLD_NOW | RTLD_LOCAL);
 #endif
@@ -79,7 +82,9 @@ public:
     static std::string LastError()
     {
 #if defined(_WIN32)
-        return "LoadLibrary error " + std::to_string(GetLastError());
+        const DWORD code = GetLastError();
+        return "LoadLibrary error " + std::to_string(code) + ": " +
+               std::system_category().message(int(code));
 #else
         const char* err = dlerror();
         return err ? err : "unknown error";

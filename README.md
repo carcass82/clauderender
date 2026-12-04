@@ -1,13 +1,13 @@
 # clauderender
 
-A small C++20 framework for trying out rendering techniques.
+A small C++20 framework for trying out rendering techniques. Builds and runs on Linux and Windows.
 
 - **core** (`libcrcore`): scene data (meshes, materials, images, lights), camera, scene loaders
   (JSON scene files, OBJ, glTF), a small render-device interface (RHI), the scene-level `IRenderer`
   interface, a classic forward renderer, the `Application` base class, and shared utilities:
   `ThreadPool`, `Pcg32` + sampling warps (`Random.h`), and a SAH `TriangleBvh`.
-- **window plugins** (`bin/plugins/cr_window_<name>.so`): windowing, input, GL context / Vulkan surface.
-- **render plugins** (`bin/plugins/cr_render_<name>.so`): render kernels implementing `cr::IRenderDevice`.
+- **window plugins** (`bin/plugins/cr_window_<name>.so`, `.dll` on Windows): windowing, input, GL context / Vulkan surface.
+- **render plugins** (`bin/plugins/cr_render_<name>.so` / `.dll`): render kernels implementing `cr::IRenderDevice`.
 - **apps**: executables built on top of the above; choose the plugins on the command line.
 
 ## Build
@@ -26,14 +26,54 @@ System dependencies (nothing is downloaded at build time):
 
 The model loaders are vendored in `external/` and always built: tinyobjloader (`.obj` + `.mtl`) and tinygltf v2 (`.gltf` / `.glb`, embedded images and `KHR_lights_punctual` included). The Vulkan kernel's helpers, volk and VulkanMemoryAllocator, are vendored there too. Versions and update notes are in `external/README.md`.
 
+### Linux
+
 ```sh
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug
 cmake --build build
 ```
 
+The `linux-debug` and `linux-release` presets do the same in `build/<preset>/`.
+
+### Windows
+
+You need:
+- Visual Studio with the C++ workload (tested: Visual Studio 2026, MSVC 19.52), CMake and Ninja.
+- [vcpkg](https://github.com/microsoft/vcpkg), with the `VCPKG_ROOT` environment variable pointing to it, and the libraries installed once:
+
+  ```powershell
+  & "$env:VCPKG_ROOT\vcpkg.exe" install --triplet x64-windows glm stb nlohmann-json "sdl3[vulkan]" glfw3 glew opengl-registry egl-registry glslang spirv-tools spirv-headers
+  ```
+- The [Vulkan SDK](https://vulkan.lunarg.com/) for `render_vk` (headers, and the validation layer used by `--debug`).
+- The CUDA toolkit for `render_cuda` (tested: 13.5).
+
+Build from a shell with the 64-bit MSVC environment. In PowerShell (adjust the Visual Studio path to your version; the default "Developer PowerShell" targets 32-bit):
+
+```powershell
+& "C:\Program Files\Microsoft Visual Studio\18\Community\Common7\Tools\Launch-VsDevShell.ps1" -Arch amd64 -HostArch amd64 -SkipAutomaticLocation
+```
+
+Then:
+
+```powershell
+cmake --preset windows-release
+```
+
+```powershell
+cmake --build --preset windows-release
+```
+
+```powershell
+ctest --preset windows-release
+```
+
+Use `windows-debug` for a debug build. The programs are in `build\<preset>\bin\`; the DLLs they need from vcpkg are copied next to them and next to the plugins.
+
 The configure step prints which plugins and loaders are enabled.
 
 ## Run
+
+On Windows, replace `./build/bin/cr_viewer` with `.\build\windows-release\bin\cr_viewer.exe`.
 
 ```sh
 ./build/bin/cr_viewer                               # defaults: --window sdl3 --render gl
@@ -49,6 +89,8 @@ The configure step prints which plugins and loaders are enabled.
 ```
 
 Other options: `--width`, `--height`, `--novsync`, `--gpu <n>` (Vulkan and CUDA: GPU index as listed in the log; Vulkan defaults to the first discrete GPU, CUDA to device 0).
+On Windows machines with two GPUs, the `gl` kernel runs on the one Windows assigns to the program (often the integrated one; change it in Settings > System > Display > Graphics). The log shows which.
+
 Controls: WASD/QE move, hold right mouse button to look, Shift moves faster, F1 toggles shadows, Esc quits.
 
 Translucent objects in `ForwardRenderer` (`gl`, `vk`, `sw`) are drawn after the opaque ones, back to front, with depth writes off:
@@ -87,7 +129,7 @@ The path tracer. Its integrator is `core/include/cr/PathTracing.h`: header-only 
 - **Blended opacity:** a surface with `opacity` < 1 lets (1 - opacity × texture alpha) of the paths and shadow rays through.
 - **Path termination:** Russian roulette from bounce 3.
 - **Unbiasedness check:** `assets/scenes/furnace.json` (white furnace test) must render as a uniform image, value 186/255.
-- **`cuda` vs `pt`:** screenshots are identical except for a handful of pixels off by 1/255 (about 1 in 200,000). pow/sin/cos differ by an ulp between glibc and CUDA. The CUDA code is built with `--fmad=false`, and the CPU build has no FMA contraction, so all other float math matches exactly. Keep it that way: no `-ffast-math`/`-march=native` on the core, no `--use_fast_math` on the plugin.
+- **`cuda` vs `pt`:** screenshots are identical except for a handful of pixels off by 1/255 (about 1 in 200,000). pow/sin/cos differ by an ulp between glibc and CUDA. The CUDA code is built with `--fmad=false`, and the CPU build has no FMA contraction, so all other float math matches exactly. On Windows (MSVC) the match is similar: at 640x360 and 256 spp, at most one pixel per sample scene differs, by 1/255. Keep it that way: no `/fp:fast` or `-ffast-math`/`-march=native` on the core, no `--use_fast_math` on the plugin.
 - On an RTX 2060, `cuda` runs about 6x faster than `pt` on 12 CPU threads at 640x360 (cornell, 1024 spp: 3.9 s vs 22.5 s, startup and window presentation included).
 
 The Vulkan kernel (`plugins/render_vk`) runs the GLSL files in `shaders/glsl/` unchanged:

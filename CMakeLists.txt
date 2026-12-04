@@ -11,9 +11,18 @@ if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
     set(CMAKE_BUILD_TYPE Debug CACHE STRING "" FORCE)
 endif()
 
-# Everything lands in build/bin, plugins in build/bin/plugins.
-set(CR_BIN_DIR ${CMAKE_BINARY_DIR}/bin)
-set(CR_PLUGIN_DIR ${CR_BIN_DIR}/plugins)
+if(WIN32)
+    # windows.h (pulled in by GL, volk, ...) must not define min/max macros.
+    add_compile_definitions(NOMINMAX WIN32_LEAN_AND_MEAN)
+endif()
+if(MSVC)
+    add_compile_options("$<$<COMPILE_LANGUAGE:C,CXX>:/utf-8>")   # sources are UTF-8
+endif()
+
+# Everything lands in build/bin, plugins in build/bin/plugins. The empty generator expression
+# stops multi-config generators (Visual Studio) from adding per-config subfolders.
+set(CR_BIN_DIR ${CMAKE_BINARY_DIR}/bin$<0:>)
+set(CR_PLUGIN_DIR ${CMAKE_BINARY_DIR}/bin/plugins$<0:>)
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CR_BIN_DIR})
 set(CMAKE_LIBRARY_OUTPUT_DIRECTORY ${CR_BIN_DIR})
 
@@ -48,7 +57,10 @@ endif()
 
 option(CR_BUILD_WINDOW_SDL3 "Build the SDL3 window plugin" ${_sdl3_found})
 set(_glfw_found OFF)
-if(TARGET glfw)
+# The GLFW plugin's GL declarations. Part of the system headers on Linux, not of the Windows SDK.
+find_path(GLCOREARB_INCLUDE_DIR GL/glcorearb.h)
+find_path(KHRPLATFORM_INCLUDE_DIR KHR/khrplatform.h)
+if(TARGET glfw AND GLCOREARB_INCLUDE_DIR AND KHRPLATFORM_INCLUDE_DIR)
     set(_glfw_found ON)
 endif()
 option(CR_BUILD_WINDOW_GLFW "Build the GLFW window plugin" ${_glfw_found})

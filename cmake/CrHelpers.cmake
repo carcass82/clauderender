@@ -4,7 +4,12 @@ set_property(GLOBAL PROPERTY CR_PLUGIN_TARGETS "")
 
 function(cr_set_warnings target)
     if(MSVC)
-        target_compile_options(${target} PRIVATE /W4)
+        # C4251/C4275: STL members of exported classes. Fine here, since everything is built
+        # with the same compiler (see "Adding a plugin" in README.md).
+        # nvcc needs the standard preprocessor and does not inherit /utf-8; 1394 is its form of C4251.
+        target_compile_options(${target} PRIVATE
+            "$<$<COMPILE_LANGUAGE:CXX>:/W4;/wd4251;/wd4275>"
+            "$<$<COMPILE_LANGUAGE:CUDA>:-Xcompiler=/utf-8,/Zc:preprocessor;-diag-suppress=1394>")
     else()
         # Designated initializers leave fields at their defaults on purpose.
         # nvcc takes host-compiler warnings through -Xcompiler.
@@ -40,6 +45,10 @@ function(cr_add_app name)
     target_link_libraries(${name} PRIVATE crcore ${ARG_LIBS})
     set_target_properties(${name} PROPERTIES BUILD_RPATH "$ORIGIN")
     cr_set_warnings(${name})
+    if(WIN32)
+        # UTF-8 code page: argv, fopen and std::filesystem::path::string() handle any file name.
+        target_sources(${name} PRIVATE ${PROJECT_SOURCE_DIR}/cmake/utf8.manifest)
+    endif()
     get_property(plugins GLOBAL PROPERTY CR_PLUGIN_TARGETS)
     if(plugins)
         add_dependencies(${name} ${plugins})

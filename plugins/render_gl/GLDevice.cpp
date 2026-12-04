@@ -130,7 +130,12 @@ public:
             LogError("glewInit failed: {}", reinterpret_cast<const char*>(glewGetErrorString(err)));
             return false;
         }
-        if (!GLEW_VERSION_4_5) {
+        // Not GLEW_VERSION_4_5: that is also false when a driver lacks any entry point GLEW files
+        // under 4.5, including ones unused here (seen with Intel's Windows driver).
+        GLint major = 0, minor = 0;
+        glGetIntegerv(GL_MAJOR_VERSION, &major);
+        glGetIntegerv(GL_MINOR_VERSION, &minor);
+        if (major < 4 || (major == 4 && minor < 5)) {
             LogError("OpenGL 4.5 is required, got {}", reinterpret_cast<const char*>(glGetString(GL_VERSION)));
             return false;
         }
