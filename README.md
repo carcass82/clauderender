@@ -20,7 +20,7 @@ System dependencies (nothing is downloaded at build time):
 | SDL3 | `window_sdl3` plugin |
 | GLFW 3.4+ | `window_glfw` plugin (same features as `window_sdl3`) |
 | OpenGL, GLEW | `render_gl` plugin |
-| Vulkan headers, glslang, SPIRV-Tools | `render_vk` plugin (libvulkan is loaded at runtime) |
+| Vulkan headers, glslang, SPIRV-Tools | `render_vk` and `render_vkpt` plugins (libvulkan is loaded at runtime) |
 | glslang, SPIRV-Tools, SPIRV-Headers | `render_sw` plugin |
 | CUDA toolkit (nvcc) | `render_cuda` plugin (GPU code is built for the local GPU: `CMAKE_CUDA_ARCHITECTURES=native`; on a machine without a GPU pass e.g. `-DCMAKE_CUDA_ARCHITECTURES=75` or `-DCR_BUILD_RENDER_CUDA=OFF`) |
 
@@ -35,6 +35,19 @@ cmake --build build
 
 The `linux-debug` and `linux-release` presets do the same in `build/<preset>/`.
 
+### Configurations
+
+`Debug` (default), `Development` (optimized with debug info; replaces CMake's `RelWithDebInfo`) and `Release`. The window title shows which one is running.
+
+With a single-config generator pick one with `-DCMAKE_BUILD_TYPE=Development`. Multi-config generators (Ninja Multi-Config, Visual Studio) pick it at build time and put the programs in `build/<dir>/bin/<config>/`:
+
+```sh
+cmake -S . -B build/multi -G "Ninja Multi-Config"
+cmake --build build/multi --config Development
+ctest --test-dir build/multi -C Development
+./build/multi/bin/Development/cr_viewer
+```
+
 ### Windows
 
 You need:
@@ -44,7 +57,7 @@ You need:
   ```powershell
   & "$env:VCPKG_ROOT\vcpkg.exe" install --triplet x64-windows glm stb nlohmann-json "sdl3[vulkan]" glfw3 glew opengl-registry egl-registry glslang spirv-tools spirv-headers
   ```
-- The [Vulkan SDK](https://vulkan.lunarg.com/) for `render_vk` (headers, and the validation layer used by `--debug`).
+- The [Vulkan SDK](https://vulkan.lunarg.com/) for `render_vk` and `render_vkpt` (headers, and the validation layer used by `--debug`).
 - The CUDA toolkit for `render_cuda` (tested: 13.5).
 
 Build from a shell with the 64-bit MSVC environment. In PowerShell (adjust the Visual Studio path to your version; the default "Developer PowerShell" targets 32-bit):
@@ -82,13 +95,15 @@ On Windows, replace `./build/bin/cr_viewer` with `.\build\windows-release\bin\cr
 ./build/bin/cr_viewer --scene assets/scenes/cornell.json --render sw  # software rasterizer, same shaders
 ./build/bin/cr_viewer --scene assets/scenes/cornell.json --render pt  # software path tracer
 ./build/bin/cr_viewer --scene assets/scenes/cornell.json --render cuda  # same path tracer on an NVIDIA GPU
+./build/bin/cr_viewer --scene assets/scenes/cornell.json --render vkpt  # same, with Vulkan ray tracing
 ./build/bin/cr_viewer --window glfw --render sw     # any window plugin with any render kernel
+./build/bin/cr_viewer --help                        # list the options
 ./build/bin/cr_viewer --list-plugins
 ./build/bin/cr_viewer --debug                       # GL debug context / Vulkan validation layer
 ./build/bin/cr_viewer --frames 60 --screenshot out.png
 ```
 
-Other options: `--width`, `--height`, `--novsync`, `--gpu <n>` (Vulkan and CUDA: GPU index as listed in the log; Vulkan defaults to the first discrete GPU, CUDA to device 0).
+Other options: `--width`, `--height`, `--novsync`, `--gpu <n>` (Vulkan kernels and CUDA: GPU index as listed in the log; Vulkan defaults to the first discrete GPU, CUDA to device 0).
 On Windows machines with two GPUs, the `gl` kernel runs on the one Windows assigns to the program (often the integrated one; change it in Settings > System > Display > Graphics). The log shows which.
 
 Controls: WASD/QE move, hold right mouse button to look, Shift moves faster, F1 toggles shadows, Esc quits.
@@ -113,11 +128,12 @@ Shaders are read from `shaders/<language>/` in the source tree at startup. You c
 | `sw` | CPU rasterizer, no GPU API | `ForwardRenderer`, same shaders and output as `gl` |
 | `pt` | CPU, no GPU API | Progressive unbiased path tracer |
 | `cuda` | CUDA | The same path tracer, one GPU thread per pixel |
+| `vkpt` | Vulkan 1.3 + KHR ray tracing | The same path tracer, ported to GLSL, on hardware ray tracing |
 
 Apps call `cr::CreateRenderer(Device())`. It returns the kernel's own renderer if it has one (`IRenderDevice::CreateRenderer()`), otherwise a `ForwardRenderer`. Every kernel renders the same `cr::Scene` and `cr::Camera`, so screenshots of one scene can be compared directly. All kernels use the same tone mapping (Reinhard + gamma 2.2).
 
 The path tracer. Its integrator is `core/include/cr/PathTracing.h`: header-only code that compiles for both CPU and GPU (`CR_HD`). Scene preparation is in `cr::PtScene`. `pt` (`plugins/render_pathtracer`) and `cuda` (`plugins/render_cuda`) only drive it, so they trace the same paths with the same random numbers:
-- **Progressive:** each frame adds 1 sample per pixel. Accumulation restarts when the camera moves or the window is resized. `--frames N` therefore gives N spp. The window title shows spp and ms/spp.
+- **Progressive:** each frame adds 1 sample per pixel. Accumulation restarts when the camera moves or the window is resized. `--frames N` therefore gives N spp. The window title shows fps (all kernels), plus spp and ms/spp for the path tracers.
 - **Tiled:** `pt` splits the image into 16x16 tiles, spread over `cr::ThreadPool`. `cuda` uses 16x16 thread blocks.
 - **Scene:** triangles go into a `cr::TriangleBvh` (binned SAH).
 - **Light transport:**
@@ -131,6 +147,13 @@ The path tracer. Its integrator is `core/include/cr/PathTracing.h`: header-only 
 - **Unbiasedness check:** `assets/scenes/furnace.json` (white furnace test) must render as a uniform image, value 186/255.
 - **`cuda` vs `pt`:** screenshots are identical except for a handful of pixels off by 1/255 (about 1 in 200,000). pow/sin/cos differ by an ulp between glibc and CUDA. The CUDA code is built with `--fmad=false`, and the CPU build has no FMA contraction, so all other float math matches exactly. On Windows (MSVC) the match is similar: at 640x360 and 256 spp, at most one pixel per sample scene differs, by 1/255. Keep it that way: no `/fp:fast` or `-ffast-math`/`-march=native` on the core, no `--use_fast_math` on the plugin.
 - On an RTX 2060, `cuda` runs about 6x faster than `pt` on 12 CPU threads at 640x360 (cornell, 1024 spp: 3.9 s vs 22.5 s, startup and window presentation included).
+
+The Vulkan path tracer (`plugins/render_vkpt`, `--render vkpt`):
+- **Needs** `VK_KHR_ray_tracing_pipeline`, `VK_KHR_acceleration_structure` and `shaderInt64`. It renders headless and presents like `cuda`.
+- **Integrator:** `shaders/glsl/pathtrace.rgen` is a GLSL port of `cr/PathTracing.h` and the samplers in `cr/Random.h`. **Change both together.**
+- **Tracing:** one BLAS over the world-space triangles of `cr::PtScene`. The closest-hit shader returns the triangle; `t`, `u`, `v` are recomputed as on the CPU. Recursion depth is 1.
+- **`vkpt` vs `cuda`** (RTX 2060, Linux, 640x360, 256 spp): furnace is identical. Demo differs by at most 1/255 (13 pixels). Cornell differs on 22 pixels, at most 15/255. Demo with blended boxes differs on 1.4% of pixels, at most 6/255. Exact equality is not expected: Vulkan allows other float precision and picks hit triangles differently.
+- **Speed:** cornell at 640x360 and 1024 spp took 2.6 s, against 3.9 s with `cuda` (startup and presentation included).
 
 The Vulkan kernel (`plugins/render_vk`) runs the GLSL files in `shaders/glsl/` unchanged:
 - **Shaders:** glslang compiles them to SPIR-V at startup. GL binding numbers are per resource kind, Vulkan's are shared, so bindings are moved into ranges (uniform buffers 0+, textures 16+, storage buffers 32+, images 48+; `plugins/common/GlslCompiler.h`).

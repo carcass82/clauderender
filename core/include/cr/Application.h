@@ -19,11 +19,12 @@ namespace cr {
 //   --scene <file>        scene to load (.json scene file, .obj, .gltf); default: built-in demo scene
 //   --width/--height <n>  window size
 //   --novsync             disable vsync
-//   --gpu <n>             GPU index for kernels that can choose (Vulkan); default: discrete first
+//   --gpu <n>             GPU index for kernels that can choose (vk, vkpt, cuda); default: chosen by the kernel
 //   --debug               debug graphics context + validation
 //   --frames <n>          quit after n frames (automation)
 //   --screenshot <file>   save the last frame as PNG before quitting
 //   --list-plugins        print available plugins and exit
+//   --help                print the options and exit
 class CR_API Application {
 public:
     explicit Application(std::string title = "clauderender");
@@ -37,6 +38,8 @@ protected:
     virtual void OnRender() {}
     virtual void OnResize(int /*width*/, int /*height*/) {}
     virtual void OnShutdown() {}
+    // Appended to the window title after the fps counter.
+    virtual std::string OnStatus() { return {}; }
 
     IWindow& Window() { return *m_window; }
     IRenderDevice& Device() { return *m_device; }

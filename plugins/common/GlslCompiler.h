@@ -4,7 +4,7 @@
 #include <string>
 #include <vector>
 
-enum class ShaderStage { Vertex, Fragment, Compute };
+enum class ShaderStage { Vertex, Fragment, Compute, RayGen, ClosestHit, Miss };
 
 // Binding offsets applied when compiling the framework's GLSL for Vulkan.
 // GL has separate binding namespaces per resource kind; a Vulkan descriptor set has one,
@@ -16,6 +16,7 @@ inline constexpr uint32_t kImageBindingBase = 48;
 inline constexpr uint32_t kSlotsPerKind = 8;
 
 // GLSL (the same files the GL kernel uses) -> SPIR-V with glslang. glslang defines `VULKAN`.
+// Ray tracing stages keep their bindings as written (no ranges).
 // Returns an empty vector on error (logged with `name`). `inputLocations` receives the stage's input
 // locations (used to drop vertex attributes the shader does not read, which GL ignores silently).
 // `optimize` runs SPIRV-Tools passes that inline every function and turn local variables into SSA

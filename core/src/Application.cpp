@@ -5,6 +5,7 @@
 
 #include <chrono>
 #include <filesystem>
+#include <format>
 #include <cstdio>
 
 namespace cr {
@@ -39,7 +40,8 @@ bool Application::Startup()
     if (!m_window) return false;
 
     WindowDesc desc;
-    desc.title = m_title + " [" + windowName + " / " + renderName + "]";
+    m_title += " [" + windowName + " / " + renderName + "] (" CR_BUILD_CONFIG ")";
+    desc.title = m_title;
     desc.width = m_args.GetInt("width", desc.width);
     desc.height = m_args.GetInt("height", desc.height);
     desc.api = m_device->RequiredApi();
@@ -77,6 +79,24 @@ int Application::Run(int argc, char** argv)
 {
     m_args = CommandLine(argc, argv);
 
+    if (m_args.Has("help")) {
+        std::printf("Usage: %s [options]\n"
+                    "  --window <name>      window plugin (default: sdl3)\n"
+                    "  --render <name>      render kernel plugin (default: gl)\n"
+                    "  --scene <file>       .json scene, .obj or .gltf/.glb (default: built-in demo scene)\n"
+                    "  --width <n>          window width (default: %d)\n"
+                    "  --height <n>         window height (default: %d)\n"
+                    "  --novsync            disable vsync\n"
+                    "  --gpu <n>            GPU index (vk, vkpt, cuda)\n"
+                    "  --debug              debug graphics context / Vulkan validation\n"
+                    "  --frames <n>         quit after n frames\n"
+                    "  --screenshot <file>  with --frames: save the last frame as PNG\n"
+                    "  --list-plugins       list available window and render plugins, then exit\n"
+                    "  --help               show this help, then exit\n",
+                    argc > 0 ? argv[0] : "cr_viewer", WindowDesc{}.width, WindowDesc{}.height);
+        return 0;
+    }
+
     if (m_args.Has("list-plugins")) {
         std::printf("Plugin directory: %s\n", PluginLoader::PluginDirectory().c_str());
         for (const auto& name : PluginLoader::List(PluginKind::Window)) std::printf("  window: %s\n", name.c_str());
@@ -101,6 +121,8 @@ int Application::Run(int argc, char** argv)
 
     using Clock = std::chrono::steady_clock;
     auto last = Clock::now();
+    auto fpsStart = last;
+    int fpsFrames = 0;
     while (!m_quit) {
         m_window->PollEvents(m_input);
         if (m_input.quitRequested || m_input.WasPressed(Key::Escape))
@@ -126,6 +148,18 @@ int Application::Run(int argc, char** argv)
         m_device->EndFrame();
         if (lastFrame)
             break;
+
+        ++fpsFrames;
+        const auto presented = Clock::now();
+        const double elapsed = std::chrono::duration<double>(presented - fpsStart).count();
+        if (elapsed >= 0.5) {
+            std::string title = std::format("{} - {:.0f} fps", m_title, fpsFrames / elapsed);
+            if (const std::string status = OnStatus(); !status.empty())
+                title += " - " + status;
+            m_window->SetTitle(title);
+            fpsStart = presented;
+            fpsFrames = 0;
+        }
     }
 
     OnShutdown();

@@ -81,7 +81,15 @@ void ShiftBindings(std::vector<uint32_t>& spirv, std::vector<uint32_t>* inputLoc
 
 const char* StageName(ShaderStage s)
 {
-    return s == ShaderStage::Vertex ? "vertex" : s == ShaderStage::Fragment ? "fragment" : "compute";
+    switch (s) {
+    case ShaderStage::Vertex: return "vertex";
+    case ShaderStage::Fragment: return "fragment";
+    case ShaderStage::Compute: return "compute";
+    case ShaderStage::RayGen: return "ray generation";
+    case ShaderStage::ClosestHit: return "closest hit";
+    case ShaderStage::Miss: return "miss";
+    }
+    return "?";
 }
 
 // Inlining + SSA: no function calls, few loads/stores left. No "wrap OpKill" pass (it would add calls back).
@@ -123,9 +131,16 @@ std::vector<uint32_t> CompileGlsl(const std::string& source, ShaderStage stage, 
 {
     static GlslangProcess process;
 
-    const EShLanguage language = stage == ShaderStage::Vertex     ? EShLangVertex
-                                 : stage == ShaderStage::Fragment ? EShLangFragment
-                                                                  : EShLangCompute;
+    EShLanguage language = EShLangCompute;
+    switch (stage) {
+    case ShaderStage::Vertex: language = EShLangVertex; break;
+    case ShaderStage::Fragment: language = EShLangFragment; break;
+    case ShaderStage::Compute: break;
+    case ShaderStage::RayGen: language = EShLangRayGen; break;
+    case ShaderStage::ClosestHit: language = EShLangClosestHit; break;
+    case ShaderStage::Miss: language = EShLangMiss; break;
+    }
+    const bool rayTracing = stage == ShaderStage::RayGen || stage == ShaderStage::ClosestHit || stage == ShaderStage::Miss;
     glslang::TShader shader(language);
     const char* text = source.c_str();
     shader.setStrings(&text, 1);
@@ -147,6 +162,6 @@ std::vector<uint32_t> CompileGlsl(const std::string& source, ShaderStage stage, 
     std::vector<uint32_t> spirv;
     glslang::GlslangToSpv(*program.getIntermediate(language), spirv);
     if (optimize && !Optimize(spirv, name)) return {};
-    ShiftBindings(spirv, inputLocations);
+    if (!rayTracing) ShiftBindings(spirv, inputLocations);
     return spirv;
 }

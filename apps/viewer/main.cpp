@@ -69,6 +69,8 @@ protected:
 
     void OnRender() override { m_renderer->Render(m_camera); }
 
+    std::string OnStatus() override { return m_renderer->Status(); }
+
     void OnShutdown() override { m_renderer.reset(); }   // before the device goes away
 
 private:

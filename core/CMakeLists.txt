@@ -28,6 +28,6 @@ target_compile_definitions(crcore
     PUBLIC
         CR_SHADER_DIR="${PROJECT_SOURCE_DIR}/shaders"
         CR_ASSET_DIR="${PROJECT_SOURCE_DIR}/assets"
-    PRIVATE CR_BUILDING_CORE)
+    PRIVATE CR_BUILDING_CORE CR_BUILD_CONFIG="$<CONFIG>")
 set_target_properties(crcore PROPERTIES CXX_VISIBILITY_PRESET hidden)
 cr_set_warnings(crcore)

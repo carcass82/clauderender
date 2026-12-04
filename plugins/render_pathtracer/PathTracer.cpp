@@ -58,7 +58,10 @@ void PathTracer::Render(const cr::Camera& camera)
 
     double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
     m_totalMs += ms;
-    if (m_sampleCount % 10 == 0 || m_sampleCount == 1)
-        m_window.SetTitle(std::format("clauderender [pt] - {} spp - {:.1f} ms/spp", m_sampleCount,
-                                      m_totalMs / m_sampleCount));
+}
+
+std::string PathTracer::Status() const
+{
+    if (m_sampleCount == 0) return {};
+    return std::format("{} spp - {:.1f} ms/spp", m_sampleCount, m_totalMs / m_sampleCount);
 }

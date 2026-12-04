@@ -61,6 +61,7 @@ public:
     bool Init() override { return true; }
     void SetScene(const cr::Scene& scene) override;
     void Render(const cr::Camera& camera) override;
+    std::string Status() const override;
 
 private:
     cr::IWindow& m_window;

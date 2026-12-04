@@ -88,7 +88,10 @@ void CudaPathTracer::Render(const cr::Camera& camera)
 
     double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
     m_totalMs += ms;
-    if (m_sampleCount % 10 == 0 || m_sampleCount == 1)
-        m_window.SetTitle(std::format("clauderender [cuda] - {} spp - {:.2f} ms/spp", m_sampleCount,
-                                      m_totalMs / m_sampleCount));
+}
+
+std::string CudaPathTracer::Status() const
+{
+    if (m_sampleCount == 0) return {};
+    return std::format("{} spp - {:.2f} ms/spp", m_sampleCount, m_totalMs / m_sampleCount);
 }
