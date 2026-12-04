@@ -1,0 +1,8 @@
+{
+    "//": "White furnace test: a perfectly white diffuse sphere in a uniform environment of radiance 1. An unbiased, energy-conserving path tracer renders every pixel with radiance 1.",
+    "camera": { "position": [0, 0, 3], "target": [0, 0, 0], "fov": 45 },
+    "background": [1, 1, 1],
+    "ambient": [0, 0, 0],
+    "materials": { "white": { "diffuse": [1, 1, 1], "specular": [0, 0, 0] } },
+    "objects": [ { "shape": "sphere", "material": "white", "scale": 2 } ]
+}

@@ -1,0 +1,33 @@
+set(CORE_SOURCES
+    src/Log.cpp
+    src/CommandLine.cpp
+    src/Input.cpp
+    src/Plugin.cpp
+    src/Image.cpp
+    src/Mesh.cpp
+    src/Primitives.cpp
+    src/Camera.cpp
+    src/SceneLoader.cpp
+    src/ShaderLibrary.cpp
+    src/ForwardRenderer.cpp
+    src/Application.cpp
+    src/Renderer.cpp
+    src/ThreadPool.cpp
+    src/Bvh.cpp
+    src/PtScene.cpp
+    src/loaders/JsonSceneLoader.cpp
+    src/loaders/ObjLoader.cpp
+    src/loaders/GltfLoader.cpp
+)
+
+add_library(crcore SHARED ${CORE_SOURCES})
+target_include_directories(crcore PUBLIC include)
+target_include_directories(crcore SYSTEM PRIVATE ${STB_INCLUDE_DIR})
+target_link_libraries(crcore PUBLIC glm::glm Threads::Threads ${CMAKE_DL_LIBS} PRIVATE nlohmann_json::nlohmann_json tinyobjloader tinygltf)
+target_compile_definitions(crcore
+    PUBLIC
+        CR_SHADER_DIR="${PROJECT_SOURCE_DIR}/shaders"
+        CR_ASSET_DIR="${PROJECT_SOURCE_DIR}/assets"
+    PRIVATE CR_BUILDING_CORE)
+set_target_properties(crcore PROPERTIES CXX_VISIBILITY_PRESET hidden)
+cr_set_warnings(crcore)

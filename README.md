@@ -1,0 +1,240 @@
+# clauderender
+
+A small C++20 framework for trying out rendering techniques.
+
+- **core** (`libcrcore`): scene data (meshes, materials, images, lights), camera, scene loaders
+  (JSON scene files, OBJ, glTF), a small render-device interface (RHI), the scene-level `IRenderer`
+  interface, a classic forward renderer, the `Application` base class, and shared utilities:
+  `ThreadPool`, `Pcg32` + sampling warps (`Random.h`), and a SAH `TriangleBvh`.
+- **window plugins** (`bin/plugins/cr_window_<name>.so`): windowing, input, GL context / Vulkan surface.
+- **render plugins** (`bin/plugins/cr_render_<name>.so`): render kernels implementing `cr::IRenderDevice`.
+- **apps**: executables built on top of the above; choose the plugins on the command line.
+
+## Build
+
+System dependencies (nothing is downloaded at build time):
+
+| Library | Needed for |
+|---|---|
+| glm, stb, nlohmann_json | core (required) |
+| SDL3 | `window_sdl3` plugin |
+| GLFW 3.4+ | `window_glfw` plugin (same features as `window_sdl3`) |
+| OpenGL, GLEW | `render_gl` plugin |
+| Vulkan headers, glslang, SPIRV-Tools | `render_vk` plugin (libvulkan is loaded at runtime) |
+| glslang, SPIRV-Tools, SPIRV-Headers | `render_sw` plugin |
+| CUDA toolkit (nvcc) | `render_cuda` plugin (GPU code is built for the local GPU: `CMAKE_CUDA_ARCHITECTURES=native`; on a machine without a GPU pass e.g. `-DCMAKE_CUDA_ARCHITECTURES=75` or `-DCR_BUILD_RENDER_CUDA=OFF`) |
+
+The model loaders are vendored in `external/` and always built: tinyobjloader (`.obj` + `.mtl`) and tinygltf v2 (`.gltf` / `.glb`, embedded images and `KHR_lights_punctual` included). The Vulkan kernel's helpers, volk and VulkanMemoryAllocator, are vendored there too. Versions and update notes are in `external/README.md`.
+
+```sh
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug
+cmake --build build
+```
+
+The configure step prints which plugins and loaders are enabled.
+
+## Run
+
+```sh
+./build/bin/cr_viewer                               # defaults: --window sdl3 --render gl
+./build/bin/cr_viewer --scene assets/scenes/cornell.json            # OpenGL
+./build/bin/cr_viewer --scene assets/scenes/cornell.json --render vk  # Vulkan
+./build/bin/cr_viewer --scene assets/scenes/cornell.json --render sw  # software rasterizer, same shaders
+./build/bin/cr_viewer --scene assets/scenes/cornell.json --render pt  # software path tracer
+./build/bin/cr_viewer --scene assets/scenes/cornell.json --render cuda  # same path tracer on an NVIDIA GPU
+./build/bin/cr_viewer --window glfw --render sw     # any window plugin with any render kernel
+./build/bin/cr_viewer --list-plugins
+./build/bin/cr_viewer --debug                       # GL debug context / Vulkan validation layer
+./build/bin/cr_viewer --frames 60 --screenshot out.png
+```
+
+Other options: `--width`, `--height`, `--novsync`, `--gpu <n>` (Vulkan and CUDA: GPU index as listed in the log; Vulkan defaults to the first discrete GPU, CUDA to device 0).
+Controls: WASD/QE move, hold right mouse button to look, Shift moves faster, F1 toggles shadows, Esc quits.
+
+Translucent objects in `ForwardRenderer` (`gl`, `vk`, `sw`) are drawn after the opaque ones, back to front, with depth writes off:
+- **Blended** (`opacity` < 1): alpha blending in the main pass.
+- **Glass:** screen-space refraction. The opaque objects go to an offscreen colour + depth target. `composite.vert/.frag` copies it to the back buffer, and the glass shader samples it.
+  - Refraction is traced through the object's bounding sphere: in through the surface and out through the far side, so a glass ball inverts the image like a lens.
+  - The opaque depth gives the distance to the background.
+  - Reflections are looked up in the same image.
+  - Limits: glass does not see other translucent objects or anything off screen. The refraction is exact only for spheres.
+- Scenes without translucent materials run the same single pass as before.
+
+Shaders are read from `shaders/<language>/` in the source tree at startup. You can edit them and restart without rebuilding.
+
+## Render kernels
+
+| `--render` | Kernel | Renderer |
+|---|---|---|
+| `gl` | OpenGL 4.5 | `ForwardRenderer` (Blinn-Phong, one sun shadow map) |
+| `vk` | Vulkan 1.3 (raster only) | `ForwardRenderer`, same shaders and output as `gl` |
+| `sw` | CPU rasterizer, no GPU API | `ForwardRenderer`, same shaders and output as `gl` |
+| `pt` | CPU, no GPU API | Progressive unbiased path tracer |
+| `cuda` | CUDA | The same path tracer, one GPU thread per pixel |
+
+Apps call `cr::CreateRenderer(Device())`. It returns the kernel's own renderer if it has one (`IRenderDevice::CreateRenderer()`), otherwise a `ForwardRenderer`. Every kernel renders the same `cr::Scene` and `cr::Camera`, so screenshots of one scene can be compared directly. All kernels use the same tone mapping (Reinhard + gamma 2.2).
+
+The path tracer. Its integrator is `core/include/cr/PathTracing.h`: header-only code that compiles for both CPU and GPU (`CR_HD`). Scene preparation is in `cr::PtScene`. `pt` (`plugins/render_pathtracer`) and `cuda` (`plugins/render_cuda`) only drive it, so they trace the same paths with the same random numbers:
+- **Progressive:** each frame adds 1 sample per pixel. Accumulation restarts when the camera moves or the window is resized. `--frames N` therefore gives N spp. The window title shows spp and ms/spp.
+- **Tiled:** `pt` splits the image into 16x16 tiles, spread over `cr::ThreadPool`. `cuda` uses 16x16 thread blocks.
+- **Scene:** triangles go into a `cr::TriangleBvh` (binned SAH).
+- **Light transport:**
+  - Emissive surfaces are found by BSDF sampling.
+  - Sun and point lights use next-event estimation with shadow rays.
+  - The background acts as a constant environment light.
+- **Materials:** Lambert + normalized Phong. Materials with `diffuse + specular > 1` are scaled down to conserve energy.
+- **Glass** (`transmission > 0`): smooth dielectric. Exact Fresnel picks reflection or refraction (total internal reflection included), and refraction is tinted by `diffuse`. It is a delta lobe, so glass blocks shadow rays and light reaches through it only as caustics found by BSDF sampling. These caustics are noisy, as in the Cornell box. The furnace test with glass spheres stays at 186/255.
+- **Blended opacity:** a surface with `opacity` < 1 lets (1 - opacity × texture alpha) of the paths and shadow rays through.
+- **Path termination:** Russian roulette from bounce 3.
+- **Unbiasedness check:** `assets/scenes/furnace.json` (white furnace test) must render as a uniform image, value 186/255.
+- **`cuda` vs `pt`:** screenshots are identical except for a handful of pixels off by 1/255 (about 1 in 200,000). pow/sin/cos differ by an ulp between glibc and CUDA. The CUDA code is built with `--fmad=false`, and the CPU build has no FMA contraction, so all other float math matches exactly. Keep it that way: no `-ffast-math`/`-march=native` on the core, no `--use_fast_math` on the plugin.
+- On an RTX 2060, `cuda` runs about 6x faster than `pt` on 12 CPU threads at 640x360 (cornell, 1024 spp: 3.9 s vs 22.5 s, startup and window presentation included).
+
+The Vulkan kernel (`plugins/render_vk`) runs the GLSL files in `shaders/glsl/` unchanged:
+- **Shaders:** glslang compiles them to SPIR-V at startup. GL binding numbers are per resource kind, Vulkan's are shared, so bindings are moved into ranges (uniform buffers 0+, textures 16+, storage buffers 32+, images 48+; `plugins/common/GlslCompiler.h`).
+- **Binding:** one push-descriptor set (`VK_KHR_push_descriptor`); slots work as in GL.
+- **Pipelines:** created at the first draw for each set of attachment formats (dynamic rendering).
+- **GL conventions:** clip-space depth is -1..1 (`VK_EXT_depth_clip_control`). The back buffer viewport is flipped, offscreen targets are not, so render targets have GL's row order and shadow-map lookups stay the same.
+- **Updates:** `UpdateBuffer` and texture uploads are ordered with the draws like in GL (the current pass is suspended for the copy).
+- **Synchronization:** coarse full barriers; simple, not the fastest.
+- Screenshots match the GL kernel: on the same GPU the difference is at most a few 1/255 steps; across GPUs, texture filtering differs slightly.
+
+The software rasterizer (`plugins/render_sw`) also runs `shaders/glsl/` unchanged, so one shader edit shows up in `gl`, `vk` and `sw`:
+- **Shaders:** the Vulkan kernel's compiler (`plugins/common/GlslCompiler`) turns them into SPIR-V, then SPIRV-Tools inlines every function and turns local variables into SSA values. `Spirv.cpp` interprets the result.
+- **Interpreter:** 4 lanes at a time: one 2x2 pixel quad (which gives the derivatives for mip selection), or 4 vertices. Lanes run together while control flow is uniform and meet again at merge blocks when it is not. `discard` makes a lane a helper: it keeps running so its neighbours' derivatives stay valid.
+- **Unsupported SPIR-V** is reported when the shader is created, not rendered wrong. Not supported: compute shaders, storage images, separate samplers, cube maps, line and point primitives, 64/16-bit types.
+- **Pipeline:**
+  - Vertex shading runs in parallel over `cr::ThreadPool`.
+  - Triangles are clipped (near/far exactly, x/y with a guard band) and snapped to 8 subpixel bits, then binned into 64x64 tiles.
+  - At `EndPass` the tiles are rasterized in parallel. Each tile draws its triangles in submission order, so output is deterministic.
+  - Depth is tested before shading, except when the shader writes `gl_FragDepth`.
+- **GL conventions:** clip depth -1..1, y up, counter-clockwise front faces, texture row 0 at v = 0, polygon offset as in GL. Texture filtering follows the GL rules: trilinear, anisotropic as in the `EXT_texture_filter_anisotropic` reference, bilinear depth compare.
+- **Output vs `gl`:** at 1280x720, mean difference ≤ 0.15/255 on the sample scenes. Furnace is identical. Cornell (glass sphere included) differs by at most 3/255. Larger differences are on single pixels at triangle edges and sharp texel edges, where filtering rounding differs from the GPU's.
+- **Speed:** about 100 ms/frame (cornell) to 320 ms/frame (demo) at 1280x720 on 12 threads.
+- `cr_spirv_test` (run by `ctest`) checks the interpreter on small shaders: divergent loops, `discard`, inlined functions with early returns, std140 uniform blocks, matrices, derivatives.
+
+The GL, Vulkan and software raster kernels can't use emissive surfaces as lights and have no indirect light. Use point lights to approximate area lights there (see `cornell.json`).
+
+## Scene files
+
+`--scene` takes a `.json` scene file, an `.obj`, or a `.gltf` / `.glb`. JSON scenes can also include models with `"model": "path"`. Without `--scene`, a built-in demo scene is used. `Application` loads the scene before `OnInit()`; get it with `GetScene()`.
+
+```json
+{
+  "camera":     { "position": [0, 1, 3.9], "target": [0, 1, 0], "fov": 40 },
+  "background": [0, 0, 0],
+  "ambient":    [0.02, 0.02, 0.02],
+  "materials": {
+    "white": { "diffuse": [0.73, 0.73, 0.73] },
+    "light": { "diffuse": [0.78, 0.78, 0.78], "emissive": [17, 12, 4] },
+    "metal": { "diffuse": [0.1, 0.1, 0.1], "specular": [0.9, 0.9, 0.9], "shininess": 300,
+               "diffuseTexture": "textures/brushed.png" }
+  },
+  "objects": [
+    { "shape": "quad",   "size": [2, 2], "material": "white", "rotate": [-90, 0, 0] },
+    { "shape": "sphere", "material": "metal", "translate": [0, 0.5, 0], "scale": 0.5 },
+    { "model": "models/bunny.obj", "scale": 2 }
+  ],
+  "lights": [
+    { "type": "directional", "direction": [-0.5, -1, -0.3], "color": [1, 1, 1], "intensity": 2 },
+    { "type": "point", "position": [0, 1.9, 0], "color": [1, 1, 1], "intensity": 3, "range": 6 }
+  ]
+}
+```
+
+- **Shapes:** `cube` (1 m), `sphere` (diameter 1), `plane` (`size`, `uvScale`) and `quad` (`size: [w, h]`, faces +Z).
+- **Transforms:** `translate`, then `rotate` (degrees, applied X then Y then Z), then `scale` (a number or `[x, y, z]`).
+- **Material fields:** `diffuse`, `specular`, `shininess`, `emissive`, `opacity`, `transmission`, `ior`, `diffuseTexture`, `normalTexture`, `specularTexture`. Every field is optional. A material named `default` always exists.
+- **Translucency:**
+  - `opacity` < 1 makes the material see-through. Raster kernels alpha-blend it; path tracers let that fraction of rays through. With `opacity` 1, texture alpha below 0.5 is cut out.
+  - `transmission` (0..1) makes it glass, refracting with index `ior` (default 1.5) and tinted by `diffuse`.
+  - In glTF, `alphaMode: BLEND`, `KHR_materials_transmission` and `KHR_materials_ior` map to these fields. In OBJ, `d` < 1 and `Ni` do.
+- **Light fields:** `type`, `color`, `intensity`, `position`, `direction`, `range`, `castShadows`.
+- **Background:** without it, the GL kernel clears to its default sky colour and the path tracer uses black.
+- **Paths:** relative to the scene file. Keys named `//` are ignored, so you can use them as comments.
+
+Sample scenes are in `assets/scenes/`: `cornell.json`, `demo.json` and `furnace.json`.
+`assets/textures/uv_checker.png` (8x8 labelled cells, "A1" at the top left) is used on the demo spheres. Apply it to a model to check UV layout and texture filtering.
+
+`cr_viewer` adds a default sun when a scene has no lights, no emissive materials and no background, which is typical for bare model files.
+
+## Adding a technique
+
+Create `apps/<technique>/`, add `add_subdirectory(apps/<technique>)` to the top-level `CMakeLists.txt`, and subclass what you need.
+
+To replace only one stage of the classic renderer, subclass `ForwardRenderer`:
+
+```cpp
+// apps/vsm/main.cpp
+#include <cr/Application.h>
+#include <cr/ForwardRenderer.h>
+#include <cr/Primitives.h>
+#include <cr/ShaderLibrary.h>
+
+class VsmRenderer : public cr::ForwardRenderer {
+public:
+    using ForwardRenderer::ForwardRenderer;
+    bool Init() override
+    {
+        if (!ForwardRenderer::Init()) return false;
+        // App-local shaders: apps/vsm/shaders/glsl/vsm_mark_pages.comp, ...
+        m_markPages = cr::LoadShader(m_device, "vsm_mark_pages", APP_SHADER_DIR);
+        return bool(m_markPages);
+    }
+protected:
+    void RenderShadowPass() override { /* virtual shadow map passes go here */ }
+    cr::ShaderHandle m_markPages;
+};
+
+class VsmApp : public cr::Application {
+public:
+    VsmApp() : Application("vsm") {}
+protected:
+    bool OnInit() override
+    {
+        m_renderer = std::make_unique<VsmRenderer>(Device());
+        if (!m_renderer->Init()) return false;
+        m_renderer->SetScene(GetScene());   // from --scene, or the built-in demo
+        return true;
+    }
+    void OnResize(int w, int h) override { m_camera.aspect = float(w) / float(h); }
+    void OnUpdate(float dt) override { m_controller.Update(m_camera, Input(), dt); }
+    void OnRender() override { m_renderer->Render(m_camera); }
+    void OnShutdown() override { m_renderer.reset(); }   // release GPU objects before the device goes
+private:
+    cr::Camera m_camera;
+    cr::FlyCameraController m_controller;
+    std::unique_ptr<VsmRenderer> m_renderer;
+};
+
+CR_APP_MAIN(VsmApp)
+```
+
+```cmake
+# apps/vsm/CMakeLists.txt
+cr_add_app(cr_vsm SOURCES main.cpp)
+target_compile_definitions(cr_vsm PRIVATE APP_SHADER_DIR="${CMAKE_CURRENT_SOURCE_DIR}/shaders")
+```
+
+For something completely different, skip `ForwardRenderer` and use `Device()` directly from `OnRender()`, or implement `cr::IRenderer` yourself. CPU techniques can reuse `cr::ThreadPool`, `cr::Pcg32` and `cr::TriangleBvh` from core.
+
+## Adding a plugin
+
+1. Implement `cr::IWindow` or `cr::IRenderDevice` in `plugins/<kind>_<name>/`.
+2. Add `CR_DECLARE_PLUGIN(Window, "name", MyWindow)` (or `Render`) once in a `.cpp` file.
+3. Add `cr_add_plugin(<kind>_<name> SOURCES ... LIBS ...)` and `add_subdirectory` it from the top-level CMake file.
+
+A render kernel states which API it needs (`RequiredApi()`), and the window plugin prepares that API.
+`IWindow` has hooks for Vulkan (`GetVulkanInstanceExtensions`, `CreateVulkanSurface`), used by `render_vk`. It also has `PresentPixels`, for kernels that use `GraphicsApi::None` and produce a CPU image (the path tracers and `sw` use it). `window_sdl3` implements it with an SDL surface blit; GLFW has no software surface, so `window_glfw` creates a small GL 3.3 context for such kernels and blits a texture with `glBlitFramebuffer`. Kernels that do not rasterize can derive from `cr::RendererOnlyDevice` (`cr/RendererOnlyDevice.h`): raster stubs, presentation and screenshots are already done there.
+A kernel that doesn't rasterize sets `caps.rasterization = false` and returns its own renderer from `CreateRenderer()`. `ForwardRenderer::Init()` then refuses to run on it, with a clear error.
+
+Plugins and apps must be built with the same compiler: the interfaces are C++ classes.
+If you change `IWindow`, `IRenderDevice` or `PluginInfo`, bump `kPluginAbiVersion`.
+
+## Conventions
+
+- Uniform buffer and texture slots used by the forward renderer: `ForwardRenderer::Slots` and `shaders/glsl/common.glsl`.
+- Uniform buffer ranges bound with an offset use 256-byte aligned slots.
+- Matrices come from glm with OpenGL clip space (depth -1..1), on every kernel.
+- Render targets store rows bottom-up (GL style) on every kernel: sample them with `uv = ndc * 0.5 + 0.5`.
+- `gl_FragCoord.y` on the back buffer is not portable: it starts at the bottom in GL and at the top in Vulkan (offscreen targets agree).
