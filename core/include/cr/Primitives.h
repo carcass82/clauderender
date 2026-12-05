@@ -2,7 +2,8 @@
 
 #include "cr/Scene.h"
 
-namespace cr {
+namespace cr
+{
 
 CR_API MeshData MakeCube(float size = 1.0f);
 CR_API MeshData MakePlane(float size = 10.0f, float uvScale = 1.0f);

@@ -6,7 +6,8 @@
 #include <cstdint>
 #include <string>
 
-namespace cr {
+namespace cr
+{
 
 // True if the bytes start like a DDS, KTX1 or KTX2 file.
 bool IsDdsOrKtx(const uint8_t* data, size_t size);
