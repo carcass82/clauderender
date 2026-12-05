@@ -1,0 +1,2 @@
+# Binary even without a NUL byte near the start: no line ending conversion.
+*.hdr binary

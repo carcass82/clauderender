@@ -17,9 +17,6 @@ layout(binding = 5) uniform sampler2D sceneDepth;
 layout(binding = 6) uniform samplerCube prefiltered;   // see core/src/Ibl.h
 layout(binding = 7) uniform sampler2D iblTable;
 
-const float kIblMaxLevel = 5.0;
-const float kIblTableSize = 64.0;
-
 // Environment radiance around world direction `d`, filtered for mip `level`.
 vec3 Environment(vec3 d, float level)
 {
@@ -31,11 +28,12 @@ vec3 ImageLighting(vec3 N, vec3 V, vec3 albedo, vec3 specColor, float shininess)
 {
     vec3 total = material.diffuse.rgb + material.specular.rgb;
     float scale = 1.0 / max(max(total.r, max(total.g, total.b)), 1.0);
-    float level = clamp((12.0 - log2(shininess)) * (kIblMaxLevel / 12.0), 0.0, kIblMaxLevel);
+    float maxLevel = frame.ibl.y, tableSize = frame.ibl.z, maxExponent = frame.ibl.w;
+    float level = clamp((maxExponent - log2(shininess)) * (maxLevel / maxExponent), 0.0, maxLevel);
     vec2 tableUv = vec2(clamp(dot(N, V), 0.0, 1.0),
-                        (level / kIblMaxLevel * (kIblTableSize - 1.0) + 0.5) / kIblTableSize);
+                        (level / maxLevel * (tableSize - 1.0) + 0.5) / tableSize);
     vec3 specular = specColor * Environment(reflect(-V, N), level) * textureLod(iblTable, tableUv, 0.0).r;
-    return (albedo * Environment(N, kIblMaxLevel) + specular) * scale;
+    return (albedo * Environment(N, maxLevel) + specular) * scale;
 }
 
 // 3x3 PCF on the directional shadow map. Returns 1 = lit, 0 = in shadow.

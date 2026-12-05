@@ -106,7 +106,6 @@ CR_HD inline float PtMaxComponent(const glm::vec3& c)
 	return std::max(c.x, std::max(c.y, c.z));
 }
 
-// Same tone map + gamma as shaders/glsl/forward.frag, so kernels can be compared.
 CR_HD inline glm::vec3 PtSky(const PtSceneView& scene, const glm::vec3& direction)
 {
 	if (!scene.environment)
@@ -123,6 +122,7 @@ CR_HD inline glm::vec3 PtSky(const PtSceneView& scene, const glm::vec3& directio
 										 });
 }
 
+// Same tone map + gamma as shaders/glsl/forward.frag, so kernels can be compared.
 CR_HD inline uint32_t PtToPixel(glm::vec3 c, float exposure)
 {
 	c *= exposure;

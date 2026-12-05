@@ -79,7 +79,7 @@ glm::vec2 Hammersley(int i, int count)
 
 float IblExponent(float level)
 {
-	return std::exp2(12.0f * (1.0f - level / float(kIblLevels - 1)));
+	return std::exp2(float(kIblMaxExponentLog2) * (1.0f - level / float(kIblLevels - 1)));
 }
 
 std::vector<float> BuildIblTable()

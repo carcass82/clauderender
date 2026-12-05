@@ -225,6 +225,22 @@ bool Check(const Surfaces& s, std::string& error)
 	return true;
 }
 
+// Points `src` at face `face`, after checking that the whole face is inside the file.
+bool LocateFace(
+	const Reader& in, const Surfaces& s, int face, const uint8_t*& src, std::string& error)
+{
+	const uint64_t bytes = RowBytes(s.layout, s.width, s.rowAlignment) * Rows(s.layout, s.height);
+	const uint64_t stride = s.faceStride ? s.faceStride : (bytes + 3) / 4 * 4;
+	const uint64_t offset = s.offset + stride * uint64_t(face);
+	if (offset < s.offset || !in.Has(offset, bytes))
+	{
+		error = "file is truncated";
+		return false;
+	}
+	src = in.data + offset;
+	return true;
+}
+
 // Decodes face `face` to RGBA8, top row first.
 bool DecodeRgba8(
 	const Reader& in, const Surfaces& s, int face, std::vector<uint8_t>& pixels, std::string& error)
@@ -235,17 +251,14 @@ bool DecodeRgba8(
 	const uint32_t blockBytes = BlockBytes(layout.codec);
 	const uint64_t rowBytes = RowBytes(layout, width, s.rowAlignment);
 	const uint64_t rows = Rows(layout, height);
-	const uint64_t stride = s.faceStride ? s.faceStride : (rowBytes * rows + 3) / 4 * 4;
-	const uint64_t offset = s.offset + stride * uint64_t(face);
-	if (offset < s.offset || !in.Has(offset, rowBytes * rows))
+	const uint8_t* src = nullptr;
+	if (!LocateFace(in, s, face, src, error))
 	{
-		error = "file is truncated";
 		return false;
 	}
 	const bool bottomUp = s.bottomUp;
 
 	pixels.assign(size_t(width) * height * 4, 0);
-	const uint8_t* src = in.data + offset;
 	auto row = [&](uint32_t y)
 	{ return &pixels[size_t(bottomUp ? height - 1 - y : y) * width * 4]; };
 	if (blocks)
@@ -299,14 +312,11 @@ bool DecodeRadiance(const Reader& in, const Surfaces& s, int face, glm::vec3* ou
 	{
 		const uint64_t rowBytes = RowBytes(s.layout, width, s.rowAlignment);
 		const uint64_t rows = Rows(s.layout, height);
-		const uint64_t stride = s.faceStride ? s.faceStride : (rowBytes * rows + 3) / 4 * 4;
-		const uint64_t offset = s.offset + stride * uint64_t(face);
-		if (offset < s.offset || !in.Has(offset, rowBytes * rows))
+		const uint8_t* src = nullptr;
+		if (!LocateFace(in, s, face, src, error))
 		{
-			error = "file is truncated";
 			return false;
 		}
-		const uint8_t* src = in.data + offset;
 		auto row = [&](uint32_t y)
 		{ return out + size_t(s.bottomUp ? height - 1 - y : y) * width; };
 		if (codec == Codec::Half || codec == Codec::Float)

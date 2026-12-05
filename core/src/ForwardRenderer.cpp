@@ -25,6 +25,17 @@ namespace
 // required by common GPUs (GL_UNIFORM_BUFFER_OFFSET_ALIGNMENT / Vulkan minUniformBufferOffsetAlignment).
 constexpr size_t kUniformAlign = 256;
 
+// RGBA16F texels (alpha 1) for UpdateTexture.
+void PackHalf(const glm::vec3* colors, size_t count, std::vector<uint16_t>& out)
+{
+	out.resize(count * 4);
+	for (size_t i = 0; i < count; ++i)
+	{
+		const uint64_t packed = glm::packHalf4x16(glm::vec4(colors[i], 1.0f));
+		std::memcpy(&out[i * 4], &packed, sizeof(packed));
+	}
+}
+
 // --- std140 layouts, mirrored in shaders/glsl/common.glsl ---
 struct FrameData
 {
@@ -38,7 +49,7 @@ struct FrameData
 	glm::vec4 sunColor;       // rgb = color * intensity, w = 1 if there is a sun
 	glm::vec4 shadowParams;   // x = 1 / shadow map size, y = point light count, w = shadows enabled
 	glm::mat4 invViewProj;
-	glm::vec4 ibl; // x = 1 when lit by the environment
+	glm::vec4 ibl; // x = 1 when lit by the environment; yzw: constants of Ibl.h
 };
 
 struct ObjectData
@@ -379,15 +390,10 @@ void ForwardRenderer::CreateSky(const Environment& environment)
 		return;
 	}
 	const size_t faceTexels = size_t(environment.size) * environment.size;
-	std::vector<uint16_t> half(faceTexels * 4);
+	std::vector<uint16_t> half;
 	for (int face = 0; face < 6; ++face)
 	{
-		for (size_t i = 0; i < faceTexels; ++i)
-		{
-			const glm::vec3& c = environment.texels[faceTexels * face + i];
-			const uint64_t packed = glm::packHalf4x16(glm::vec4(c, 1.0f));
-			std::memcpy(&half[i * 4], &packed, sizeof(packed));
-		}
+		PackHalf(&environment.texels[faceTexels * face], faceTexels, half);
 		m_device.UpdateTexture(m_skyTexture, half.data(), 0, face);
 	}
 }
@@ -412,29 +418,17 @@ void ForwardRenderer::CreateIbl(const Environment& environment)
 		return;
 	}
 	std::vector<uint16_t> half;
-	auto pack = [&](size_t i, const glm::vec3& c)
-	{
-		const uint64_t packed = glm::packHalf4x16(glm::vec4(c, 1.0f));
-		std::memcpy(&half[i * 4], &packed, sizeof(packed));
-	};
 	for (int level = 0; level < kIblLevels; ++level)
 	{
 		const size_t faceTexels = size_t(kIblSize >> level) * (kIblSize >> level);
-		half.resize(faceTexels * 4);
 		for (int face = 0; face < 6; ++face)
 		{
-			for (size_t i = 0; i < faceTexels; ++i)
-			{
-				pack(i, ibl.prefiltered[size_t(level)][faceTexels * face + i]);
-			}
+			PackHalf(&ibl.prefiltered[size_t(level)][faceTexels * face], faceTexels, half);
 			m_device.UpdateTexture(m_prefiltered, half.data(), level, face);
 		}
 	}
-	half.resize(ibl.table.size() * 4);
-	for (size_t i = 0; i < ibl.table.size(); ++i)
-	{
-		pack(i, glm::vec3(ibl.table[i]));
-	}
+	const std::vector<glm::vec3> grey(ibl.table.begin(), ibl.table.end());
+	PackHalf(grey.data(), grey.size(), half);
 	m_device.UpdateTexture(m_iblTable, half.data(), 0, 0);
 }
 
@@ -529,7 +523,10 @@ void ForwardRenderer::UpdateFrameData(const Camera& camera)
 	frame.sunViewProj = m_sunViewProj;
 	frame.cameraPosition = glm::vec4(camera.position, 1.0f);
 	frame.ambient = glm::vec4(m_scene->ambient, m_scene->exposure);
-	frame.ibl = glm::vec4(m_prefiltered && m_iblTable ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f);
+	frame.ibl = glm::vec4(m_prefiltered && m_iblTable ? 1.0f : 0.0f,
+	                      float(kIblLevels - 1),
+	                      float(kIblTableSize),
+	                      float(kIblMaxExponentLog2));
 	if (sun)
 	{
 		frame.sunDirection = glm::vec4(glm::normalize(sun->direction), 0.0f);
