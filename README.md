@@ -182,6 +182,14 @@ The GL, Vulkan and software raster kernels can't use emissive surfaces as lights
 
 ## Scene files
 
+**Textures:** anything stb reads (PNG, JPEG, TGA, BMP, ...), plus DDS, KTX1 and KTX2, recognised by content. DDS and KTX are decoded to RGBA8 at load time (`core/src/loaders/CompressedImage.cpp`), so every kernel supports them:
+- **Formats:** BC1-BC7 and 8-bit uncompressed.
+- **Only the top mip** of the first layer or cube face is read; the renderers build their own mips.
+- **BC5** is treated as a normal map (Z is rebuilt into blue). **BC6H** is HDR and gets clamped to 0..1.
+- **Not supported:** signed BC4/BC5, ETC/ASTC, volume textures, KTX2 supercompression and Basis Universal.
+- **Orientation:** rows are taken as top first, unless a KTX file's `KTXorientation` says otherwise.
+- **glTF:** plain image references work; the `MSFT_texture_dds` and `KHR_texture_basisu` extensions do not.
+
 `--scene` takes a `.json` scene file, an `.obj`, or a `.gltf` / `.glb`. JSON scenes can also include models with `"model": "path"`. Without `--scene`, a built-in demo scene is used. `Application` loads the scene before `OnInit()`; get it with `GetScene()`.
 
 ```json

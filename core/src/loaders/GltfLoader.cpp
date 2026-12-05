@@ -2,6 +2,7 @@
 
 #include "cr/Log.h"
 #include "cr/Scene.h"
+#include "loaders/CompressedImage.h"
 
 // tinygltf uses the system nlohmann_json and stb, like the rest of core.
 // stb's implementation lives in Image.cpp; here we only need its declarations.
@@ -67,6 +68,27 @@ Image ConvertImage(const tinygltf::Image& src)
         std::memcpy(&image.pixels[i * 4], c, 4);
     }
     return image;
+}
+
+// tinygltf decodes images itself (with stb): hand DDS and KTX ones to our decoder.
+bool LoadImageData(tinygltf::Image* image, const int index, std::string* error, std::string* warning, int width,
+                   int height, const unsigned char* bytes, int size, void* userData)
+{
+    if (size <= 0 || !IsDdsOrKtx(bytes, size_t(size)))
+        return tinygltf::LoadImageData(image, index, error, warning, width, height, bytes, size, userData);
+    Image decoded;
+    std::string reason;
+    if (!DecodeDdsOrKtx(bytes, size_t(size), decoded, reason)) {
+        if (error) *error += "image " + std::to_string(index) + ": " + reason + "\n";
+        return false;
+    }
+    image->width = decoded.width;
+    image->height = decoded.height;
+    image->component = 4;
+    image->bits = 8;
+    image->pixel_type = TINYGLTF_COMPONENT_TYPE_UNSIGNED_BYTE;
+    image->image = std::move(decoded.pixels);
+    return true;
 }
 
 int LoadTexture(GltfContext& ctx, int textureIndex)
@@ -302,6 +324,7 @@ bool LoadGltf(const std::string& path, Scene& scene)
 {
     tinygltf::Model model;
     tinygltf::TinyGLTF loader;
+    loader.SetImageLoader(LoadImageData, nullptr);
     std::string err, warn;
     bool binary = std::filesystem::path(path).extension() == ".glb";
     bool ok = binary ? loader.LoadBinaryFromFile(&model, &err, &warn, path)

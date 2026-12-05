@@ -4,6 +4,9 @@
 add_library(tinyobjloader INTERFACE)
 target_include_directories(tinyobjloader SYSTEM INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/tinyobjloader)
 
+add_library(bcdec INTERFACE)
+target_include_directories(bcdec SYSTEM INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/bcdec)
+
 add_library(tinygltf INTERFACE)
 target_include_directories(tinygltf SYSTEM INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/tinygltf)
 
