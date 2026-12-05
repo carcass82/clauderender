@@ -19,6 +19,7 @@ namespace cr
 //   --render <name>       render kernel plugin (default: gl)
 //   --scene <file>        scene to load (.json scene file, .obj, .gltf); default: built-in demo scene
 //   --width/--height <n>  window size
+//   --exposure <f>        radiance multiplier before tone mapping (default: scene file, else 1)
 //   --novsync             disable vsync
 //   --gpu <n>             GPU index for kernels that can choose (vk, vkpt, cuda); default: chosen by the kernel
 //   --debug               debug graphics context + validation

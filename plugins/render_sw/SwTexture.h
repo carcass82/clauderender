@@ -6,6 +6,7 @@
 #include <cr/GpuTypes.h>
 
 #include <glm/vec2.hpp>
+#include <glm/vec3.hpp>
 #include <glm/vec4.hpp>
 
 #include <algorithm>
@@ -60,6 +61,8 @@ glm::vec4 SampleGrad(const SwTexture& tex,
                      float lodBias = 0.0f);
 glm::vec4 SampleLod(
 	const SwTexture& tex, const SwSampler& sampler, glm::vec2 uv, int layer, float lod);
+// samplerCube with an explicit LOD: trilinear, seamless across faces.
+glm::vec4 SampleCube(const SwTexture& tex, const glm::vec3& direction, float lod);
 // Depth comparison (sampler2DShadow): fraction of the filtered texels that pass.
 float SampleCompare(const SwTexture& tex,
                     const SwSampler& sampler,

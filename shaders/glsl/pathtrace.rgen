@@ -31,6 +31,8 @@ layout(set = 0, binding = 6, scalar) readonly buffer Texels { uint texels[]; };
 layout(set = 0, binding = 7, scalar) readonly buffer SrgbTable { float srgbToLinear[]; };
 layout(set = 0, binding = 8, scalar) buffer Accumulation { vec3 accum[]; };
 layout(set = 0, binding = 9, scalar) writeonly buffer Pixels { uint pixels[]; };
+layout(set = 0, binding = 10, scalar) readonly buffer EnvironmentData { vec3 environment[]; }; // cube faces
+layout(set = 0, binding = 11, scalar) readonly buffer EnvironmentCdf { float environmentCdf[]; };
 
 layout(push_constant, scalar) uniform Push {
     vec3 position, forward, right, up;
@@ -39,6 +41,9 @@ layout(push_constant, scalar) uniform Push {
     vec3 background;
     float epsilon;
     int hasTranslucent;
+    int environmentSize;
+    float exposure;
+    int environmentRes;
 } pc;
 
 layout(location = 0) rayPayloadEXT int hitTriangle;
@@ -144,6 +149,116 @@ bool Occluded(Ray ray)
     return hitTriangle >= 0;
 }
 
+// --- Environment: port of cr/CubeMap.h ---
+void CubeFromDirection(vec3 d, out int face, out float s, out float t)
+{
+    float ax = abs(d.x), ay = abs(d.y), az = abs(d.z);
+    float sc, tc, ma;
+    if (az >= ax && az >= ay) {
+        face = d.z < 0.0 ? 5 : 4;
+        sc = d.z < 0.0 ? -d.x : d.x;
+        tc = -d.y;
+        ma = az;
+    } else if (ay >= ax) {
+        face = d.y < 0.0 ? 3 : 2;
+        sc = d.x;
+        tc = d.y < 0.0 ? -d.z : d.z;
+        ma = ay;
+    } else {
+        face = d.x < 0.0 ? 1 : 0;
+        sc = d.x < 0.0 ? d.z : -d.z;
+        tc = -d.y;
+        ma = ax;
+    }
+    precise float u = 0.5 * (sc / ma + 1.0), v = 0.5 * (tc / ma + 1.0);
+    s = u;
+    t = v;
+}
+
+vec3 CubeDirection(int face, float s, float t)
+{
+    float sc = 2.0 * s - 1.0, tc = 2.0 * t - 1.0;
+    if (face == 0) return vec3(1.0, -tc, -sc);
+    if (face == 1) return vec3(-1.0, -tc, sc);
+    if (face == 2) return vec3(sc, 1.0, tc);
+    if (face == 3) return vec3(sc, -1.0, -tc);
+    if (face == 4) return vec3(sc, -tc, 1.0);
+    return vec3(-sc, -tc, -1.0);
+}
+
+vec3 CubeTexel(int face, int ix, int iy)
+{
+    int size = pc.environmentSize;
+    if (ix < 0 || iy < 0 || ix >= size || iy >= size) { // seamless: from the neighbouring face
+        float s, t;
+        vec3 d = CubeDirection(face, (float(ix) + 0.5) / float(size), (float(iy) + 0.5) / float(size));
+        CubeFromDirection(d, face, s, t);
+        ix = clamp(int(s * float(size)), 0, size - 1);
+        iy = clamp(int(t * float(size)), 0, size - 1);
+    }
+    return environment[(face * size + iy) * size + ix];
+}
+
+vec3 Sky(vec3 direction)
+{
+    if (pc.environmentSize == 0) return pc.background;
+    int face;
+    float s, t;
+    CubeFromDirection(vec3(direction.xy, -direction.z), face, s, t); // cr::CubeFromWorld
+    precise float x = s * float(pc.environmentSize) - 0.5, y = t * float(pc.environmentSize) - 0.5;
+    float fx = floor(x), fy = floor(y);
+    float tx = x - fx, ty = y - fy;
+    int ix = int(fx), iy = int(fy);
+    precise vec3 top = CubeTexel(face, ix, iy) * (1.0 - tx) + CubeTexel(face, ix + 1, iy) * tx;
+    precise vec3 bottom = CubeTexel(face, ix, iy + 1) * (1.0 - tx) + CubeTexel(face, ix + 1, iy + 1) * tx;
+    precise vec3 result = top * (1.0 - ty) + bottom * ty;
+    return result;
+}
+
+// --- Environment sampling: port of cr/EnvironmentSampling.h ---
+float EnvironmentCellPdf(int face, float s, float t)
+{
+    int res = pc.environmentRes;
+    int x = clamp(int(s * float(res)), 0, res - 1), y = clamp(int(t * float(res)), 0, res - 1);
+    int cell = (face * res + y) * res + x;
+    float p = environmentCdf[cell] - (cell > 0 ? environmentCdf[cell - 1] : 0.0);
+    precise float sc = 2.0 * s - 1.0, tc = 2.0 * t - 1.0;
+    precise float r2 = 1.0 + sc * sc + tc * tc;
+    precise float pdf = p * r2 * sqrt(r2) * float(res) * float(res) * 0.25;
+    return pdf;
+}
+
+float EnvironmentPdf(vec3 direction)
+{
+    int face;
+    float s, t;
+    CubeFromDirection(vec3(direction.xy, -direction.z), face, s, t);
+    return EnvironmentCellPdf(face, s, t);
+}
+
+vec3 SampleEnvironment(float u0, float u1, float u2, out float pdf)
+{
+    int res = pc.environmentRes;
+    int low = 0, high = 6 * res * res - 1;
+    while (low < high) {
+        int mid = (low + high) / 2;
+        if (environmentCdf[mid] > u0) high = mid;
+        else low = mid + 1;
+    }
+    int face = low / (res * res);
+    precise float s = (float(low % res) + u1) / float(res);
+    precise float t = (float(low / res % res) + u2) / float(res);
+    pdf = EnvironmentCellPdf(face, s, t);
+    vec3 d = normalize(CubeDirection(face, s, t));
+    return vec3(d.xy, -d.z);
+}
+
+float MisWeight(float a, float b)
+{
+    float r = b / a;
+    return 1.0 / (1.0 + r * r);
+}
+
 // --- Materials ---
 float MaxComponent(vec3 c) { return max(c.x, max(c.y, c.z)); }
 
@@ -246,11 +361,14 @@ vec3 TracePath(Ray ray)
 {
     vec3 radiance = vec3(0.0);
     vec3 throughput = vec3(1.0);
+    float bsdfPdf = 0.0; // 0: an escape counts fully (camera ray, glass)
 
     for (int bounce = 0; bounce < kMaxBounces; ++bounce) {
         Hit hit;
         if (!Trace(ray, hit)) {
-            radiance += throughput * pc.background;
+            vec3 sky = Sky(ray.direction);
+            if (pc.environmentRes > 0 && bsdfPdf > 0.0) sky *= MisWeight(bsdfPdf, EnvironmentPdf(ray.direction));
+            radiance += throughput * sky;
             break;
         }
 
@@ -304,6 +422,7 @@ vec3 TracePath(Ray ray)
                 throughput /= survive;
             }
             ray = Ray(origin, wi, kInfinity);
+            bsdfPdf = 0.0;
             continue;
         }
 
@@ -335,6 +454,26 @@ vec3 TracePath(Ray ray)
             radiance += throughput * Eval(mat, albedo, n, wo, wi) * li * cosTheta;
         }
 
+        // Next-event estimation for the environment.
+        if (pc.environmentRes > 0) {
+            float u0 = NextFloat();
+            vec2 u = NextFloat2();
+            float lightPdf;
+            vec3 wi = SampleEnvironment(u0, u.x, u.y, lightPdf);
+            float cosTheta = dot(n, wi);
+            if (lightPdf > 0.0 && cosTheta > 0.0 && dot(ng, wi) > 0.0) {
+                Ray shadow = Ray(origin, wi, kInfinity);
+                float visibility = 0.0;
+                if (pc.hasTranslucent != 0) visibility = ShadowVisibility(shadow);
+                else visibility = Occluded(shadow) ? 0.0 : 1.0;
+                if (visibility > 0.0) {
+                    float weight = MisWeight(lightPdf, Pdf(mat, n, wo, wi));
+                    radiance += throughput * Eval(mat, albedo, n, wo, wi) * Sky(wi)
+                                * (visibility * cosTheta * weight / lightPdf);
+                }
+            }
+        }
+
         bool diffuseLobe = NextFloat() < mat.diffuseProbability;
         vec3 axis = diffuseLobe ? n : reflect(-wo, n);
         vec2 xi = NextFloat2();
@@ -354,6 +493,7 @@ vec3 TracePath(Ray ray)
             if (NextFloat() >= survive) break;
             throughput /= survive;
         }
+        bsdfPdf = pdf;
         ray = Ray(origin, wi, kInfinity);
     }
     return radiance;
@@ -361,6 +501,7 @@ vec3 TracePath(Ray ray)
 
 uint ToPixel(vec3 c)
 {
+    c *= pc.exposure;
     c = c / (1.0 + c);
     c = vec3(Pow(c.r, 1.0 / 2.2), Pow(c.g, 1.0 / 2.2), Pow(c.b, 1.0 / 2.2));
     uvec3 bytes = uvec3(clamp(c, 0.0, 1.0) * 255.0 + 0.5);

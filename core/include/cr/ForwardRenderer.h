@@ -31,8 +31,10 @@ public:
 		kNormalTexSlot = 1,
 		kSpecularTexSlot = 2,
 		kShadowTexSlot = 3,
-		kSceneColorTexSlot = 4, // opaque image behind glass
-		kSceneDepthTexSlot = 5, // its depth
+		kSceneColorTexSlot = 4,  // opaque image behind glass
+		kSceneDepthTexSlot = 5,  // its depth
+		kPrefilteredTexSlot = 6, // environment cube, prefiltered per shininess (IBL)
+		kIblTableTexSlot = 7,    // the specular lobe's integral
 	};
 	static constexpr int kMaxPointLights = 8;
 
@@ -144,6 +146,22 @@ protected:
 	glm::ivec2 m_opaqueSize{0};
 
 	glm::mat4 m_sunViewProj{1.0f};
+
+	// Sky from Scene::environment (created on demand by SetScene).
+	void EnsureFullscreenTriangle();
+	void CreateSky(const Environment& environment);
+	void DrawSky();
+	ShaderHandle m_skyShader;
+	PipelineHandle m_skyPipeline;
+	SamplerHandle m_skySampler;
+	TextureHandle m_skyTexture; // RGBA16F cube
+
+	// Image based lighting from the same environment.
+	void CreateIbl(const Environment& environment);
+	void BindIbl();
+	TextureHandle m_blackCube;               // bound when there is no environment
+	TextureHandle m_prefiltered, m_iblTable; // RGBA16F
+	SamplerHandle m_cubeMipSampler;
 };
 
 // Vertex layout matching cr::Vertex (locations 0..3 = position, normal, uv, tangent).

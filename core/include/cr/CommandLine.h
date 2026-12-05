@@ -18,6 +18,7 @@ public:
 	bool Has(const std::string& key) const;
 	std::string Get(const std::string& key, const std::string& fallback = {}) const;
 	int GetInt(const std::string& key, int fallback) const;
+	float GetFloat(const std::string& key, float fallback) const;
 
 private:
 	std::unordered_map<std::string, std::string> m_values;

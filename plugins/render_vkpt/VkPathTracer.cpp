@@ -49,6 +49,9 @@ struct PushConstants
 	glm::vec3 background;
 	float epsilon;
 	int hasTranslucent;
+	int environmentSize;
+	float exposure;
+	int environmentRes; // 0 = no importance sampling
 };
 static_assert(sizeof(PushConstants) <= 128); // guaranteed push constant size
 
@@ -525,7 +528,9 @@ void VkPathTracer::SetScene(const cr::Scene& scene)
 	};
 	if (!upload(kTriangles, m_scene.triangles) || !upload(kEdges, edges)
 	    || !upload(kMaterials, materials) || !upload(kTextures, textures)
-	    || !upload(kTexels, texels) || !upload(kSrgb, m_scene.srgbToLinear))
+	    || !upload(kTexels, texels) || !upload(kSrgb, m_scene.srgbToLinear)
+	    || !upload(kEnvironment, scene.environment.texels)
+	    || !upload(kEnvironmentCdf, m_scene.environmentCdf))
 	{
 		return;
 	}
@@ -686,7 +691,11 @@ void VkPathTracer::Render(const cr::Camera& camera)
 	                         uint32_t(lights.size()),
 	                         m_scene.background,
 	                         m_scene.epsilon,
-	                         m_scene.hasTranslucent ? 1 : 0};
+	                         m_scene.hasTranslucent ? 1 : 0,
+	                         m_scene.scene->environment.IsValid() ? m_scene.scene->environment.size
+	                                                              : 0,
+	                         m_scene.scene->exposure,
+	                         m_scene.HostView().environmentRes};
 	const bool ok = Submit(
 		[&](VkCommandBuffer commands)
 		{

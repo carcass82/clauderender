@@ -4,6 +4,8 @@ set(CORE_SOURCES
     src/Input.cpp
     src/Plugin.cpp
     src/Image.cpp
+    src/Environment.cpp
+    src/Ibl.cpp
     src/loaders/CompressedImage.cpp
     src/Mesh.cpp
     src/Primitives.cpp
@@ -34,7 +36,7 @@ set_target_properties(crcore PROPERTIES CXX_VISIBILITY_PRESET hidden)
 cr_set_warnings(crcore)
 
 # DDS / KTX decoder self-test. The decoder is not exported by crcore, so it is compiled in.
-add_executable(cr_image_test tests/ImageTest.cpp src/loaders/CompressedImage.cpp)
+add_executable(cr_image_test tests/ImageTest.cpp src/loaders/CompressedImage.cpp src/Ibl.cpp)
 target_include_directories(cr_image_test PRIVATE src)
 target_link_libraries(cr_image_test PRIVATE crcore bcdec)
 set_target_properties(cr_image_test PROPERTIES BUILD_RPATH "$ORIGIN")

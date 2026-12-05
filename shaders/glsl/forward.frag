@@ -14,6 +14,29 @@ layout(binding = 2) uniform sampler2D specularTex;
 layout(binding = 3) uniform sampler2DShadow shadowMap;
 layout(binding = 4) uniform sampler2D sceneColor;   // opaque objects, for glass refraction
 layout(binding = 5) uniform sampler2D sceneDepth;
+layout(binding = 6) uniform samplerCube prefiltered;   // see core/src/Ibl.h
+layout(binding = 7) uniform sampler2D iblTable;
+
+const float kIblMaxLevel = 5.0;
+const float kIblTableSize = 64.0;
+
+// Environment radiance around world direction `d`, filtered for mip `level`.
+vec3 Environment(vec3 d, float level)
+{
+    return textureLod(prefiltered, vec3(d.xy, -d.z), level).rgb;   // cr::CubeFromWorld
+}
+
+// Split-sum image based lighting, for the path tracer's material (energy conserving, no occlusion).
+vec3 ImageLighting(vec3 N, vec3 V, vec3 albedo, vec3 specColor, float shininess)
+{
+    vec3 total = material.diffuse.rgb + material.specular.rgb;
+    float scale = 1.0 / max(max(total.r, max(total.g, total.b)), 1.0);
+    float level = clamp((12.0 - log2(shininess)) * (kIblMaxLevel / 12.0), 0.0, kIblMaxLevel);
+    vec2 tableUv = vec2(clamp(dot(N, V), 0.0, 1.0),
+                        (level / kIblMaxLevel * (kIblTableSize - 1.0) + 0.5) / kIblTableSize);
+    vec3 specular = specColor * Environment(reflect(-V, N), level) * textureLod(iblTable, tableUv, 0.0).r;
+    return (albedo * Environment(N, kIblMaxLevel) + specular) * scale;
+}
 
 // 3x3 PCF on the directional shadow map. Returns 1 = lit, 0 = in shadow.
 float SunShadow(vec3 worldPos)
@@ -59,9 +82,9 @@ vec3 SceneRadiance(vec3 origin, vec3 dir, vec2 uv)
     float dist = max(length(p.xyz / p.w - origin), 0.05);
     vec4 clip = frame.viewProj * vec4(origin + dir * dist, 1.0);
     if (clip.w <= 0.0)   // behind the camera: nothing on screen
-        return frame.ambient.rgb;
+        return frame.ibl.x > 0.0 ? Environment(dir, 0.0) : frame.ambient.rgb;
     vec3 c = pow(texture(sceneColor, clip.xy / clip.w * 0.5 + 0.5).rgb, vec3(2.2));
-    return c / max(1.0 - c, vec3(1.0 / 255.0));   // undo the tone map of main()
+    return c / max(1.0 - c, vec3(1.0 / 255.0)) / frame.ambient.w;   // undo exposure and tone map of main()
 }
 
 void main()
@@ -86,6 +109,8 @@ void main()
 
     vec3 V = normalize(frame.cameraPosition.xyz - vWorldPos);
     vec3 color = frame.ambient.rgb * albedo + material.emissive.rgb;
+    if (frame.ibl.x > 0.0)   // the environment replaces the constant ambient term
+        color = ImageLighting(N, V, albedo, specColor, shininess) + material.emissive.rgb;
 
     if (frame.sunColor.w > 0.0) {
         vec3 L = -normalize(frame.sunDirection.xyz);
@@ -148,6 +173,7 @@ void main()
     }
 
     // Reinhard tone map + gamma: the back buffer is not sRGB.
+    color *= frame.ambient.w;   // exposure
     color = color / (1.0 + color);
     outColor = vec4(pow(color, vec3(1.0 / 2.2)), blended ? alpha : 1.0);
 }

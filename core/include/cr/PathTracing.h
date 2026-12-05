@@ -6,10 +6,14 @@
 //
 // - one sample per pixel per call, accumulated by the caller;
 // - emissive surfaces are found by BSDF sampling, delta lights (sun/point) by next-event estimation;
+// - an environment cube map is also importance sampled, combined with BSDF sampling by multiple
+//   importance sampling (power heuristic);
 // - Blinn-Phong materials as Lambert + normalized Phong lobes, one-sample lobe mixture;
 // - Russian roulette after a few bounces.
 
 #include "cr/BvhTraversal.h"
+#include "cr/CubeMap.h"
+#include "cr/EnvironmentSampling.h"
 #include "cr/HostDevice.h"
 #include "cr/Random.h"
 #include "cr/Scene.h"
@@ -72,11 +76,16 @@ struct PtSceneView
 	const PtMaterial* materials = nullptr;
 	const Light* lights = nullptr;
 	uint32_t lightCount = 0;
-	const PtTexture* textures = nullptr; // indexed like Scene::images
-	const float* srgbToLinear = nullptr; // 256 entries
-	glm::vec3 background{0.0f};          // environment radiance
-	float epsilon = 1e-4f;               // ray offset, scaled to the scene size
-	bool hasTranslucent = false;         // shadow rays must look through blended surfaces
+	const PtTexture* textures = nullptr;    // indexed like Scene::images
+	const float* srgbToLinear = nullptr;    // 256 entries
+	glm::vec3 background{0.0f};             // environment radiance
+	float epsilon = 1e-4f;                  // ray offset, scaled to the scene size
+	bool hasTranslucent = false;            // shadow rays must look through blended surfaces
+	const glm::vec3* environment = nullptr; // cube map replacing `background` (cr/CubeMap.h)
+	int environmentSize = 0;
+	float exposure = 1.0f;
+	const float* environmentCdf = nullptr; // importance sampling (cr/EnvironmentSampling.h)
+	int environmentRes = 0;
 };
 
 // Camera rays and image size for one accumulation run.
@@ -98,8 +107,25 @@ CR_HD inline float PtMaxComponent(const glm::vec3& c)
 }
 
 // Same tone map + gamma as shaders/glsl/forward.frag, so kernels can be compared.
-CR_HD inline uint32_t PtToPixel(glm::vec3 c)
+CR_HD inline glm::vec3 PtSky(const PtSceneView& scene, const glm::vec3& direction)
 {
+	if (!scene.environment)
+	{
+		return scene.background;
+	}
+	const int size = scene.environmentSize;
+	return SampleCubeBilinear<glm::vec3>(CubeFromWorld(direction),
+	                                     size,
+	                                     [&](int face, int x, int y)
+	                                     {
+											 return scene
+											     .environment[(size_t(face) * size + y) * size + x];
+										 });
+}
+
+CR_HD inline uint32_t PtToPixel(glm::vec3 c, float exposure)
+{
+	c *= exposure;
 	c = c / (1.0f + c);
 	c = glm::pow(c, glm::vec3(1.0f / 2.2f));
 	auto byte = [](float v) { return uint32_t(std::clamp(v, 0.0f, 1.0f) * 255.0f + 0.5f); };
@@ -217,6 +243,13 @@ CR_HD inline float PtShadowVisibility(const PtSceneView& scene, Ray ray)
 	return 0.0f;
 }
 
+// MIS weight of the strategy with density a against the one with density b (power heuristic).
+CR_HD inline float PtMisWeight(float a, float b)
+{
+	const float r = b / a;
+	return 1.0f / (1.0f + r * r);
+}
+
 // Smooth dielectric: picks reflection (probability = Fresnel) or refraction. `n` faces the incoming
 // side (wo). Returns false if the new direction is not usable.
 CR_HD inline bool PtSampleDielectric(const PtMaterial& mat,
@@ -251,13 +284,24 @@ CR_HD inline glm::vec3 PtTracePath(const PtSceneView& scene, Ray ray, Pcg32& rng
 {
 	glm::vec3 radiance(0.0f);
 	glm::vec3 throughput(1.0f);
+	// BSDF pdf of the current ray, for the MIS weight of an escape. 0: the environment was not sampled
+	// for it (camera ray, glass), so the escape counts fully.
+	float bsdfPdf = 0.0f;
 
 	for (int bounce = 0; bounce < kPtMaxBounces; ++bounce)
 	{
 		Hit hit;
 		if (!TraverseBvh<false>(scene.bvh, ray, hit))
 		{
-			radiance += throughput * scene.background;
+			glm::vec3 sky = PtSky(scene, ray.direction);
+			if (scene.environmentCdf && bsdfPdf > 0.0f)
+			{
+				sky *= PtMisWeight(bsdfPdf,
+				                   EnvironmentPdf(scene.environmentCdf,
+				                                  scene.environmentRes,
+				                                  ray.direction));
+			}
+			radiance += throughput * sky;
 			break;
 		}
 
@@ -330,6 +374,7 @@ CR_HD inline glm::vec3 PtTracePath(const PtSceneView& scene, Ray ray, Pcg32& rng
 				throughput /= survive;
 			}
 			ray = {origin, wi, 0.0f, std::numeric_limits<float>::infinity()};
+			bsdfPdf = 0.0f;
 			continue;
 		}
 
@@ -380,6 +425,44 @@ CR_HD inline glm::vec3 PtTracePath(const PtSceneView& scene, Ray ray, Pcg32& rng
 			radiance += throughput * PtEval(mat, albedo, n, wo, wi) * li * cosTheta;
 		}
 
+		// Next-event estimation for the environment.
+		if (scene.environmentCdf)
+		{
+			const float u0 = rng.NextFloat();
+			const glm::vec2 u = rng.NextFloat2();
+			float lightPdf = 0.0f;
+			const glm::vec3 wi = SampleEnvironment(scene.environmentCdf,
+			                                       scene.environmentRes,
+			                                       u0,
+			                                       u.x,
+			                                       u.y,
+			                                       lightPdf);
+			const float cosTheta = glm::dot(n, wi);
+			if (lightPdf > 0.0f && cosTheta > 0.0f && glm::dot(ng, wi) > 0.0f)
+			{
+				// shortcut: shadow rays are blocked by cut-out (opacity < 0.5) and blended glass
+				// surfaces that path rays can pass, so sky light behind them comes out too dark; give
+				// this ray its own visibility rule if a scene needs it.
+				const Ray shadow{origin, wi, 0.0f, std::numeric_limits<float>::infinity()};
+				float visibility = 0.0f;
+				if (scene.hasTranslucent)
+				{
+					visibility = PtShadowVisibility(scene, shadow);
+				}
+				else
+				{
+					Hit unused;
+					visibility = TraverseBvh<true>(scene.bvh, shadow, unused) ? 0.0f : 1.0f;
+				}
+				if (visibility > 0.0f)
+				{
+					const float weight = PtMisWeight(lightPdf, PtPdf(mat, n, wo, wi));
+					radiance += throughput * PtEval(mat, albedo, n, wo, wi) * PtSky(scene, wi)
+					            * (visibility * cosTheta * weight / lightPdf);
+				}
+			}
+		}
+
 		// Sample the next direction from the lobe mixture.
 		bool diffuseLobe = rng.NextFloat() < mat.diffuseProbability;
 		glm::vec3 axis = diffuseLobe ? n : glm::reflect(-wo, n);
@@ -414,6 +497,7 @@ CR_HD inline glm::vec3 PtTracePath(const PtSceneView& scene, Ray ray, Pcg32& rng
 			}
 			throughput /= survive;
 		}
+		bsdfPdf = pdf;
 		ray = {origin, wi, 0.0f, std::numeric_limits<float>::infinity()};
 	}
 	return radiance;
@@ -441,7 +525,7 @@ CR_HD inline uint32_t PtShadePixel(const PtSceneView& scene,
 	{
 		accum += l;
 	}
-	return PtToPixel(accum * (1.0f / float(sampleIndex + 1)));
+	return PtToPixel(accum * (1.0f / float(sampleIndex + 1)), scene.exposure);
 }
 
 } // namespace cr

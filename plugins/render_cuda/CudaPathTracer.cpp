@@ -48,7 +48,9 @@ void CudaPathTracer::SetScene(const cr::Scene& scene)
 	}
 	if (!m_nodes.Upload(m_scene.bvh.Nodes()) || !m_bvhTriangles.Upload(m_scene.bvh.Triangles())
 	    || !m_triangles.Upload(m_scene.triangles) || !m_materials.Upload(m_scene.materials)
-	    || !m_textures.Upload(textures) || !m_srgbToLinear.Upload(m_scene.srgbToLinear))
+	    || !m_textures.Upload(textures) || !m_srgbToLinear.Upload(m_scene.srgbToLinear)
+	    || !m_environment.Upload(scene.environment.texels)
+	    || !m_environmentCdf.Upload(m_scene.environmentCdf))
 	{
 		return;
 	}
@@ -59,6 +61,8 @@ void CudaPathTracer::SetScene(const cr::Scene& scene)
 	m_deviceView.materials = m_materials.Data();
 	m_deviceView.textures = m_textures.Data();
 	m_deviceView.srgbToLinear = m_srgbToLinear.Data();
+	m_deviceView.environment = scene.environment.IsValid() ? m_environment.Data() : nullptr;
+	m_deviceView.environmentCdf = host.environmentCdf ? m_environmentCdf.Data() : nullptr;
 	m_sceneReady = true;
 }
 
@@ -99,6 +103,7 @@ void CudaPathTracer::Render(const cr::Camera& camera)
 		return;
 	}
 	m_deviceView.lights = m_lights.Data();
+	m_deviceView.exposure = m_scene.scene->exposure;
 	m_deviceView.lightCount = uint32_t(lights.size());
 
 	if (!CUDA_CHECK(

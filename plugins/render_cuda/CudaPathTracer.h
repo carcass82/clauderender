@@ -87,6 +87,8 @@ private:
 	std::vector<DeviceArray<uint8_t>> m_texels;
 	DeviceArray<cr::PtTexture> m_textures;
 	DeviceArray<float> m_srgbToLinear;
+	DeviceArray<glm::vec3> m_environment;
+	DeviceArray<float> m_environmentCdf;
 	cr::PtSceneView m_deviceView;
 	bool m_sceneReady = false;
 

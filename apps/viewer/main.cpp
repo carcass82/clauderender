@@ -34,7 +34,7 @@ protected:
 		                            scene.materials.end(),
 		                            [](const cr::Material& m)
 		                            { return m.emissive != glm::vec3(0.0f); });
-		if (scene.lights.empty() && !emissive && !scene.background)
+		if (scene.lights.empty() && !emissive && !scene.background && !scene.environment.IsValid())
 		{
 			cr::LogInfo("Scene has no lights: adding a default sun");
 			scene.lights.push_back(cr::Light{});

@@ -3,6 +3,7 @@
 #include "cr/Log.h"
 #include "cr/Primitives.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <filesystem>
@@ -41,6 +42,9 @@ bool Application::Startup()
 		LogInfo("Loading scene: built-in demo scene");
 		m_scene = MakeDemoScene();
 	}
+
+	// --exposure wins over the scene file.
+	m_scene.exposure = std::max(1e-4f, m_args.GetFloat("exposure", m_scene.exposure)); // NaN: 1e-4
 
 	// The render kernel decides what the window has to create (GL context, Vulkan surface, ...).
 	m_device = PluginLoader::LoadRenderDevice(renderName);
@@ -111,6 +115,8 @@ int Application::Run(int argc, char** argv)
 		            "demo scene)\n"
 		            "  --width <n>          window width (default: %d)\n"
 		            "  --height <n>         window height (default: %d)\n"
+		            "  --exposure <f>       radiance multiplier before tone mapping (default: "
+		            "scene, else 1)\n"
 		            "  --novsync            disable vsync\n"
 		            "  --gpu <n>            GPU index (vk, vkpt, cuda)\n"
 		            "  --debug              debug graphics context / Vulkan validation\n"

@@ -1,5 +1,7 @@
 #include "SwTexture.h"
 
+#include <cr/CubeMap.h>
+
 #include <glm/common.hpp>
 #include <glm/exponential.hpp>
 #include <glm/geometric.hpp>
@@ -222,7 +224,7 @@ bool SwTexture::Create(const cr::TextureDesc& desc)
 	format = desc.format;
 	width = desc.width;
 	height = desc.height;
-	layers = std::max(desc.layers, 1);
+	layers = type == cr::TextureType::Cube ? 6 : std::max(desc.layers, 1);
 	const int fullChain = 1 + int(std::floor(std::log2(float(std::max(width, height)))));
 	mips = desc.mipLevels <= 0 ? fullChain : std::min(desc.mipLevels, fullChain);
 	bytesPerTexel = BytesPerTexel(format);
@@ -465,6 +467,21 @@ float SampleCompare(const SwTexture& tex,
 	                             0,
 	                             tex.mips - 1); // shadow mips: nearest level
 	return CompareLevel(tex, sampler, uv, layer, level, d.minFilter, reference);
+}
+
+glm::vec4 SampleCube(const SwTexture& tex, const glm::vec3& direction, float lod)
+{
+	const float level = std::clamp(lod, 0.0f, float(tex.mips - 1));
+	const int mip = int(level);
+	auto sample = [&](int m)
+	{
+		return cr::SampleCubeBilinear<glm::vec4>(direction,
+		                                         tex.Width(m),
+		                                         [&](int face, int x, int y)
+		                                         { return tex.Fetch(m, face, x, y); });
+	};
+	const float t = level - float(mip);
+	return t > 0.0f ? sample(mip) * (1.0f - t) + sample(mip + 1) * t : sample(mip);
 }
 
 } // namespace sw

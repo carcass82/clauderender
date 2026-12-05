@@ -137,6 +137,16 @@ void Parse(const json& root, Context& ctx)
 		scene.background = Vec3(root, "background", glm::vec3(0.0f));
 	}
 
+	if (root.contains("environment"))
+	{
+		const std::string path = (ctx.dir / root["environment"].get<std::string>()).string();
+		if (!LoadEnvironment(path, scene.environment))
+		{
+			throw SceneError("cannot load environment '" + path + "'");
+		}
+	}
+	scene.exposure = std::max(Float(root, "exposure", scene.exposure), 1e-4f);
+
 	if (root.contains("camera"))
 	{
 		const json& c = root["camera"];

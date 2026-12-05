@@ -2,8 +2,11 @@
 
 // Every Vulkan file of the plugin includes this: Volk provides the function pointers
 // (VK_NO_PROTOTYPES is set by the build), VMA allocates memory.
-#include <vk_mem_alloc.h>
+// Order matters (VMA declares its Volk import only after volk.h): keep it unsorted.
+// clang-format off
 #include <volk.h>
+#include <vk_mem_alloc.h>
+// clang-format on
 
 #include <cr/Log.h>
 

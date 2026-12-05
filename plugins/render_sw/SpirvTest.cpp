@@ -210,6 +210,44 @@ void TestDerivatives()
 	}
 }
 
+void TestCubeMap()
+{
+	auto p = Build(R"(
+        layout(binding = 0) uniform samplerCube sky;
+        void main() { o = textureLod(sky, v.xyz, 0.0); })");
+	if (!p)
+	{
+		return Check(false, "cube", "build");
+	}
+	Check(!Build(R"(
+        layout(binding = 0) uniform samplerCube sky;
+        void main() { o = textureGrad(sky, v.xyz, vec3(0), vec3(0)); })"),
+	      "cube",
+	      "textureGrad must be rejected");
+	sw::SwTexture texture;
+	texture.Create(
+		{.type = cr::TextureType::Cube, .format = cr::Format::RGBA32F, .width = 2, .height = 2});
+	for (int face = 0; face < 6; ++face)
+	{
+		for (int i = 0; i < 4; ++i)
+		{
+			texture.Store(0, face, i % 2, i / 2, {float(face), 0.0f, 0.0f, 1.0f});
+		}
+	}
+	const sw::SwSampler sampler;
+	sw::Resources res;
+	res.textures[0] = &texture;
+	res.samplers[0] = &sampler;
+	glm::vec4 in[4] = {{1, 0, 0, 0}, {0, -1, 0, 0}, {0, 0, 1, 0}, {1, 0, 1, 0}}, out[4];
+	Run(p, in, out, res);
+	// The last direction lies on the edge between +Z (4) and +X (0): seamless filtering averages them.
+	const float expected[4] = {0.0f, 3.0f, 4.0f, 2.0f};
+	for (int l = 0; l < 4; ++l)
+	{
+		Check(Near(out[l].x, expected[l]), "cube", std::to_string(out[l].x));
+	}
+}
+
 } // namespace
 
 int main()
@@ -218,6 +256,7 @@ int main()
 	TestDiscardAndReturn();
 	TestUniformsAndMatrices();
 	TestDerivatives();
+	TestCubeMap();
 	std::printf(g_failures ? "%d check(s) failed\n" : "all SPIR-V interpreter checks passed\n",
 	            g_failures);
 	return g_failures ? 1 : 0;

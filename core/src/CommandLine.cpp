@@ -54,4 +54,16 @@ int CommandLine::GetInt(const std::string& key, int fallback) const
 	return value;
 }
 
+float CommandLine::GetFloat(const std::string& key, float fallback) const
+{
+	const std::string text = Get(key);
+	float value = fallback;
+	if (!text.empty()
+	    && std::from_chars(text.data(), text.data() + text.size(), value).ec != std::errc())
+	{
+		return fallback;
+	}
+	return value;
+}
+
 } // namespace cr

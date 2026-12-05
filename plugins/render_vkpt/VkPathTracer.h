@@ -63,6 +63,8 @@ private:
 		kSrgb,
 		kAccum,
 		kPixels,
+		kEnvironment,
+		kEnvironmentCdf,
 		kSlotCount
 	};
 	enum class Memory

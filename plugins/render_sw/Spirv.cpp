@@ -137,7 +137,7 @@ struct Phi
 
 // Image sampling flags (Instr::m).
 constexpr uint32_t kSampleExplicitLod = 1, kSampleGrad = 2, kSampleBias = 4, kSampleDref = 8,
-				   kSampleProj = 16, kSampleArrayed = 32;
+				   kSampleProj = 16, kSampleArrayed = 32, kSampleCube = 64;
 
 } // namespace
 
@@ -456,10 +456,6 @@ private:
 					            .scalars = 1,
 					            .dim = in[3],
 					            .arrayed = in[5] != 0};
-					if (in[3] == spv::DimCube)
-					{
-						Error("cube map sampling is not supported");
-					}
 					break;
 				case spv::OpTypeSampledImage:
 				{
@@ -1456,7 +1452,15 @@ private:
 		ins.b = Reg(in[4]);
 		ins.c = kNone;
 		ins.m = (dref ? kSampleDref : 0) | (proj ? kSampleProj : 0)
-		        | (image.arrayed ? kSampleArrayed : 0);
+		        | (image.arrayed ? kSampleArrayed : 0)
+		        | (image.dim == spv::DimCube ? kSampleCube : 0);
+		// Cube maps: explicit LOD only (no derivative-based level selection yet).
+		if (image.dim == spv::DimCube
+		    && (op != spv::OpImageSampleExplicitLod || image.arrayed || count <= 5
+		        || (in[5] & spv::ImageOperandsGradMask)))
+		{
+			return Error("cube maps support only textureLod on samplerCube");
+		}
 		uint32_t k = 5;
 		if (dref)
 		{
@@ -2164,6 +2168,28 @@ uint32_t Invocation::Run(const Resources& res, uint32_t laneMask)
 				const uint32_t gradX = p.extra[in.extra + 2], gradY = p.extra[in.extra + 3];
 				const bool dref = in.m & kSampleDref, proj = in.m & kSampleProj,
 						   arrayed = in.m & kSampleArrayed;
+				if (in.m & kSampleCube)
+				{
+					LANES
+					{
+						const uint32_t slot = R[a + l].u;
+						const SwTexture* tex = slot < kMaxBindings ? res.textures[slot] : nullptr;
+						glm::vec4 result(0.0f, 0.0f, 0.0f, 1.0f);
+						if (tex && tex->layers == 6)
+						{
+							result = SampleCube(*tex,
+							                    {R[bb + l].f,
+							                     R[bb + kLanes + l].f,
+							                     R[bb + 2 * kLanes + l].f},
+							                    R[lodReg + l].f);
+						}
+						for (uint32_t s = 0; s < n; ++s)
+						{
+							V(d, s) = F(result[int(s)]);
+						}
+					}
+					break;
+				}
 				// Coordinates of all lanes (derivatives need the whole quad).
 				glm::vec2 uv[kLanes];
 				float layer[kLanes], ref[kLanes];

@@ -18,9 +18,10 @@ struct CR_API PtScene
 	TriangleBvh bvh;
 	std::vector<PtTriangle> triangles;
 	std::vector<PtMaterial> materials;
-	std::vector<PtTexture> textures; // point into scene->images
-	std::vector<float> srgbToLinear; // 256 entries
-	glm::vec3 background{0.0f};      // black unless the scene sets one
+	std::vector<PtTexture> textures;   // point into scene->images
+	std::vector<float> srgbToLinear;   // 256 entries
+	std::vector<float> environmentCdf; // empty without an environment to sample
+	glm::vec3 background{0.0f};        // black unless the scene sets one
 	float epsilon = 1e-4f;
 	bool hasTranslucent = false; // some material is blended (shadow rays look through it)
 

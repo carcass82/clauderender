@@ -97,6 +97,7 @@ On Windows, replace `./build/bin/cr_viewer` with `.\build\windows-release\bin\cr
 ./build/bin/cr_viewer --scene assets/scenes/cornell.json --render cuda  # same path tracer on an NVIDIA GPU
 ./build/bin/cr_viewer --scene assets/scenes/cornell.json --render vkpt  # same, with Vulkan ray tracing
 ./build/bin/cr_viewer --window glfw --render sw     # any window plugin with any render kernel
+./build/bin/cr_viewer --scene assets/scenes/sky.json --render pt # sky cube map
 ./build/bin/cr_viewer --help                        # list the options
 ./build/bin/cr_viewer --list-plugins
 ./build/bin/cr_viewer --debug                       # GL debug context / Vulkan validation layer
@@ -181,6 +182,16 @@ The software rasterizer (`plugins/render_sw`) also runs `shaders/glsl/` unchange
 The GL, Vulkan and software raster kernels can't use emissive surfaces as lights and have no indirect light. Use point lights to approximate area lights there (see `cornell.json`).
 
 ## Scene files
+
+**Sky / environment:** `"environment": "path"` gives an HDR cube map that replaces `background`, in every kernel:
+- **Inputs:** a DDS or KTX cube map (RGBA8, half or float RGBA, BC1-BC7; 8-bit data is read as sRGB), or an equirectangular `.hdr` (or any stb image), converted to a cube at load.
+- **Orientation:** +Z face ahead of a camera looking -Z, +X to the right, images not mirrored. Equirectangular: image centre looks -Z, top row is up. Rows are taken as stored unless `KTXorientation` says otherwise, so a file authored upside down shows upside down.
+- **Lighting:** the path tracers light the scene from it and importance sample it (combined with BSDF sampling by MIS), so small bright suns converge. The raster kernels light it with split-sum image based lighting (computed on the CPU at load), which replaces `ambient`:
+  - no occlusion: surfaces see the whole environment, so undersides and contact areas are brighter than in the path tracers;
+  - sun and point lights keep the raster convention (no 1/π), so next to a sky they are π times brighter than in the path tracers.
+- Cube arrays and mip levels below the top one are ignored or rejected. Volume textures are not supported.
+
+**Exposure:** `"exposure"` in a scene file or `--exposure <f>` (wins) multiplies radiance before the Reinhard tone map. Default 1.
 
 **Textures:** anything stb reads (PNG, JPEG, TGA, BMP, ...), plus DDS, KTX1 and KTX2, recognised by content. DDS and KTX are decoded to RGBA8 at load time (`core/src/loaders/CompressedImage.cpp`), so every kernel supports them:
 - **Formats:** BC1-BC7 and 8-bit uncompressed.

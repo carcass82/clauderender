@@ -234,11 +234,6 @@ public:
 	// --- Textures ----------------------------------------------------------------------------------
 	TextureHandle CreateTexture(const TextureDesc& desc) override
 	{
-		if (desc.type == TextureType::Cube)
-		{
-			LogError("Software rasterizer: cube maps are not supported ('{}')", desc.debugName);
-			return {};
-		}
 		auto texture = std::make_shared<SwTexture>();
 		if (!texture->Create(desc))
 		{

@@ -19,6 +19,7 @@ void PtScene::Build(const Scene& s)
 	triangles.clear();
 	materials.clear();
 	textures.clear();
+	environmentCdf = BuildEnvironmentCdf(s.environment);
 	std::vector<glm::vec3> positions;
 
 	for (const Material& m : s.materials)
@@ -128,6 +129,17 @@ PtSceneView PtScene::HostView() const
 	v.background = background;
 	v.epsilon = epsilon;
 	v.hasTranslucent = hasTranslucent;
+	if (scene && scene->environment.IsValid())
+	{
+		v.environment = scene->environment.texels.data();
+		v.environmentSize = scene->environment.size;
+		if (!environmentCdf.empty())
+		{
+			v.environmentCdf = environmentCdf.data();
+			v.environmentRes = std::min(scene->environment.size, kEnvironmentMaxRes);
+		}
+	}
+	v.exposure = scene ? scene->exposure : 1.0f;
 	return v;
 }
 

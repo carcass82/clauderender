@@ -1,10 +1,13 @@
 #include "cr/ForwardRenderer.h"
+
+#include "Ibl.h"
 #include "cr/Log.h"
 #include "cr/ShaderLibrary.h"
 
 #include <glm/exponential.hpp>
 #include <glm/ext/matrix_clip_space.hpp>
 #include <glm/ext/matrix_transform.hpp>
+#include <glm/gtc/packing.hpp>
 #include <glm/matrix.hpp>
 
 #include <algorithm>
@@ -30,11 +33,12 @@ struct FrameData
 	glm::mat4 viewProj;
 	glm::mat4 sunViewProj;
 	glm::vec4 cameraPosition; // xyz
-	glm::vec4 ambient;        // rgb
+	glm::vec4 ambient;        // rgb, w = exposure
 	glm::vec4 sunDirection;   // xyz = direction the light travels
 	glm::vec4 sunColor;       // rgb = color * intensity, w = 1 if there is a sun
 	glm::vec4 shadowParams;   // x = 1 / shadow map size, y = point light count, w = shadows enabled
 	glm::mat4 invViewProj;
+	glm::vec4 ibl; // x = 1 when lit by the environment
 };
 
 struct ObjectData
@@ -104,6 +108,11 @@ ForwardRenderer::~ForwardRenderer()
 	ReleaseScene();
 	m_device.DestroyTexture(m_whiteTexture);
 	m_device.DestroyTexture(m_flatNormalTexture);
+	m_device.DestroySampler(m_skySampler);
+	m_device.DestroySampler(m_cubeMipSampler);
+	m_device.DestroyTexture(m_blackCube);
+	m_device.DestroyPipeline(m_skyPipeline);
+	m_device.DestroyShader(m_skyShader);
 	m_device.DestroySampler(m_linearSampler);
 	m_device.DestroySampler(m_shadowSampler);
 	m_device.DestroyBuffer(m_frameBuffer);
@@ -140,6 +149,19 @@ bool ForwardRenderer::Init()
 	Image flatNormal = Image::Solid(128, 128, 255);
 	m_whiteTexture = CreateTextureFromImage(m_device, white, false);
 	m_flatNormalTexture = CreateTextureFromImage(m_device, flatNormal, false);
+	// Cube slots need a cube even without an environment.
+	m_blackCube = m_device.CreateTexture({.type = TextureType::Cube,
+	                                      .format = Format::RGBA16F,
+	                                      .width = 1,
+	                                      .height = 1,
+	                                      .layers = 6,
+	                                      .debugName = "BlackCube"});
+	const uint16_t black[4] = {};
+	for (int face = 0; face < 6; ++face)
+	{
+		m_device.UpdateTexture(m_blackCube, black, 0, face);
+	}
+	m_cubeMipSampler = m_device.CreateSampler({.address = AddressMode::ClampToEdge});
 
 	m_linearSampler = m_device.CreateSampler({.maxAnisotropy = 8.0f});
 	m_shadowSampler = m_device.CreateSampler({.mipmaps = false,
@@ -192,6 +214,12 @@ void ForwardRenderer::ReleaseScene()
 	}
 	m_device.DestroyBuffer(m_objectBuffer);
 	m_device.DestroyBuffer(m_materialBuffer);
+	m_device.DestroyTexture(m_skyTexture);
+	m_skyTexture = {};
+	m_device.DestroyTexture(m_prefiltered);
+	m_device.DestroyTexture(m_iblTable);
+	m_prefiltered = {};
+	m_iblTable = {};
 	m_meshes.clear();
 	m_textures.clear();
 	m_materials.clear();
@@ -260,6 +288,12 @@ void ForwardRenderer::SetScene(const Scene& scene)
 	m_materialBuffer = m_device.CreateBuffer(
 		{BufferType::Uniform, materialBytes.size(), materialBytes.data(), false, "MaterialData"});
 
+	if (scene.environment.IsValid())
+	{
+		CreateSky(scene.environment);
+		CreateIbl(scene.environment);
+	}
+
 	// Translucency resources, created the first time a scene needs them.
 	if (m_hasTranslucent && !m_blendPipeline)
 	{
@@ -278,9 +312,7 @@ void ForwardRenderer::SetScene(const Scene& scene)
 	if (m_hasGlass && !m_compositePipeline)
 	{
 		m_compositeShader = LoadShader(m_device, "composite");
-		const float triangle[] = {-1, -1, 0, 3, -1, 0, -1, 3, 0};
-		m_fullscreenTriangle = m_device.CreateBuffer(
-			{BufferType::Vertex, sizeof(triangle), triangle, false, "FullscreenTriangle"});
+		EnsureFullscreenTriangle();
 		m_screenSampler = m_device.CreateSampler(
 			{.mipmaps = false, .address = AddressMode::ClampToEdge});
 		m_pointSampler = m_device.CreateSampler({.minFilter = Filter::Nearest,
@@ -303,6 +335,129 @@ void ForwardRenderer::SetScene(const Scene& scene)
 				"ForwardRenderer: composite pass unavailable, glass is drawn without refraction");
 		}
 	}
+}
+
+void ForwardRenderer::EnsureFullscreenTriangle()
+{
+	if (!m_fullscreenTriangle)
+	{
+		const float triangle[] = {-1, -1, 0, 3, -1, 0, -1, 3, 0};
+		m_fullscreenTriangle = m_device.CreateBuffer(
+			{BufferType::Vertex, sizeof(triangle), triangle, false, "FullscreenTriangle"});
+	}
+}
+
+void ForwardRenderer::CreateSky(const Environment& environment)
+{
+	if (!m_skyPipeline)
+	{
+		EnsureFullscreenTriangle();
+		m_skyShader = LoadShader(m_device, "sky");
+		PipelineDesc sky;
+		sky.shader = m_skyShader;
+		sky.vertexLayout = {{{0, VertexFormat::Float3, 0}}, 12};
+		sky.cull = CullMode::None;
+		sky.depthTest = false; // drawn first, behind everything
+		sky.depthWrite = false;
+		sky.debugName = "sky";
+		if (m_skyShader)
+		{
+			m_skyPipeline = m_device.CreatePipeline(sky);
+		}
+		m_skySampler = m_device.CreateSampler(
+			{.mipmaps = false, .address = AddressMode::ClampToEdge});
+	}
+	m_skyTexture = m_device.CreateTexture({.type = TextureType::Cube,
+	                                       .format = Format::RGBA16F,
+	                                       .width = environment.size,
+	                                       .height = environment.size,
+	                                       .layers = 6,
+	                                       .debugName = "Environment"});
+	if (!m_skyPipeline || !m_skyTexture)
+	{
+		LogError("ForwardRenderer: the sky cannot be drawn");
+		return;
+	}
+	const size_t faceTexels = size_t(environment.size) * environment.size;
+	std::vector<uint16_t> half(faceTexels * 4);
+	for (int face = 0; face < 6; ++face)
+	{
+		for (size_t i = 0; i < faceTexels; ++i)
+		{
+			const glm::vec3& c = environment.texels[faceTexels * face + i];
+			const uint64_t packed = glm::packHalf4x16(glm::vec4(c, 1.0f));
+			std::memcpy(&half[i * 4], &packed, sizeof(packed));
+		}
+		m_device.UpdateTexture(m_skyTexture, half.data(), 0, face);
+	}
+}
+
+void ForwardRenderer::CreateIbl(const Environment& environment)
+{
+	const Ibl ibl = BuildIbl(environment);
+	m_prefiltered = m_device.CreateTexture({.type = TextureType::Cube,
+	                                        .format = Format::RGBA16F,
+	                                        .width = kIblSize,
+	                                        .height = kIblSize,
+	                                        .layers = 6,
+	                                        .mipLevels = kIblLevels,
+	                                        .debugName = "Prefiltered"});
+	m_iblTable = m_device.CreateTexture({.format = Format::RGBA16F,
+	                                     .width = kIblTableSize,
+	                                     .height = kIblTableSize,
+	                                     .debugName = "IblTable"});
+	if (!m_prefiltered || !m_iblTable)
+	{
+		LogError("ForwardRenderer: no image based lighting");
+		return;
+	}
+	std::vector<uint16_t> half;
+	auto pack = [&](size_t i, const glm::vec3& c)
+	{
+		const uint64_t packed = glm::packHalf4x16(glm::vec4(c, 1.0f));
+		std::memcpy(&half[i * 4], &packed, sizeof(packed));
+	};
+	for (int level = 0; level < kIblLevels; ++level)
+	{
+		const size_t faceTexels = size_t(kIblSize >> level) * (kIblSize >> level);
+		half.resize(faceTexels * 4);
+		for (int face = 0; face < 6; ++face)
+		{
+			for (size_t i = 0; i < faceTexels; ++i)
+			{
+				pack(i, ibl.prefiltered[size_t(level)][faceTexels * face + i]);
+			}
+			m_device.UpdateTexture(m_prefiltered, half.data(), level, face);
+		}
+	}
+	half.resize(ibl.table.size() * 4);
+	for (size_t i = 0; i < ibl.table.size(); ++i)
+	{
+		pack(i, glm::vec3(ibl.table[i]));
+	}
+	m_device.UpdateTexture(m_iblTable, half.data(), 0, 0);
+}
+
+void ForwardRenderer::BindIbl()
+{
+	const bool ready = m_prefiltered && m_iblTable;
+	m_device.BindTexture(kPrefilteredTexSlot, ready ? m_prefiltered : m_blackCube, m_cubeMipSampler);
+	// One mip only in the table, so the mipmapped clamped sampler serves it too.
+	m_device.BindTexture(kIblTableTexSlot, ready ? m_iblTable : m_whiteTexture, m_cubeMipSampler);
+}
+
+// Inside a pass, before any geometry. Needs the frame data of UpdateFrameData().
+void ForwardRenderer::DrawSky()
+{
+	if (!m_skyTexture || !m_skyPipeline)
+	{
+		return;
+	}
+	m_device.SetPipeline(m_skyPipeline);
+	m_device.BindUniformBuffer(kFrameSlot, m_frameBuffer);
+	m_device.BindTexture(0, m_skyTexture, m_skySampler);
+	m_device.SetVertexBuffer(m_fullscreenTriangle);
+	m_device.Draw(3);
 }
 
 bool ForwardRenderer::IsTranslucent(int materialIndex) const
@@ -373,7 +528,8 @@ void ForwardRenderer::UpdateFrameData(const Camera& camera)
 	frame.invViewProj = glm::inverse(frame.viewProj);
 	frame.sunViewProj = m_sunViewProj;
 	frame.cameraPosition = glm::vec4(camera.position, 1.0f);
-	frame.ambient = glm::vec4(m_scene->ambient, 0.0f);
+	frame.ambient = glm::vec4(m_scene->ambient, m_scene->exposure);
+	frame.ibl = glm::vec4(m_prefiltered && m_iblTable ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f);
 	if (sun)
 	{
 		frame.sunDirection = glm::vec4(glm::normalize(sun->direction), 0.0f);
@@ -525,6 +681,7 @@ void ForwardRenderer::RenderTranslucentPasses(const Camera& camera)
 		m_device.BindUniformBuffer(kFrameSlot, m_frameBuffer);
 		m_device.BindUniformBuffer(kLightsSlot, m_lightsBuffer);
 		m_device.BindTexture(kShadowTexSlot, m_shadowMap, m_shadowSampler);
+		BindIbl();
 		m_device.BindTexture(kSceneColorTexSlot, m_whiteTexture, m_linearSampler);
 		m_device.BindTexture(kSceneDepthTexSlot, m_whiteTexture, m_linearSampler);
 	};
@@ -533,6 +690,7 @@ void ForwardRenderer::RenderTranslucentPasses(const Camera& camera)
 	{
 		m_device.BeginPass(
 			{.framebuffer = m_opaqueFramebuffer, .color = ClearColor(), .debugName = "Opaque"});
+		DrawSky();
 		bindFrame();
 		DrawScene(true, DrawFilter::Opaque);
 		m_device.EndPass();
@@ -550,6 +708,7 @@ void ForwardRenderer::RenderTranslucentPasses(const Camera& camera)
 	else
 	{
 		m_device.BeginPass({.color = ClearColor(), .debugName = "Forward"});
+		DrawSky();
 		bindFrame();
 		DrawScene(true, DrawFilter::Opaque);
 	}
@@ -587,7 +746,8 @@ glm::vec4 ForwardRenderer::ClearColor() const
 	if (m_scene && m_scene->background)
 	{
 		// Same tone map + gamma as forward.frag, so the sky matches the path tracer's.
-		glm::vec3 c = *m_scene->background / (1.0f + *m_scene->background);
+		const glm::vec3 exposed = *m_scene->background * m_scene->exposure;
+		glm::vec3 c = exposed / (1.0f + exposed);
 		return glm::vec4(glm::pow(c, glm::vec3(1.0f / 2.2f)), 1.0f);
 	}
 	return settings.clearColor;
@@ -596,10 +756,12 @@ glm::vec4 ForwardRenderer::ClearColor() const
 void ForwardRenderer::RenderMainPass(const Camera& /*camera*/)
 {
 	m_device.BeginPass({.color = ClearColor(), .debugName = "Forward"});
+	DrawSky();
 	m_device.SetPipeline(m_forwardPipeline);
 	m_device.BindUniformBuffer(kFrameSlot, m_frameBuffer);
 	m_device.BindUniformBuffer(kLightsSlot, m_lightsBuffer);
 	m_device.BindTexture(kShadowTexSlot, m_shadowMap, m_shadowSampler);
+	BindIbl();
 	m_device.BindTexture(kSceneColorTexSlot,
 	                     m_whiteTexture,
 	                     m_linearSampler); // declared by forward.frag

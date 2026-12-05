@@ -1,5 +1,6 @@
 #pragma once
 
+#include "cr/Environment.h"
 #include "cr/Image.h"
 #include "cr/Mesh.h"
 
@@ -76,6 +77,8 @@ struct Scene
 	glm::vec3 ambient{0.08f};
 	std::optional<glm::vec3> background; // sky / environment radiance; unset = renderer default
 	std::optional<SceneCamera> camera;
+	Environment environment; // sky cube map; when valid it replaces `background`
+	float exposure = 1.0f;   // radiance multiplier before tone mapping, > 0
 
 	CR_API Bounds ComputeBounds() const;
 };
