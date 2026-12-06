@@ -1,3 +1,37 @@
+set(CORE_HEADERS
+    include/cr/Application.h
+    include/cr/Bvh.h
+    include/cr/BvhTraversal.h
+    include/cr/Camera.h
+    include/cr/CommandLine.h
+    include/cr/CubeMap.h
+    include/cr/Environment.h
+    include/cr/EnvironmentSampling.h
+    include/cr/ForwardRenderer.h
+    include/cr/GpuTypes.h
+    include/cr/HandlePool.h
+    include/cr/HostDevice.h
+    include/cr/Image.h
+    include/cr/Input.h
+    include/cr/Log.h
+    include/cr/Mesh.h
+    include/cr/PathTracing.h
+    include/cr/Platform.h
+    include/cr/Plugin.h
+    include/cr/Primitives.h
+    include/cr/PtScene.h
+    include/cr/Random.h
+    include/cr/RenderDevice.h
+    include/cr/Renderer.h
+    include/cr/RendererOnlyDevice.h
+    include/cr/Scene.h
+    include/cr/ShaderLibrary.h
+    include/cr/ThreadPool.h
+    include/cr/Window.h
+    src/Ibl.h
+    src/loaders/CompressedImage.h
+)
+
 set(CORE_SOURCES
     src/Log.cpp
     src/CommandLine.cpp
@@ -23,7 +57,9 @@ set(CORE_SOURCES
     src/loaders/GltfLoader.cpp
 )
 
-add_library(crcore SHARED ${CORE_SOURCES})
+add_library(crcore SHARED ${CORE_SOURCES} ${CORE_HEADERS})
+# Mirror the folder layout in IDE project trees (Visual Studio Solution Explorer).
+source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES ${CORE_SOURCES} ${CORE_HEADERS})
 target_include_directories(crcore PUBLIC include PRIVATE src)
 target_include_directories(crcore SYSTEM PRIVATE ${STB_INCLUDE_DIR})
 target_link_libraries(crcore PUBLIC glm::glm Threads::Threads ${CMAKE_DL_LIBS} PRIVATE nlohmann_json::nlohmann_json tinyobjloader tinygltf bcdec)

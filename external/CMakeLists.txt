@@ -12,7 +12,7 @@ target_include_directories(tinygltf SYSTEM INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}
 
 # Vulkan helpers, only needed by the Vulkan render kernels.
 if(CR_BUILD_RENDER_VK OR CR_BUILD_RENDER_VKPT)
-    # VMA: header-only, the implementation is compiled in plugins/render_vk/VmaImplementation.cpp.
+    # VMA: header-only, the implementation is compiled in plugins/render/vk/VmaImplementation.cpp.
     add_library(vma INTERFACE)
     target_include_directories(vma SYSTEM INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/vma)
     target_compile_definitions(vma INTERFACE VMA_STATIC_VULKAN_FUNCTIONS=0 VMA_DYNAMIC_VULKAN_FUNCTIONS=0)

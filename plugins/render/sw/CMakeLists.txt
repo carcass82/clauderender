@@ -1,5 +1,5 @@
 # Interpreter + texture sampling, shared by the plugin and its self-test.
-add_library(cr_sw_shading STATIC Spirv.cpp SwTexture.cpp)
+add_library(cr_sw_shading STATIC Spirv.cpp Spirv.h SwTexture.cpp SwTexture.h)
 target_link_libraries(cr_sw_shading PUBLIC crcore cr_glsl)
 target_include_directories(cr_sw_shading SYSTEM PRIVATE ${SPIRV_HEADERS_INCLUDE_DIR})
 set_target_properties(cr_sw_shading PROPERTIES POSITION_INDEPENDENT_CODE ON CXX_VISIBILITY_PRESET hidden)

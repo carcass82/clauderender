@@ -133,7 +133,7 @@ Shaders are read from `shaders/<language>/` in the source tree at startup. You c
 
 Apps call `cr::CreateRenderer(Device())`. It returns the kernel's own renderer if it has one (`IRenderDevice::CreateRenderer()`), otherwise a `ForwardRenderer`. Every kernel renders the same `cr::Scene` and `cr::Camera`, so screenshots of one scene can be compared directly. All kernels use the same tone mapping (Reinhard + gamma 2.2).
 
-The path tracer. Its integrator is `core/include/cr/PathTracing.h`: header-only code that compiles for both CPU and GPU (`CR_HD`). Scene preparation is in `cr::PtScene`. `pt` (`plugins/render_pathtracer`) and `cuda` (`plugins/render_cuda`) only drive it, so they trace the same paths with the same random numbers:
+The path tracer. Its integrator is `core/include/cr/PathTracing.h`: header-only code that compiles for both CPU and GPU (`CR_HD`). Scene preparation is in `cr::PtScene`. `pt` (`plugins/render/pathtracer`) and `cuda` (`plugins/render/cuda`) only drive it, so they trace the same paths with the same random numbers:
 - **Progressive:** each frame adds 1 sample per pixel. Accumulation restarts when the camera moves or the window is resized. `--frames N` therefore gives N spp. The window title shows fps (all kernels), plus spp and ms/spp for the path tracers.
 - **Tiled:** `pt` splits the image into 16x16 tiles, spread over `cr::ThreadPool`. `cuda` uses 16x16 thread blocks.
 - **Scene:** triangles go into a `cr::TriangleBvh` (binned SAH).
@@ -149,14 +149,14 @@ The path tracer. Its integrator is `core/include/cr/PathTracing.h`: header-only 
 - **`cuda` vs `pt`:** screenshots are identical except for a handful of pixels off by 1/255 (about 1 in 200,000). pow/sin/cos differ by an ulp between glibc and CUDA. The CUDA code is built with `--fmad=false`, and the CPU build has no FMA contraction, so all other float math matches exactly. On Windows (MSVC) the match is similar: at 640x360 and 256 spp, at most one pixel per sample scene differs, by 1/255. Keep it that way: no `/fp:fast` or `-ffast-math`/`-march=native` on the core, no `--use_fast_math` on the plugin.
 - On an RTX 2060, `cuda` runs about 6x faster than `pt` on 12 CPU threads at 640x360 (cornell, 1024 spp: 3.9 s vs 22.5 s, startup and window presentation included).
 
-The Vulkan path tracer (`plugins/render_vkpt`, `--render vkpt`):
+The Vulkan path tracer (`plugins/render/vkpt`, `--render vkpt`):
 - **Needs** `VK_KHR_ray_tracing_pipeline`, `VK_KHR_acceleration_structure` and `shaderInt64`. It renders headless and presents like `cuda`.
 - **Integrator:** `shaders/glsl/pathtrace.rgen` is a GLSL port of `cr/PathTracing.h` and the samplers in `cr/Random.h`. **Change both together.**
 - **Tracing:** one BLAS over the world-space triangles of `cr::PtScene`. The closest-hit shader returns the triangle; `t`, `u`, `v` are recomputed as on the CPU. Recursion depth is 1.
 - **`vkpt` vs `cuda`** (RTX 2060, Linux, 640x360, 256 spp): furnace is identical. Demo differs by at most 1/255 (13 pixels). Cornell differs on 22 pixels, at most 15/255. Demo with blended boxes differs on 1.4% of pixels, at most 6/255. Exact equality is not expected: Vulkan allows other float precision and picks hit triangles differently.
 - **Speed:** cornell at 640x360 and 1024 spp took 2.6 s, against 3.9 s with `cuda` (startup and presentation included).
 
-The Vulkan kernel (`plugins/render_vk`) runs the GLSL files in `shaders/glsl/` unchanged:
+The Vulkan kernel (`plugins/render/vk`) runs the GLSL files in `shaders/glsl/` unchanged:
 - **Shaders:** glslang compiles them to SPIR-V at startup. GL binding numbers are per resource kind, Vulkan's are shared, so bindings are moved into ranges (uniform buffers 0+, textures 16+, storage buffers 32+, images 48+; `plugins/common/GlslCompiler.h`).
 - **Binding:** one push-descriptor set (`VK_KHR_push_descriptor`); slots work as in GL.
 - **Pipelines:** created at the first draw for each set of attachment formats (dynamic rendering).
@@ -165,7 +165,7 @@ The Vulkan kernel (`plugins/render_vk`) runs the GLSL files in `shaders/glsl/` u
 - **Synchronization:** coarse full barriers; simple, not the fastest.
 - Screenshots match the GL kernel: on the same GPU the difference is at most a few 1/255 steps; across GPUs, texture filtering differs slightly.
 
-The software rasterizer (`plugins/render_sw`) also runs `shaders/glsl/` unchanged, so one shader edit shows up in `gl`, `vk` and `sw`:
+The software rasterizer (`plugins/render/sw`) also runs `shaders/glsl/` unchanged, so one shader edit shows up in `gl`, `vk` and `sw`:
 - **Shaders:** the Vulkan kernel's compiler (`plugins/common/GlslCompiler`) turns them into SPIR-V, then SPIRV-Tools inlines every function and turns local variables into SSA values. `Spirv.cpp` interprets the result.
 - **Interpreter:** 4 lanes at a time: one 2x2 pixel quad (which gives the derivatives for mip selection), or 4 vertices. Lanes run together while control flow is uniform and meet again at merge blocks when it is not. `discard` makes a lane a helper: it keeps running so its neighbours' derivatives stay valid.
 - **Unsupported SPIR-V** is reported when the shader is created, not rendered wrong. Not supported: compute shaders, storage images, separate samplers, cube maps, line and point primitives, 64/16-bit types.
@@ -304,7 +304,7 @@ For something completely different, skip `ForwardRenderer` and use `Device()` di
 
 ## Adding a plugin
 
-1. Implement `cr::IWindow` or `cr::IRenderDevice` in `plugins/<kind>_<name>/`.
+1. Implement `cr::IWindow` or `cr::IRenderDevice` in `plugins/<kind>/<name>/`.
 2. Add `CR_DECLARE_PLUGIN(Window, "name", MyWindow)` (or `Render`) once in a `.cpp` file.
 3. Add `cr_add_plugin(<kind>_<name> SOURCES ... LIBS ...)` and `add_subdirectory` it from the top-level CMake file.
 

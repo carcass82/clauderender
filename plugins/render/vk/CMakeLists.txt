@@ -4,4 +4,8 @@ cr_add_plugin(render_vk
         VulkanContext.cpp
         VulkanSwapchain.cpp
         VmaImplementation.cpp
+        VulkanCommon.h
+        VulkanContext.h
+        VulkanFormats.h
+        VulkanSwapchain.h
     LIBS volk vma cr_glsl)

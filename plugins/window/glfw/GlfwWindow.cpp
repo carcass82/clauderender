@@ -1,5 +1,5 @@
 // GLFW window plugin: window, OpenGL context / Vulkan surface, input events.
-// Same behavior as the SDL3 plugin (plugins/window_sdl3), so either can be picked with --window.
+// Same behavior as the SDL3 plugin (plugins/window/sdl3), so either can be picked with --window.
 
 #include <cr/Log.h>
 #include <cr/Plugin.h>

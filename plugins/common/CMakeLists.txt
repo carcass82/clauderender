@@ -1,7 +1,7 @@
 # Code shared by render plugins.
 
 # GLSL -> SPIR-V (glslang), used by the Vulkan and software raster kernels.
-add_library(cr_glsl STATIC GlslCompiler.cpp)
+add_library(cr_glsl STATIC GlslCompiler.cpp GlslCompiler.h)
 target_include_directories(cr_glsl PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(cr_glsl
     PUBLIC crcore
