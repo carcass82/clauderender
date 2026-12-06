@@ -1,6 +1,7 @@
 #pragma once
 
 #include "cr/Input.h"
+#include "cr/Types.h"
 
 #include <glm/vec2.hpp>
 
@@ -14,20 +15,20 @@ namespace cr
 // Which graphics API the window must prepare (context, surface, ...).
 enum class GraphicsApi
 {
-	None,
-	OpenGL,
-	Vulkan,
-	Direct3D // Windows only: the kernel creates its own swap chain on the native window
+	eNONE,
+	eOPEN_GL,
+	eVULKAN,
+	eDIRECT3_D // Windows only: the kernel creates its own swap chain on the native window
 };
 
 struct WindowDesc
 {
-	std::string title = "clauderender";
-	int width = 1280;
-	int height = 720;
-	GraphicsApi api = GraphicsApi::None;
-	bool vsync = true;
-	bool debugContext = false;
+	std::string Title = "clauderender";
+	int Width = 1280;
+	int Height = 720;
+	GraphicsApi Api = GraphicsApi::eNONE;
+	bool Vsync = true;
+	bool DebugContext = false;
 };
 
 // Implemented by window plugins (SDL3, GLFW, Win32, Xlib, Wayland, ...).
@@ -36,14 +37,14 @@ class IWindow
 public:
 	virtual ~IWindow() = default;
 
-	virtual bool Create(const WindowDesc& desc) = 0;
-	virtual void PollEvents(InputState& input) = 0;
+	virtual bool Create(const WindowDesc& inDesc) = 0;
+	virtual void PollEvents(InputState& inoutInput) = 0;
 	virtual glm::ivec2 GetFramebufferSize() const = 0;
-	virtual void SetTitle(const std::string& title) = 0;
-	virtual void SetRelativeMouse(bool enabled) = 0;
+	virtual void SetTitle(const std::string& inTitle) = 0;
+	virtual void SetRelativeMouse(bool inEnabled) = 0;
 
 	// --- OpenGL ---
-	virtual void* GetGLProcAddress(const char* name) = 0;
+	virtual void* GetGLProcAddress(const char* inName) = 0;
 	virtual void SwapBuffers() = 0;
 
 	// --- Vulkan (override in plugins that support it) ---
@@ -55,7 +56,7 @@ public:
 	virtual void* GetNativeWindowHandle() const { return nullptr; }
 
 	// --- Software rendering: copy an RGBA8 image to the window ---
-	virtual void PresentPixels(const uint32_t* /*rgba*/, int /*width*/, int /*height*/) {}
+	virtual void PresentPixels(const u32* /*rgba*/, int /*width*/, int /*height*/) {}
 };
 
 } // namespace cr

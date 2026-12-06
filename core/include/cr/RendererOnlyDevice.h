@@ -2,6 +2,7 @@
 
 #include "cr/Log.h"
 #include "cr/RenderDevice.h"
+#include "cr/Types.h"
 
 #include <cstring>
 #include <string>
@@ -14,9 +15,9 @@ namespace cr
 // CPU image a renderer writes and the device presents. RGBA8, top row first.
 struct CpuFramebuffer
 {
-	int width = 0;
-	int height = 0;
-	std::vector<uint32_t> pixels;
+	int Width = 0;
+	int Height = 0;
+	std::vector<u32> Pixels;
 };
 
 // Base for kernels that do not rasterize (path tracers): they provide their own IRenderer
@@ -25,109 +26,94 @@ struct CpuFramebuffer
 class RendererOnlyDevice : public IRenderDevice
 {
 public:
-	GraphicsApi RequiredApi() const override { return GraphicsApi::None; }
+	GraphicsApi RequiredApi() const override { return GraphicsApi::eNONE; }
 
-	bool Init(IWindow& window, const DeviceOptions& /*options*/) override
+	bool Init(IWindow& inWindow, const DeviceOptions& /*options*/) override
 	{
-		m_window = &window;
-		m_caps.rasterization = false;
+		Window = &inWindow;
+		CapsInfo.Rasterization = false;
 		return true;
 	}
 
 	void Shutdown() override {}
-	const DeviceCaps& Caps() const override { return m_caps; }
+	const DeviceCaps& Caps() const override { return CapsInfo; }
 	std::string ShaderLanguage() const override { return "none"; }
 
 	void BeginFrame() override {}
 
 	void EndFrame() override
 	{
-		if (!m_framebuffer.pixels.empty())
+		if (!CpuFrame.Pixels.empty())
 		{
-			m_window->PresentPixels(m_framebuffer.pixels.data(),
-			                        m_framebuffer.width,
-			                        m_framebuffer.height);
+			Window->PresentPixels(CpuFrame.Pixels.data(), CpuFrame.Width, CpuFrame.Height);
 		}
 	}
 
-	glm::ivec2 BackbufferSize() const override { return m_window->GetFramebufferSize(); }
+	glm::ivec2 BackbufferSize() const override { return Window->GetFramebufferSize(); }
 
-	bool ReadBackbuffer(std::vector<uint8_t>& rgba, int& width, int& height) override
+	bool ReadBackbuffer(std::vector<u8>& outRgba, int& outWidth, int& outHeight) override
 	{
-		width = m_framebuffer.width;
-		height = m_framebuffer.height;
-		rgba.resize(m_framebuffer.pixels.size() * 4);
-		std::memcpy(rgba.data(), m_framebuffer.pixels.data(), rgba.size());
-		return !rgba.empty();
+		outWidth = CpuFrame.Width;
+		outHeight = CpuFrame.Height;
+		outRgba.resize(CpuFrame.Pixels.size() * 4);
+		std::memcpy(outRgba.data(), CpuFrame.Pixels.data(), outRgba.size());
+		return !outRgba.empty();
 	}
 
 	// --- Raster API: not supported. ---
 	BufferHandle CreateBuffer(const BufferDesc&) override { return Unsupported<BufferHandle>(); }
-	void UpdateBuffer(BufferHandle, const void*, size_t, size_t) override { Unsupported(); }
+	void UpdateBuffer(BufferHandle, const void*, usize, usize) override { Unsupported(); }
 	void DestroyBuffer(BufferHandle) override {}
-	TextureHandle CreateTexture(const TextureDesc&) override
-	{
-		return Unsupported<TextureHandle>();
-	}
+	TextureHandle CreateTexture(const TextureDesc&) override { return Unsupported<TextureHandle>(); }
 	void UpdateTexture(TextureHandle, const void*, int, int) override { Unsupported(); }
 	void GenerateMips(TextureHandle) override {}
 	void DestroyTexture(TextureHandle) override {}
-	SamplerHandle CreateSampler(const SamplerDesc&) override
-	{
-		return Unsupported<SamplerHandle>();
-	}
+	SamplerHandle CreateSampler(const SamplerDesc&) override { return Unsupported<SamplerHandle>(); }
 	void DestroySampler(SamplerHandle) override {}
 	ShaderHandle CreateShader(const ShaderDesc&) override { return Unsupported<ShaderHandle>(); }
 	void DestroyShader(ShaderHandle) override {}
-	PipelineHandle CreatePipeline(const PipelineDesc&) override
-	{
-		return Unsupported<PipelineHandle>();
-	}
+	PipelineHandle CreatePipeline(const PipelineDesc&) override { return Unsupported<PipelineHandle>(); }
 	void DestroyPipeline(PipelineHandle) override {}
-	FramebufferHandle CreateFramebuffer(const FramebufferDesc&) override
-	{
-		return Unsupported<FramebufferHandle>();
-	}
+	FramebufferHandle CreateFramebuffer(const FramebufferDesc&) override { return Unsupported<FramebufferHandle>(); }
 	void DestroyFramebuffer(FramebufferHandle) override {}
 	void BeginPass(const PassDesc&) override { Unsupported(); }
 	void EndPass() override {}
 	void SetPipeline(PipelineHandle) override { Unsupported(); }
-	void SetVertexBuffer(BufferHandle, size_t) override { Unsupported(); }
-	void SetIndexBuffer(BufferHandle, IndexType, size_t) override { Unsupported(); }
-	void BindUniformBuffer(uint32_t, BufferHandle, size_t, size_t) override { Unsupported(); }
-	void BindStorageBuffer(uint32_t, BufferHandle, size_t, size_t) override { Unsupported(); }
-	void BindTexture(uint32_t, TextureHandle, SamplerHandle) override { Unsupported(); }
-	void BindImage(uint32_t, TextureHandle, int, bool) override { Unsupported(); }
-	void Draw(uint32_t, uint32_t, uint32_t) override { Unsupported(); }
-	void DrawIndexed(uint32_t, uint32_t, int32_t, uint32_t) override { Unsupported(); }
+	void SetVertexBuffer(BufferHandle, usize) override { Unsupported(); }
+	void SetIndexBuffer(BufferHandle, IndexType, usize) override { Unsupported(); }
+	void BindUniformBuffer(u32, BufferHandle, usize, usize) override { Unsupported(); }
+	void BindStorageBuffer(u32, BufferHandle, usize, usize) override { Unsupported(); }
+	void BindTexture(u32, TextureHandle, SamplerHandle) override { Unsupported(); }
+	void BindImage(u32, TextureHandle, int, bool) override { Unsupported(); }
+	void Draw(u32, u32, u32) override { Unsupported(); }
+	void DrawIndexed(u32, u32, i32, u32) override { Unsupported(); }
 	void SetComputePipeline(ShaderHandle) override { Unsupported(); }
-	void Dispatch(uint32_t, uint32_t, uint32_t) override { Unsupported(); }
+	void Dispatch(u32, u32, u32) override { Unsupported(); }
 	void Barrier() override {}
 
 protected:
-	CpuFramebuffer& Framebuffer() { return m_framebuffer; }
+	CpuFramebuffer& Framebuffer() { return CpuFrame; }
 
-	IWindow* m_window = nullptr;
-	DeviceCaps m_caps;
+	IWindow* Window = nullptr;
+	DeviceCaps CapsInfo;
 
 private:
 	template<typename T = void>
 	T Unsupported()
 	{
-		if (!m_warned)
+		if (!Warned)
 		{
-			LogError("The '{}' kernel has no raster API: use IRenderer via CreateRenderer()",
-			         m_caps.apiName);
+			LogError("The '{}' kernel has no raster API: use IRenderer via CreateRenderer()", CapsInfo.ApiName);
 		}
-		m_warned = true;
+		Warned = true;
 		if constexpr (!std::is_void_v<T>)
 		{
 			return T{};
 		}
 	}
 
-	CpuFramebuffer m_framebuffer;
-	bool m_warned = false;
+	CpuFramebuffer CpuFrame;
+	bool Warned = false;
 };
 
 } // namespace cr

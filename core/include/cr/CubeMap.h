@@ -17,34 +17,34 @@ namespace cr
 
 struct CubeCoord
 {
-	int face;
-	float s, t; // 0..1
+	int Face;
+	float S, T; // 0..1
 };
 
-CR_HD inline CubeCoord CubeFromDirection(const glm::vec3& d)
+CR_HD inline CubeCoord CubeFromDirection(const glm::vec3& inD)
 {
-	const float ax = std::fabs(d.x), ay = std::fabs(d.y), az = std::fabs(d.z);
+	const float ax = std::fabs(inD.x), ay = std::fabs(inD.y), az = std::fabs(inD.z);
 	int face;
 	float sc, tc, ma;
 	if (az >= ax && az >= ay)
 	{
-		face = d.z < 0.0f ? 5 : 4;
-		sc = d.z < 0.0f ? -d.x : d.x;
-		tc = -d.y;
+		face = inD.z < 0.0f ? 5 : 4;
+		sc = inD.z < 0.0f ? -inD.x : inD.x;
+		tc = -inD.y;
 		ma = az;
 	}
 	else if (ay >= ax)
 	{
-		face = d.y < 0.0f ? 3 : 2;
-		sc = d.x;
-		tc = d.y < 0.0f ? -d.z : d.z;
+		face = inD.y < 0.0f ? 3 : 2;
+		sc = inD.x;
+		tc = inD.y < 0.0f ? -inD.z : inD.z;
 		ma = ay;
 	}
 	else
 	{
-		face = d.x < 0.0f ? 1 : 0;
-		sc = d.x < 0.0f ? d.z : -d.z;
-		tc = -d.y;
+		face = inD.x < 0.0f ? 1 : 0;
+		sc = inD.x < 0.0f ? inD.z : -inD.z;
+		tc = -inD.y;
 		ma = ax;
 	}
 	return {face, 0.5f * (sc / ma + 1.0f), 0.5f * (tc / ma + 1.0f)};
@@ -52,16 +52,16 @@ CR_HD inline CubeCoord CubeFromDirection(const glm::vec3& d)
 
 // Cube maps are left-handed (seen from inside, as in D3D, GL and Vulkan) and the world is right-handed:
 // sky lookups negate Z, so the images are not mirrored. The +Z face is ahead of a camera looking -Z.
-CR_HD inline glm::vec3 CubeFromWorld(const glm::vec3& d)
+CR_HD inline glm::vec3 CubeFromWorld(const glm::vec3& inD)
 {
-	return {d.x, d.y, -d.z};
+	return {inD.x, inD.y, -inD.z};
 }
 
 // Inverse of the table above. (s, t) outside 0..1 point past the face's edge.
-CR_HD inline glm::vec3 CubeDirection(int face, float s, float t)
+CR_HD inline glm::vec3 CubeDirection(int inFace, float inS, float inT)
 {
-	const float sc = 2.0f * s - 1.0f, tc = 2.0f * t - 1.0f;
-	switch (face)
+	const float sc = 2.0f * inS - 1.0f, tc = 2.0f * inT - 1.0f;
+	switch (inFace)
 	{
 	case 0:
 		return {1.0f, -tc, -sc};
@@ -81,26 +81,25 @@ CR_HD inline glm::vec3 CubeDirection(int face, float s, float t)
 // Bilinear and seamless: texels past an edge come from the neighbouring face. `fetch(face, x, y)`
 // returns one texel of a size x size face.
 template<typename T, typename Fetch>
-CR_HD T SampleCubeBilinear(const glm::vec3& direction, int size, const Fetch& fetch)
+CR_HD T SampleCubeBilinear(const glm::vec3& inDirection, int inSize, const Fetch& inFetch)
 {
-	const CubeCoord c = CubeFromDirection(direction);
-	const float x = c.s * size - 0.5f, y = c.t * size - 0.5f;
+	const CubeCoord c = CubeFromDirection(inDirection);
+	const float x = c.S * inSize - 0.5f, y = c.T * inSize - 0.5f;
 	const float fx = std::floor(x), fy = std::floor(y);
 	const float tx = x - fx, ty = y - fy;
-	auto texel = [&](int ix, int iy)
+	auto texel = [&](int inIx, int inIy)
 	{
-		int face = c.face;
-		if (ix < 0 || iy < 0 || ix >= size || iy >= size)
+		int face = c.Face;
+		if (inIx < 0 || inIy < 0 || inIx >= inSize || inIy >= inSize)
 		{
-			const CubeCoord n = CubeFromDirection(
-				CubeDirection(face, (ix + 0.5f) / size, (iy + 0.5f) / size));
-			face = n.face;
-			ix = int(n.s * size);
-			iy = int(n.t * size);
-			ix = ix < 0 ? 0 : (ix >= size ? size - 1 : ix);
-			iy = iy < 0 ? 0 : (iy >= size ? size - 1 : iy);
+			const CubeCoord n = CubeFromDirection(CubeDirection(face, (inIx + 0.5f) / inSize, (inIy + 0.5f) / inSize));
+			face = n.Face;
+			inIx = int(n.S * inSize);
+			inIy = int(n.T * inSize);
+			inIx = inIx < 0 ? 0 : (inIx >= inSize ? inSize - 1 : inIx);
+			inIy = inIy < 0 ? 0 : (inIy >= inSize ? inSize - 1 : inIy);
 		}
-		return T(fetch(face, ix, iy));
+		return T(inFetch(face, inIx, inIy));
 	};
 	const int ix = int(fx), iy = int(fy);
 	const T top = texel(ix, iy) * (1.0f - tx) + texel(ix + 1, iy) * tx;

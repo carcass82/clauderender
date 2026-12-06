@@ -1,6 +1,7 @@
 #pragma once
 
 #include "cr/Platform.h"
+#include "cr/Types.h"
 
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
@@ -15,39 +16,39 @@ namespace cr
 
 struct Vertex
 {
-	glm::vec3 position{0.0f};
-	glm::vec3 normal{0.0f, 1.0f, 0.0f};
-	glm::vec2 uv{0.0f};
-	glm::vec4 tangent{1.0f, 0.0f, 0.0f, 1.0f}; // w = bitangent sign
+	glm::vec3 Position{0.0f};
+	glm::vec3 Normal{0.0f, 1.0f, 0.0f};
+	glm::vec2 Uv{0.0f};
+	glm::vec4 Tangent{1.0f, 0.0f, 0.0f, 1.0f}; // w = bitangent sign
 };
 
 struct Bounds
 {
-	glm::vec3 min{1e30f};
-	glm::vec3 max{-1e30f};
+	glm::vec3 Min{1e30f};
+	glm::vec3 Max{-1e30f};
 
-	void Expand(const glm::vec3& p);
-	void Expand(const Bounds& b);
-	glm::vec3 Center() const { return (min + max) * 0.5f; }
-	glm::vec3 Extent() const { return max - min; }
-	bool IsValid() const { return min.x <= max.x; }
+	void Expand(const glm::vec3& inP);
+	void Expand(const Bounds& inB);
+	glm::vec3 Center() const { return (Min + Max) * 0.5f; }
+	glm::vec3 Extent() const { return Max - Min; }
+	bool IsValid() const { return Min.x <= Max.x; }
 };
 
 // A range of indices drawn with one material.
 struct SubMesh
 {
-	uint32_t firstIndex = 0;
-	uint32_t indexCount = 0;
-	int materialIndex = 0;
+	u32 FirstIndex = 0;
+	u32 IndexCount = 0;
+	int MaterialIndex = 0;
 };
 
 struct CR_API MeshData
 {
-	std::string name;
-	std::vector<Vertex> vertices;
-	std::vector<uint32_t> indices;
-	std::vector<SubMesh> subMeshes;
-	Bounds bounds;
+	std::string Name;
+	std::vector<Vertex> Vertices;
+	std::vector<u32> Indices;
+	std::vector<SubMesh> SubMeshes;
+	Bounds Bounds;
 
 	void ComputeBounds();
 	void ComputeNormals();  // smooth normals from triangles

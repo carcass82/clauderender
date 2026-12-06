@@ -286,12 +286,12 @@ public:
     {
         if (!ForwardRenderer::Init()) return false;
         // App-local shaders: apps/vsm/shaders/glsl/vsm_mark_pages.comp, ...
-        m_markPages = cr::LoadShader(m_device, "vsm_mark_pages", APP_SHADER_DIR);
-        return bool(m_markPages);
+        MarkPages = cr::LoadShader(Device, "vsm_mark_pages", APP_SHADER_DIR);
+        return bool(MarkPages);
     }
 protected:
     void RenderShadowPass() override { /* virtual shadow map passes go here */ }
-    cr::ShaderHandle m_markPages;
+    cr::ShaderHandle MarkPages;
 };
 
 class VsmApp : public cr::Application {
@@ -300,19 +300,19 @@ public:
 protected:
     bool OnInit() override
     {
-        m_renderer = std::make_unique<VsmRenderer>(Device());
-        if (!m_renderer->Init()) return false;
-        m_renderer->SetScene(GetScene());   // from --scene, or the built-in demo
+        Renderer = std::make_unique<VsmRenderer>(Device());
+        if (!Renderer->Init()) return false;
+        Renderer->SetScene(GetScene());   // from --scene, or the built-in demo
         return true;
     }
-    void OnResize(int w, int h) override { m_camera.aspect = float(w) / float(h); }
-    void OnUpdate(float dt) override { m_controller.Update(m_camera, Input(), dt); }
-    void OnRender() override { m_renderer->Render(m_camera); }
-    void OnShutdown() override { m_renderer.reset(); }   // release GPU objects before the device goes
+    void OnResize(int inWidth, int inHeight) override { Camera.Aspect = float(inWidth) / float(inHeight); }
+    void OnUpdate(float inDt) override { Controller.Update(Camera, Input(), inDt); }
+    void OnRender() override { Renderer->Render(Camera); }
+    void OnShutdown() override { Renderer.reset(); }   // release GPU objects before the device goes
 private:
-    cr::Camera m_camera;
-    cr::FlyCameraController m_controller;
-    std::unique_ptr<VsmRenderer> m_renderer;
+    cr::Camera Camera;
+    cr::FlyCameraController Controller;
+    std::unique_ptr<VsmRenderer> Renderer;
 };
 
 CR_APP_MAIN(VsmApp)
@@ -337,7 +337,7 @@ A render kernel states which API it needs (`RequiredApi()`), and the window plug
 A kernel that doesn't rasterize sets `caps.rasterization = false` and returns its own renderer from `CreateRenderer()`. `ForwardRenderer::Init()` then refuses to run on it, with a clear error.
 
 Plugins and apps must be built with the same compiler: the interfaces are C++ classes.
-If you change `IWindow`, `IRenderDevice` or `PluginInfo`, bump `kPluginAbiVersion`.
+If you change `IWindow`, `IRenderDevice` or `PluginInfo`, bump `kPLUGIN_ABI_VERSION`.
 
 ## Conventions
 

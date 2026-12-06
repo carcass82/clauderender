@@ -10,9 +10,9 @@
 
 #include <cr/Log.h>
 
-inline const char* VkResultName(VkResult result)
+inline const char* VkResultName(VkResult inResult)
 {
-	switch (result)
+	switch (inResult)
 	{
 	case VK_SUCCESS:
 		return "VK_SUCCESS";
@@ -51,12 +51,12 @@ inline const char* VkResultName(VkResult result)
 
 // Logs failing Vulkan calls with the expression text. Returns true on success.
 #define VK_CHECK(expr) VkCheck((expr), #expr)
-inline bool VkCheck(VkResult result, const char* expr)
+inline bool VkCheck(VkResult inResult, const char* inExpr)
 {
-	if (result >= VK_SUCCESS)
+	if (inResult >= VK_SUCCESS)
 	{
 		return true;
 	}
-	cr::LogError("Vulkan: {} failed: {}", expr, VkResultName(result));
+	cr::LogError("Vulkan: {} failed: {}", inExpr, VkResultName(inResult));
 	return false;
 }

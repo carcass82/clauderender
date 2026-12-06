@@ -1,6 +1,7 @@
 #pragma once
 
 #include "cr/Platform.h"
+#include "cr/Types.h"
 
 #include <atomic>
 #include <condition_variable>
@@ -18,31 +19,31 @@ namespace cr
 class CR_API ThreadPool
 {
 public:
-	explicit ThreadPool(unsigned threadCount = 0); // 0 = one per hardware thread
+	explicit ThreadPool(unsigned inThreadCount = 0); // 0 = one per hardware thread
 	~ThreadPool();
 	ThreadPool(const ThreadPool&) = delete;
 	ThreadPool& operator=(const ThreadPool&) = delete;
 
 	// Number of threads working on a job, including the calling thread.
-	unsigned Size() const { return unsigned(m_workers.size()) + 1; }
+	unsigned Size() const { return unsigned(Workers.size()) + 1; }
 
 	// Calls fn(i) for every i in [0, count) and returns when all calls are done.
 	// The calling thread helps. Not reentrant: do not call ParallelFor from inside fn.
-	void ParallelFor(int count, const std::function<void(int)>& fn);
+	void ParallelFor(int inCount, const std::function<void(int)>& inFn);
 
 private:
-	void WorkerLoop(std::stop_token stop);
-	void RunItems(const std::function<void(int)>& fn);
+	void WorkerLoop(std::stop_token inStop);
+	void RunItems(const std::function<void(int)>& inFn);
 
-	std::mutex m_mutex;
-	std::condition_variable_any m_wake;
-	std::condition_variable m_done;
-	const std::function<void(int)>* m_job = nullptr;
-	std::atomic<int> m_next{0};
-	int m_count = 0;
-	unsigned m_busy = 0;
-	uint64_t m_generation = 0;
-	std::vector<std::jthread> m_workers; // last: joined before the members above are destroyed
+	std::mutex Mutex;
+	std::condition_variable_any Wake;
+	std::condition_variable Done;
+	const std::function<void(int)>* Job = nullptr;
+	std::atomic<int> Next{0};
+	int Count = 0;
+	unsigned Busy = 0;
+	u64 Generation = 0;
+	std::vector<std::jthread> Workers; // last: joined before the members above are destroyed
 };
 
 } // namespace cr

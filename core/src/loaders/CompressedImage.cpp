@@ -1,6 +1,7 @@
 // DDS, KTX1 and KTX2 readers. Files are untrusted: every read goes through Reader::Has().
 
 #include "CompressedImage.h"
+#include <cr/Types.h>
 
 #define BCDEC_STATIC
 #define BCDEC_IMPLEMENTATION
@@ -20,154 +21,150 @@ namespace cr
 namespace
 {
 
-constexpr uint32_t kMaxDimension = 16384;
-constexpr uint32_t kMaxCubeSize = 4096;
+constexpr u32 kMAX_DIMENSION = 16384;
+constexpr u32 kMAX_CUBE_SIZE = 4096;
 
-constexpr uint8_t kKtx1Id[12] = {0xAB, 'K', 'T', 'X', ' ', '1', '1', 0xBB, '\r', '\n', 0x1A, '\n'};
-constexpr uint8_t kKtx2Id[12] = {0xAB, 'K', 'T', 'X', ' ', '2', '0', 0xBB, '\r', '\n', 0x1A, '\n'};
+constexpr u8 kKTX1_ID[12] = {0xAB, 'K', 'T', 'X', ' ', '1', '1', 0xBB, '\r', '\n', 0x1A, '\n'};
+constexpr u8 kKTX2_ID[12] = {0xAB, 'K', 'T', 'X', ' ', '2', '0', 0xBB, '\r', '\n', 0x1A, '\n'};
 
 enum class Codec
 {
-	None,
-	Bc1,
-	Bc1Opaque,
-	Bc2,
-	Bc3,
-	Bc4,
-	Bc5,
-	Bc6u,
-	Bc6s,
-	Bc7,
-	Masks,
-	Half, // RGB(A) half float
-	Float // RGB(A) float
+	eNONE,
+	eBC1,
+	eBC1_OPAQUE,
+	eBC2,
+	eBC3,
+	eBC4,
+	eBC5,
+	eBC6U,
+	eBC6S,
+	eBC7,
+	eMASKS,
+	eHALF, // RGB(A) half float
+	eFLOAT // RGB(A) float
 };
 
 // How the texels are stored. For Codec::Masks: bytes per pixel and where each channel is.
 struct Layout
 {
-	Codec codec = Codec::None;
-	uint32_t bytes = 0;
-	uint32_t mask[4] = {0, 0, 0, 0}; // r, g, b, a; no alpha mask = opaque
-	bool grey = false;               // copy red to green and blue
+	Codec Codec = Codec::eNONE;
+	u32 Bytes = 0;
+	u32 Mask[4] = {0, 0, 0, 0}; // r, g, b, a; no alpha mask = opaque
+	bool Grey = false;          // copy red to green and blue
 };
 
 // 8-bit channels in byte order; -1 = absent.
-Layout Bytes(uint32_t count, int r, int g, int b, int a, bool grey = false)
+Layout Bytes(u32 inCount, int inR, int inG, int inB, int inA, bool inGrey = false)
 {
-	Layout layout{Codec::Masks, count, {}, grey};
-	const int at[4] = {r, g, b, a};
+	Layout layout{Codec::eMASKS, inCount, {}, inGrey};
+	const int at[4] = {inR, inG, inB, inA};
 	for (int i = 0; i < 4; ++i)
 	{
 		if (at[i] >= 0)
 		{
-			layout.mask[i] = 0xffu << (8 * at[i]);
+			layout.Mask[i] = 0xffu << (8 * at[i]);
 		}
 	}
 	return layout;
 }
 
-Layout Block(Codec codec)
+Layout Block(Codec inCodec)
 {
-	return {codec};
+	return {inCodec};
 }
 
 struct Reader
 {
-	const uint8_t* data;
-	size_t size;
-	bool swap = false; // big-endian KTX1
+	const u8* Data;
+	usize Size;
+	bool Swap = false; // big-endian KTX1
 
-	bool Has(uint64_t offset, uint64_t count) const
-	{
-		return offset <= size && count <= size - offset;
-	}
+	bool Has(u64 inOffset, u64 inCount) const { return inOffset <= Size && inCount <= Size - inOffset; }
 	// The caller has checked the range.
-	uint32_t U32(size_t offset) const
+	u32 U32(usize inOffset) const
 	{
-		const uint8_t* p = data + offset;
-		const uint32_t v = uint32_t(p[0]) | uint32_t(p[1]) << 8 | uint32_t(p[2]) << 16
-		                   | uint32_t(p[3]) << 24;
-		return swap ? (v >> 24) | ((v >> 8) & 0xff00u) | ((v << 8) & 0xff0000u) | (v << 24) : v;
+		const u8* p = Data + inOffset;
+		const u32 v = u32(p[0]) | u32(p[1]) << 8 | u32(p[2]) << 16 | u32(p[3]) << 24;
+		return Swap ? (v >> 24) | ((v >> 8) & 0xff00u) | ((v << 8) & 0xff0000u) | (v << 24) : v;
 	}
-	uint64_t U64(size_t offset) const { return U32(offset) | uint64_t(U32(offset + 4)) << 32; }
+	u64 U64(usize inOffset) const { return U32(inOffset) | u64(U32(inOffset + 4)) << 32; }
 };
 
-uint8_t Channel(uint32_t pixel, uint32_t mask, uint8_t fallback)
+u8 Channel(u32 inPixel, u32 inMask, u8 inFallback)
 {
-	if (!mask)
+	if (!inMask)
 	{
-		return fallback;
+		return inFallback;
 	}
-	uint32_t shift = 0;
-	while (!((mask >> shift) & 1u))
+	u32 shift = 0;
+	while (!((inMask >> shift) & 1u))
 	{
 		++shift;
 	}
-	const uint32_t max = mask >> shift;
-	return uint8_t((uint64_t((pixel & mask) >> shift) * 255 + max / 2) / max);
+	const u32 max = inMask >> shift;
+	return u8((u64((inPixel & inMask) >> shift) * 255 + max / 2) / max);
 }
 
-void DecodeBlock(Codec codec, const uint8_t* src, uint8_t (&rgba)[64])
+void DecodeBlock(Codec inCodec, const u8* inSrc, u8 (&outRgba)[64])
 {
 	for (int i = 0; i < 16; ++i)
 	{
-		rgba[i * 4] = rgba[i * 4 + 1] = rgba[i * 4 + 2] = 0;
-		rgba[i * 4 + 3] = 255;
+		outRgba[i * 4] = outRgba[i * 4 + 1] = outRgba[i * 4 + 2] = 0;
+		outRgba[i * 4 + 3] = 255;
 	}
-	switch (codec)
+	switch (inCodec)
 	{
-	case Codec::Bc1:
-		bcdec_bc1(src, rgba, 16);
+	case Codec::eBC1:
+		bcdec_bc1(inSrc, outRgba, 16);
 		break;
-	case Codec::Bc1Opaque:
-		bcdec_bc1(src, rgba, 16);
+	case Codec::eBC1_OPAQUE:
+		bcdec_bc1(inSrc, outRgba, 16);
 		for (int i = 0; i < 16; ++i)
 		{
-			rgba[i * 4 + 3] = 255;
+			outRgba[i * 4 + 3] = 255;
 		}
 		break;
-	case Codec::Bc2:
-		bcdec_bc2(src, rgba, 16);
+	case Codec::eBC2:
+		bcdec_bc2(inSrc, outRgba, 16);
 		break;
-	case Codec::Bc3:
-		bcdec_bc3(src, rgba, 16);
+	case Codec::eBC3:
+		bcdec_bc3(inSrc, outRgba, 16);
 		break;
-	case Codec::Bc7:
-		bcdec_bc7(src, rgba, 16);
+	case Codec::eBC7:
+		bcdec_bc7(inSrc, outRgba, 16);
 		break;
-	case Codec::Bc4:
+	case Codec::eBC4:
 	{
-		uint8_t r[16];
-		bcdec_bc4(src, r, 4);
+		u8 r[16];
+		bcdec_bc4(inSrc, r, 4);
 		for (int i = 0; i < 16; ++i)
 		{
-			rgba[i * 4] = r[i];
+			outRgba[i * 4] = r[i];
 		}
 		break;
 	}
-	case Codec::Bc5:
+	case Codec::eBC5:
 	{ // two-channel normal map: rebuild Z
-		uint8_t rg[32];
-		bcdec_bc5(src, rg, 8);
+		u8 rg[32];
+		bcdec_bc5(inSrc, rg, 8);
 		for (int i = 0; i < 16; ++i)
 		{
 			const float x = rg[i * 2] / 127.5f - 1.0f, y = rg[i * 2 + 1] / 127.5f - 1.0f;
 			const float z = std::sqrt(std::max(0.0f, 1.0f - x * x - y * y));
-			rgba[i * 4] = rg[i * 2];
-			rgba[i * 4 + 1] = rg[i * 2 + 1];
-			rgba[i * 4 + 2] = uint8_t((z + 1.0f) * 127.5f + 0.5f);
+			outRgba[i * 4] = rg[i * 2];
+			outRgba[i * 4 + 1] = rg[i * 2 + 1];
+			outRgba[i * 4 + 2] = u8((z + 1.0f) * 127.5f + 0.5f);
 		}
 		break;
 	}
-	case Codec::Bc6u:
-	case Codec::Bc6s:
+	case Codec::eBC6U:
+	case Codec::eBC6S:
 	{
 		float rgb[48];
-		bcdec_bc6h_float(src, rgb, 12, codec == Codec::Bc6s);
+		bcdec_bc6h_float(inSrc, rgb, 12, inCodec == Codec::eBC6S);
 		for (int i = 0; i < 48; ++i)
 		{
-			rgba[i / 3 * 4 + i % 3] = uint8_t(std::clamp(rgb[i], 0.0f, 1.0f) * 255.0f + 0.5f);
+			outRgba[i / 3 * 4 + i % 3] = u8(std::clamp(rgb[i], 0.0f, 1.0f) * 255.0f + 0.5f);
 		}
 		break;
 	}
@@ -179,123 +176,119 @@ void DecodeBlock(Codec codec, const uint8_t* src, uint8_t (&rgba)[64])
 // Where the top mip of each face is, as found by the container parsers.
 struct Surfaces
 {
-	uint32_t width = 0, height = 0;
-	Layout layout;
-	uint32_t rowAlignment = 1; // uncompressed rows (KTX1: 4)
-	bool bottomUp = false;
-	uint64_t offset = 0;     // face 0
-	uint64_t faceStride = 0; // 0 = from the size of face 0 (4-byte aligned)
-	bool cube = false;       // six faces, no array
+	u32 Width = 0, Height = 0;
+	Layout Layout;
+	u32 RowAlignment = 1; // uncompressed rows (KTX1: 4)
+	bool BottomUp = false;
+	u64 Offset = 0;     // face 0
+	u64 FaceStride = 0; // 0 = from the size of face 0 (4-byte aligned)
+	bool Cube = false;  // six faces, no array
 };
 
-bool IsBlocks(Codec codec)
+bool IsBlocks(Codec inCodec)
 {
-	return codec != Codec::Masks && codec != Codec::Half && codec != Codec::Float;
+	return inCodec != Codec::eMASKS && inCodec != Codec::eHALF && inCodec != Codec::eFLOAT;
 }
 
-uint32_t BlockBytes(Codec codec)
+u32 BlockBytes(Codec inCodec)
 {
-	return codec == Codec::Bc1 || codec == Codec::Bc1Opaque || codec == Codec::Bc4 ? 8 : 16;
+	return inCodec == Codec::eBC1 || inCodec == Codec::eBC1_OPAQUE || inCodec == Codec::eBC4 ? 8 : 16;
 }
 
-uint64_t RowBytes(const Layout& layout, uint32_t width, uint32_t rowAlignment)
+u64 RowBytes(const Layout& inLayout, u32 inWidth, u32 inRowAlignment)
 {
-	return IsBlocks(layout.codec)
-			   ? uint64_t((width + 3) / 4) * BlockBytes(layout.codec)
-			   : (uint64_t(width) * layout.bytes + rowAlignment - 1) / rowAlignment * rowAlignment;
+	return IsBlocks(inLayout.Codec)
+			   ? u64((inWidth + 3) / 4) * BlockBytes(inLayout.Codec)
+			   : (u64(inWidth) * inLayout.Bytes + inRowAlignment - 1) / inRowAlignment * inRowAlignment;
 }
 
-uint64_t Rows(const Layout& layout, uint32_t height)
+u64 Rows(const Layout& inLayout, u32 inHeight)
 {
-	return IsBlocks(layout.codec) ? (height + 3) / 4 : height;
+	return IsBlocks(inLayout.Codec) ? (inHeight + 3) / 4 : inHeight;
 }
 
-bool Check(const Surfaces& s, std::string& error)
+bool Check(const Surfaces& inS, std::string& outError)
 {
-	if (s.layout.codec == Codec::None)
+	if (inS.Layout.Codec == Codec::eNONE)
 	{
-		error = "unsupported pixel format";
+		outError = "unsupported pixel format";
 		return false;
 	}
-	if (s.width == 0 || s.height == 0 || s.width > kMaxDimension || s.height > kMaxDimension)
+	if (inS.Width == 0 || inS.Height == 0 || inS.Width > kMAX_DIMENSION || inS.Height > kMAX_DIMENSION)
 	{
-		error = "invalid dimensions";
+		outError = "invalid dimensions";
 		return false;
 	}
 	return true;
 }
 
 // Points `src` at face `face`, after checking that the whole face is inside the file.
-bool LocateFace(
-	const Reader& in, const Surfaces& s, int face, const uint8_t*& src, std::string& error)
+bool LocateFace(const Reader& inReader, const Surfaces& inS, int inFace, const u8*& outSrc, std::string& outError)
 {
-	const uint64_t bytes = RowBytes(s.layout, s.width, s.rowAlignment) * Rows(s.layout, s.height);
-	const uint64_t stride = s.faceStride ? s.faceStride : (bytes + 3) / 4 * 4;
-	const uint64_t offset = s.offset + stride * uint64_t(face);
-	if (offset < s.offset || !in.Has(offset, bytes))
+	const u64 bytes = RowBytes(inS.Layout, inS.Width, inS.RowAlignment) * Rows(inS.Layout, inS.Height);
+	const u64 stride = inS.FaceStride ? inS.FaceStride : (bytes + 3) / 4 * 4;
+	const u64 offset = inS.Offset + stride * u64(inFace);
+	if (offset < inS.Offset || !inReader.Has(offset, bytes))
 	{
-		error = "file is truncated";
+		outError = "file is truncated";
 		return false;
 	}
-	src = in.data + offset;
+	outSrc = inReader.Data + offset;
 	return true;
 }
 
 // Decodes face `face` to RGBA8, top row first.
 bool DecodeRgba8(
-	const Reader& in, const Surfaces& s, int face, std::vector<uint8_t>& pixels, std::string& error)
+	const Reader& inReader, const Surfaces& inS, int inFace, std::vector<u8>& outPixels, std::string& outError)
 {
-	const Layout& layout = s.layout;
-	const uint32_t width = s.width, height = s.height;
-	const bool blocks = IsBlocks(layout.codec);
-	const uint32_t blockBytes = BlockBytes(layout.codec);
-	const uint64_t rowBytes = RowBytes(layout, width, s.rowAlignment);
-	const uint64_t rows = Rows(layout, height);
-	const uint8_t* src = nullptr;
-	if (!LocateFace(in, s, face, src, error))
+	const Layout& layout = inS.Layout;
+	const u32 width = inS.Width, height = inS.Height;
+	const bool blocks = IsBlocks(layout.Codec);
+	const u32 blockBytes = BlockBytes(layout.Codec);
+	const u64 rowBytes = RowBytes(layout, width, inS.RowAlignment);
+	const u64 rows = Rows(layout, height);
+	const u8* src = nullptr;
+	if (!LocateFace(inReader, inS, inFace, src, outError))
 	{
 		return false;
 	}
-	const bool bottomUp = s.bottomUp;
+	const bool bottomUp = inS.BottomUp;
 
-	pixels.assign(size_t(width) * height * 4, 0);
-	auto row = [&](uint32_t y)
-	{ return &pixels[size_t(bottomUp ? height - 1 - y : y) * width * 4]; };
+	outPixels.assign(usize(width) * height * 4, 0);
+	auto row = [&](u32 inY) { return &outPixels[usize(bottomUp ? height - 1 - inY : inY) * width * 4]; };
 	if (blocks)
 	{
-		uint8_t block[64];
-		for (uint32_t by = 0; by < rows; ++by)
+		u8 block[64];
+		for (u32 by = 0; by < rows; ++by)
 		{
-			for (uint32_t bx = 0; bx < (width + 3) / 4; ++bx)
+			for (u32 bx = 0; bx < (width + 3) / 4; ++bx)
 			{
-				DecodeBlock(layout.codec, src + by * rowBytes + bx * blockBytes, block);
+				DecodeBlock(layout.Codec, src + by * rowBytes + bx * blockBytes, block);
 				// Blocks at the right and bottom edges may be only partly inside the image.
-				for (uint32_t y = 0; y < 4 && by * 4 + y < height; ++y)
+				for (u32 y = 0; y < 4 && by * 4 + y < height; ++y)
 				{
-					std::memcpy(row(by * 4 + y) + bx * 16,
-					            &block[y * 16],
-					            std::min(4u, width - bx * 4) * 4);
+					std::memcpy(row(by * 4 + y) + bx * 16, &block[y * 16], std::min(4u, width - bx * 4) * 4);
 				}
 			}
 		}
 	}
 	else
 	{
-		for (uint32_t y = 0; y < height; ++y)
+		for (u32 y = 0; y < height; ++y)
 		{
-			for (uint32_t x = 0; x < width; ++x)
+			for (u32 x = 0; x < width; ++x)
 			{
-				const uint8_t* p = src + y * rowBytes + size_t(x) * layout.bytes;
-				uint32_t value = 0;
-				for (uint32_t i = 0; i < layout.bytes; ++i)
+				const u8* p = src + y * rowBytes + usize(x) * layout.Bytes;
+				u32 value = 0;
+				for (u32 i = 0; i < layout.Bytes; ++i)
 				{
-					value |= uint32_t(p[i]) << (8 * i);
+					value |= u32(p[i]) << (8 * i);
 				}
-				uint8_t* out = row(y) + size_t(x) * 4;
-				out[0] = Channel(value, layout.mask[0], 0);
-				out[1] = layout.grey ? out[0] : Channel(value, layout.mask[1], 0);
-				out[2] = layout.grey ? out[0] : Channel(value, layout.mask[2], 0);
-				out[3] = Channel(value, layout.mask[3], 255);
+				u8* out = row(y) + usize(x) * 4;
+				out[0] = Channel(value, layout.Mask[0], 0);
+				out[1] = layout.Grey ? out[0] : Channel(value, layout.Mask[1], 0);
+				out[2] = layout.Grey ? out[0] : Channel(value, layout.Mask[2], 0);
+				out[3] = Channel(value, layout.Mask[3], 255);
 			}
 		}
 	}
@@ -303,35 +296,33 @@ bool DecodeRgba8(
 }
 
 // Decodes face `face` to linear radiance, top row first.
-bool DecodeRadiance(const Reader& in, const Surfaces& s, int face, glm::vec3* out, std::string& error)
+bool DecodeRadiance(const Reader& inReader, const Surfaces& inS, int inFace, glm::vec3* outTexels, std::string& outError)
 {
-	const Codec codec = s.layout.codec;
-	const uint32_t width = s.width, height = s.height;
-	if (codec == Codec::Half || codec == Codec::Float || codec == Codec::Bc6u
-	    || codec == Codec::Bc6s)
+	const Codec codec = inS.Layout.Codec;
+	const u32 width = inS.Width, height = inS.Height;
+	if (codec == Codec::eHALF || codec == Codec::eFLOAT || codec == Codec::eBC6U || codec == Codec::eBC6S)
 	{
-		const uint64_t rowBytes = RowBytes(s.layout, width, s.rowAlignment);
-		const uint64_t rows = Rows(s.layout, height);
-		const uint8_t* src = nullptr;
-		if (!LocateFace(in, s, face, src, error))
+		const u64 rowBytes = RowBytes(inS.Layout, width, inS.RowAlignment);
+		const u64 rows = Rows(inS.Layout, height);
+		const u8* src = nullptr;
+		if (!LocateFace(inReader, inS, inFace, src, outError))
 		{
 			return false;
 		}
-		auto row = [&](uint32_t y)
-		{ return out + size_t(s.bottomUp ? height - 1 - y : y) * width; };
-		if (codec == Codec::Half || codec == Codec::Float)
+		auto row = [&](u32 inY) { return outTexels + usize(inS.BottomUp ? height - 1 - inY : inY) * width; };
+		if (codec == Codec::eHALF || codec == Codec::eFLOAT)
 		{
 			// Little endian data, as the host.
-			for (uint32_t y = 0; y < height; ++y)
+			for (u32 y = 0; y < height; ++y)
 			{
-				for (uint32_t x = 0; x < width; ++x)
+				for (u32 x = 0; x < width; ++x)
 				{
-					const uint8_t* p = src + y * rowBytes + size_t(x) * s.layout.bytes;
+					const u8* p = src + y * rowBytes + usize(x) * inS.Layout.Bytes;
 					for (int k = 0; k < 3; ++k)
 					{
-						if (codec == Codec::Half)
+						if (codec == Codec::eHALF)
 						{
-							uint16_t h;
+							u16 h;
 							std::memcpy(&h, p + 2 * k, 2);
 							row(y)[x][k] = glm::unpackHalf1x16(h);
 						}
@@ -344,15 +335,15 @@ bool DecodeRadiance(const Reader& in, const Surfaces& s, int face, glm::vec3* ou
 			}
 			return true;
 		}
-		for (uint32_t by = 0; by < rows; ++by)
+		for (u32 by = 0; by < rows; ++by)
 		{
-			for (uint32_t bx = 0; bx < (width + 3) / 4; ++bx)
+			for (u32 bx = 0; bx < (width + 3) / 4; ++bx)
 			{
 				float rgb[48];
-				bcdec_bc6h_float(src + by * rowBytes + bx * 16, rgb, 12, codec == Codec::Bc6s);
-				for (uint32_t y = 0; y < 4 && by * 4 + y < height; ++y)
+				bcdec_bc6h_float(src + by * rowBytes + bx * 16, rgb, 12, codec == Codec::eBC6S);
+				for (u32 y = 0; y < 4 && by * 4 + y < height; ++y)
 				{
-					for (uint32_t x = 0; x < 4 && bx * 4 + x < width; ++x)
+					for (u32 x = 0; x < 4 && bx * 4 + x < width; ++x)
 					{
 						const float* p = &rgb[(y * 4 + x) * 3];
 						row(by * 4 + y)[bx * 4 + x] = {p[0], p[1], p[2]};
@@ -363,36 +354,36 @@ bool DecodeRadiance(const Reader& in, const Surfaces& s, int face, glm::vec3* ou
 		return true;
 	}
 
-	std::vector<uint8_t> rgba;
-	if (!DecodeRgba8(in, s, face, rgba, error))
+	std::vector<u8> rgba;
+	if (!DecodeRgba8(inReader, inS, inFace, rgba, outError))
 	{
 		return false;
 	}
-	for (size_t i = 0; i < size_t(width) * height; ++i)
+	for (usize i = 0; i < usize(width) * height; ++i)
 	{
 		for (int k = 0; k < 3; ++k)
 		{
 			const float c = rgba[i * 4 + k] / 255.0f; // sRGB -> linear
-			out[i][k] = c <= 0.04045f ? c / 12.92f : std::pow((c + 0.055f) / 1.055f, 2.4f);
+			outTexels[i][k] = c <= 0.04045f ? c / 12.92f : std::pow((c + 0.055f) / 1.055f, 2.4f);
 		}
 	}
 	return true;
 }
 
 // --- DDS ---
-constexpr uint32_t FourCc(const char (&s)[5])
+constexpr u32 FourCc(const char (&inS)[5])
 {
-	return uint32_t(s[0]) | uint32_t(s[1]) << 8 | uint32_t(s[2]) << 16 | uint32_t(s[3]) << 24;
+	return u32(inS[0]) | u32(inS[1]) << 8 | u32(inS[2]) << 16 | u32(inS[3]) << 24;
 }
 
-Layout DxgiLayout(uint32_t format)
+Layout DxgiLayout(u32 inFormat)
 {
-	switch (format)
+	switch (inFormat)
 	{
 	case 2: // R32G32B32A32_FLOAT
-		return {Codec::Float, 16};
+		return {Codec::eFLOAT, 16};
 	case 10: // R16G16B16A16_FLOAT
-		return {Codec::Half, 8};
+		return {Codec::eHALF, 8};
 	case 27:
 	case 28:
 	case 29:
@@ -414,115 +405,115 @@ Layout DxgiLayout(uint32_t format)
 	case 70:
 	case 71:
 	case 72:
-		return Block(Codec::Bc1);
+		return Block(Codec::eBC1);
 	case 73:
 	case 74:
 	case 75:
-		return Block(Codec::Bc2);
+		return Block(Codec::eBC2);
 	case 76:
 	case 77:
 	case 78:
-		return Block(Codec::Bc3);
+		return Block(Codec::eBC3);
 	case 79:
 	case 80:
-		return Block(Codec::Bc4);
+		return Block(Codec::eBC4);
 	case 82:
 	case 83:
-		return Block(Codec::Bc5);
+		return Block(Codec::eBC5);
 	case 94:
 	case 95:
-		return Block(Codec::Bc6u);
+		return Block(Codec::eBC6U);
 	case 96:
-		return Block(Codec::Bc6s);
+		return Block(Codec::eBC6S);
 	case 97:
 	case 98:
 	case 99:
-		return Block(Codec::Bc7);
+		return Block(Codec::eBC7);
 	default:
 		return {};
 	}
 }
 
-bool ParseDds(const Reader& in, Surfaces& out, std::string& error)
+bool ParseDds(const Reader& inReader, Surfaces& outSurfaces, std::string& outError)
 {
-	if (!in.Has(0, 128) || in.U32(4) != 124 || in.U32(76) != 32)
+	if (!inReader.Has(0, 128) || inReader.U32(4) != 124 || inReader.U32(76) != 32)
 	{
-		error = "invalid DDS header";
+		outError = "invalid DDS header";
 		return false;
 	}
-	const uint32_t height = in.U32(12), width = in.U32(16);
-	const uint32_t flags = in.U32(80), fourCc = in.U32(84), bits = in.U32(88);
-	bool volume = (in.U32(112) & 0x200000u) != 0;
-	uint64_t offset = 128;
+	const u32 height = inReader.U32(12), width = inReader.U32(16);
+	const u32 flags = inReader.U32(80), fourCc = inReader.U32(84), bits = inReader.U32(88);
+	bool volume = (inReader.U32(112) & 0x200000u) != 0;
+	u64 offset = 128;
 	Layout layout;
 	if (flags & 0x4u)
 	{ // DDPF_FOURCC
 		if (fourCc == FourCc("DX10"))
 		{
-			if (!in.Has(128, 20))
+			if (!inReader.Has(128, 20))
 			{
-				error = "file is truncated";
+				outError = "file is truncated";
 				return false;
 			}
-			layout = DxgiLayout(in.U32(128));
-			volume = volume || in.U32(132) == 4; // D3D10_RESOURCE_DIMENSION_TEXTURE3D
+			layout = DxgiLayout(inReader.U32(128));
+			volume = volume || inReader.U32(132) == 4; // D3D10_RESOURCE_DIMENSION_TEXTURE3D
 			offset = 148;
 		}
 		else if (fourCc == 113) // D3DFMT_A16B16G16R16F
 		{
-			layout = {Codec::Half, 8};
+			layout = {Codec::eHALF, 8};
 		}
 		else if (fourCc == 116) // D3DFMT_A32B32G32R32F
 		{
-			layout = {Codec::Float, 16};
+			layout = {Codec::eFLOAT, 16};
 		}
 		else if (fourCc == FourCc("DXT1"))
 		{
-			layout = Block(Codec::Bc1);
+			layout = Block(Codec::eBC1);
 		}
 		else if (fourCc == FourCc("DXT2") || fourCc == FourCc("DXT3"))
 		{
-			layout = Block(Codec::Bc2);
+			layout = Block(Codec::eBC2);
 		}
 		else if (fourCc == FourCc("DXT4") || fourCc == FourCc("DXT5"))
 		{
-			layout = Block(Codec::Bc3);
+			layout = Block(Codec::eBC3);
 		}
 		else if (fourCc == FourCc("ATI1") || fourCc == FourCc("BC4U"))
 		{
-			layout = Block(Codec::Bc4);
+			layout = Block(Codec::eBC4);
 		}
 		else if (fourCc == FourCc("ATI2") || fourCc == FourCc("BC5U"))
 		{
-			layout = Block(Codec::Bc5);
+			layout = Block(Codec::eBC5);
 		}
 	}
 	else if ((flags & (0x40u | 0x20000u | 0x2u)) && bits >= 8 && bits <= 32 && bits % 8 == 0)
 	{
 		// RGB, luminance or alpha-only, described by bit masks.
-		layout = {Codec::Masks,
+		layout = {Codec::eMASKS,
 		          bits / 8,
-		          {in.U32(92), in.U32(96), in.U32(100), (flags & 0x3u) ? in.U32(104) : 0u},
+		          {inReader.U32(92), inReader.U32(96), inReader.U32(100), (flags & 0x3u) ? inReader.U32(104) : 0u},
 		          (flags & 0x20000u) != 0};
 	}
 	if (volume)
 	{
-		error = "volume textures are not supported";
+		outError = "volume textures are not supported";
 		return false;
 	}
-	const uint32_t caps2 = in.U32(112);
+	const u32 caps2 = inReader.U32(112);
 	const bool dx10 = offset == 148;
-	out = {.width = width, .height = height, .layout = layout, .offset = offset};
-	out.cube = dx10 ? (in.U32(136) & 0x4u) != 0 && in.U32(140) == 1
-	                : (caps2 & 0xFE00u) == 0xFE00u; // cube flag and all six faces
-	if (out.cube && Check(out, error))
+	outSurfaces = {.Width = width, .Height = height, .Layout = layout, .Offset = offset};
+	outSurfaces.Cube = dx10 ? (inReader.U32(136) & 0x4u) != 0 && inReader.U32(140) == 1
+	                        : (caps2 & 0xFE00u) == 0xFE00u; // cube flag and all six faces
+	if (outSurfaces.Cube && Check(outSurfaces, outError))
 	{
 		// Each face is followed by its own mip chain.
-		const uint32_t mips = std::clamp(in.U32(28), 1u, 15u);
-		for (uint32_t m = 0; m < mips; ++m)
+		const u32 mips = std::clamp(inReader.U32(28), 1u, 15u);
+		for (u32 m = 0; m < mips; ++m)
 		{
-			out.faceStride += RowBytes(layout, std::max(width >> m, 1u), 1)
-			                  * Rows(layout, std::max(height >> m, 1u));
+			outSurfaces.FaceStride += RowBytes(layout, std::max(width >> m, 1u), 1)
+			                          * Rows(layout, std::max(height >> m, 1u));
 		}
 	}
 	return true;
@@ -530,71 +521,70 @@ bool ParseDds(const Reader& in, Surfaces& out, std::string& error)
 
 // --- KTX ---
 // Value of `key` in a KTX key/value block (the same layout in both versions).
-std::string_view KtxValue(const Reader& in, uint64_t offset, uint64_t length, std::string_view key)
+std::string_view KtxValue(const Reader& inReader, u64 inOffset, u64 inLength, std::string_view inKey)
 {
-	const uint64_t end = offset + length; // the caller has checked the range
-	while (offset + 4 <= end)
+	const u64 end = inOffset + inLength; // the caller has checked the range
+	while (inOffset + 4 <= end)
 	{
-		const uint32_t size = in.U32(offset);
-		offset += 4;
-		if (size > end - offset)
+		const u32 size = inReader.U32(inOffset);
+		inOffset += 4;
+		if (size > end - inOffset)
 		{
 			break;
 		}
-		const std::string_view entry(reinterpret_cast<const char*>(in.data + offset), size);
-		if (entry.size() > key.size() && entry.starts_with(key) && entry[key.size()] == '\0')
+		const std::string_view entry(reinterpret_cast<const char*>(inReader.Data + inOffset), size);
+		if (entry.size() > inKey.size() && entry.starts_with(inKey) && entry[inKey.size()] == '\0')
 		{
-			return entry.substr(key.size() + 1);
+			return entry.substr(inKey.size() + 1);
 		}
-		offset += (uint64_t(size) + 3) / 4 * 4;
+		inOffset += (u64(size) + 3) / 4 * 4;
 	}
 	return {};
 }
 
-Layout GlLayout(uint32_t type, uint32_t format, uint32_t internalFormat)
+Layout GlLayout(u32 inType, u32 inFormat, u32 inInternalFormat)
 {
-	if (type == 0)
+	if (inType == 0)
 	{ // compressed
-		switch (internalFormat)
+		switch (inInternalFormat)
 		{
 		case 0x83F0:
 		case 0x8C4C:
-			return Block(Codec::Bc1Opaque);
+			return Block(Codec::eBC1_OPAQUE);
 		case 0x83F1:
 		case 0x8C4D:
-			return Block(Codec::Bc1);
+			return Block(Codec::eBC1);
 		case 0x83F2:
 		case 0x8C4E:
-			return Block(Codec::Bc2);
+			return Block(Codec::eBC2);
 		case 0x83F3:
 		case 0x8C4F:
-			return Block(Codec::Bc3);
+			return Block(Codec::eBC3);
 		case 0x8DBB:
-			return Block(Codec::Bc4);
+			return Block(Codec::eBC4);
 		case 0x8DBD:
-			return Block(Codec::Bc5);
+			return Block(Codec::eBC5);
 		case 0x8E8C:
 		case 0x8E8D:
-			return Block(Codec::Bc7);
+			return Block(Codec::eBC7);
 		case 0x8E8E:
-			return Block(Codec::Bc6s);
+			return Block(Codec::eBC6S);
 		case 0x8E8F:
-			return Block(Codec::Bc6u);
+			return Block(Codec::eBC6U);
 		default:
 			return {};
 		}
 	}
-	if ((type == 0x140B || type == 0x1406) && (format == 0x1907 || format == 0x1908))
+	if ((inType == 0x140B || inType == 0x1406) && (inFormat == 0x1907 || inFormat == 0x1908))
 	{ // HALF_FLOAT / FLOAT, RGB / RGBA
-		const uint32_t channels = format == 0x1907 ? 3 : 4;
-		return type == 0x140B ? Layout{Codec::Half, channels * 2}
-		                      : Layout{Codec::Float, channels * 4};
+		const u32 channels = inFormat == 0x1907 ? 3 : 4;
+		return inType == 0x140B ? Layout{Codec::eHALF, channels * 2} : Layout{Codec::eFLOAT, channels * 4};
 	}
-	if (type != 0x1401)
+	if (inType != 0x1401)
 	{
 		return {}; // GL_UNSIGNED_BYTE only
 	}
-	switch (format)
+	switch (inFormat)
 	{
 	case 0x1903:
 		return Bytes(1, 0, -1, -1, -1); // RED
@@ -617,57 +607,56 @@ Layout GlLayout(uint32_t type, uint32_t format, uint32_t internalFormat)
 	}
 }
 
-bool ParseKtx1(Reader& in, Surfaces& out, std::string& error)
+bool ParseKtx1(Reader& inReader, Surfaces& outSurfaces, std::string& outError)
 {
-	if (!in.Has(0, 64))
+	if (!inReader.Has(0, 64))
 	{
-		error = "file is truncated";
+		outError = "file is truncated";
 		return false;
 	}
-	in.swap = in.U32(12) == 0x01020304u;
-	if (in.U32(12) != 0x04030201u)
+	inReader.Swap = inReader.U32(12) == 0x01020304u;
+	if (inReader.U32(12) != 0x04030201u)
 	{
-		error = "invalid KTX endianness field";
+		outError = "invalid KTX endianness field";
 		return false;
 	}
-	const uint32_t width = in.U32(36), height = std::max(in.U32(40), 1u), depth = in.U32(44);
-	const uint32_t keyValueBytes = in.U32(60);
+	const u32 width = inReader.U32(36), height = std::max(inReader.U32(40), 1u), depth = inReader.U32(44);
+	const u32 keyValueBytes = inReader.U32(60);
 	if (depth > 1)
 	{
-		error = "volume textures are not supported";
+		outError = "volume textures are not supported";
 		return false;
 	}
-	if (!in.Has(64, uint64_t(keyValueBytes) + 4))
+	if (!inReader.Has(64, u64(keyValueBytes) + 4))
 	{ // + imageSize of the first level
-		error = "file is truncated";
+		outError = "file is truncated";
 		return false;
 	}
-	const bool bottomUp = KtxValue(in, 64, keyValueBytes, "KTXorientation").find("T=u")
-	                      != std::string_view::npos;
-	const Layout layout = GlLayout(in.U32(16), in.U32(24), in.U32(28));
-	if (in.swap && (layout.codec == Codec::Half || layout.codec == Codec::Float))
+	const bool bottomUp = KtxValue(inReader, 64, keyValueBytes, "KTXorientation").find("T=u") != std::string_view::npos;
+	const Layout layout = GlLayout(inReader.U32(16), inReader.U32(24), inReader.U32(28));
+	if (inReader.Swap && (layout.Codec == Codec::eHALF || layout.Codec == Codec::eFLOAT))
 	{
-		error = "big endian float data is not supported";
+		outError = "big endian float data is not supported";
 		return false;
 	}
-	out = {.width = width,
-	       .height = height,
-	       .layout = layout,
-	       .rowAlignment = 4,
-	       .bottomUp = bottomUp,
-	       .offset = 64 + uint64_t(keyValueBytes) + 4,
-	       .cube = in.U32(52) == 6 && in.U32(48) == 0}; // faces, array elements
+	outSurfaces = {.Width = width,
+	               .Height = height,
+	               .Layout = layout,
+	               .RowAlignment = 4,
+	               .BottomUp = bottomUp,
+	               .Offset = 64 + u64(keyValueBytes) + 4,
+	               .Cube = inReader.U32(52) == 6 && inReader.U32(48) == 0}; // faces, array elements
 	return true;
 }
 
-Layout VkLayout(uint32_t format)
+Layout VkLayout(u32 inFormat)
 {
-	switch (format)
+	switch (inFormat)
 	{
 	case 97: // R16G16B16A16_SFLOAT
-		return {Codec::Half, 8};
+		return {Codec::eHALF, 8};
 	case 109: // R32G32B32A32_SFLOAT
-		return {Codec::Float, 16};
+		return {Codec::eFLOAT, 16};
 	case 9:
 	case 15:
 		return Bytes(1, 0, -1, -1, -1);
@@ -688,160 +677,157 @@ Layout VkLayout(uint32_t format)
 		return Bytes(4, 2, 1, 0, 3);
 	case 131:
 	case 132:
-		return Block(Codec::Bc1Opaque);
+		return Block(Codec::eBC1_OPAQUE);
 	case 133:
 	case 134:
-		return Block(Codec::Bc1);
+		return Block(Codec::eBC1);
 	case 135:
 	case 136:
-		return Block(Codec::Bc2);
+		return Block(Codec::eBC2);
 	case 137:
 	case 138:
-		return Block(Codec::Bc3);
+		return Block(Codec::eBC3);
 	case 139:
-		return Block(Codec::Bc4);
+		return Block(Codec::eBC4);
 	case 141:
-		return Block(Codec::Bc5);
+		return Block(Codec::eBC5);
 	case 143:
-		return Block(Codec::Bc6u);
+		return Block(Codec::eBC6U);
 	case 144:
-		return Block(Codec::Bc6s);
+		return Block(Codec::eBC6S);
 	case 145:
 	case 146:
-		return Block(Codec::Bc7);
+		return Block(Codec::eBC7);
 	default:
 		return {};
 	}
 }
 
-bool ParseKtx2(const Reader& in, Surfaces& out, std::string& error)
+bool ParseKtx2(const Reader& inReader, Surfaces& outSurfaces, std::string& outError)
 {
-	if (!in.Has(0, 80 + 24))
+	if (!inReader.Has(0, 80 + 24))
 	{ // header + first level index entry
-		error = "file is truncated";
+		outError = "file is truncated";
 		return false;
 	}
-	const uint32_t format = in.U32(12), width = in.U32(20), height = std::max(in.U32(24), 1u),
-				   depth = in.U32(28);
-	if (in.U32(44) != 0 || format == 0)
+	const u32 format = inReader.U32(12), width = inReader.U32(20), height = std::max(inReader.U32(24), 1u),
+			  depth = inReader.U32(28);
+	if (inReader.U32(44) != 0 || format == 0)
 	{
-		error = "supercompressed and Basis Universal textures are not supported";
+		outError = "supercompressed and Basis Universal textures are not supported";
 		return false;
 	}
 	if (depth > 1)
 	{
-		error = "volume textures are not supported";
+		outError = "volume textures are not supported";
 		return false;
 	}
-	const uint32_t kvOffset = in.U32(56), kvLength = in.U32(60);
-	if (!in.Has(kvOffset, kvLength))
+	const u32 kvOffset = inReader.U32(56), kvLength = inReader.U32(60);
+	if (!inReader.Has(kvOffset, kvLength))
 	{
-		error = "file is truncated";
+		outError = "file is truncated";
 		return false;
 	}
-	const std::string_view orientation = KtxValue(in, kvOffset, kvLength, "KTXorientation");
+	const std::string_view orientation = KtxValue(inReader, kvOffset, kvLength, "KTXorientation");
 	const bool bottomUp = orientation.size() > 1 && orientation[1] == 'u';
-	out = {.width = width,
-	       .height = height,
-	       .layout = VkLayout(format),
-	       .bottomUp = bottomUp,
-	       .offset = in.U64(80),
-	       .cube = in.U32(36) == 6 && in.U32(32) == 0}; // faces, layers
-	if (out.cube && Check(out, error))
+	outSurfaces = {.Width = width,
+	               .Height = height,
+	               .Layout = VkLayout(format),
+	               .BottomUp = bottomUp,
+	               .Offset = inReader.U64(80),
+	               .Cube = inReader.U32(36) == 6 && inReader.U32(32) == 0}; // faces, layers
+	if (outSurfaces.Cube && Check(outSurfaces, outError))
 	{ // faces are tightly packed
-		out.faceStride = RowBytes(out.layout, width, 1) * Rows(out.layout, height);
+		outSurfaces.FaceStride = RowBytes(outSurfaces.Layout, width, 1) * Rows(outSurfaces.Layout, height);
 	}
 	return true;
 }
 
-bool StartsWith(const uint8_t* data, size_t size, const void* magic, size_t length)
+bool StartsWith(const u8* inData, usize inSize, const void* inMagic, usize inLength)
 {
-	return size >= length && std::memcmp(data, magic, length) == 0;
+	return inSize >= inLength && std::memcmp(inData, inMagic, inLength) == 0;
 }
 
 // Parses any of the containers; `in` may switch to big endian (KTX1).
-bool Parse(Reader& in, Surfaces& out, std::string& error)
+bool Parse(Reader& inReader, Surfaces& outSurfaces, std::string& outError)
 {
 	bool ok = false;
-	if (StartsWith(in.data, in.size, "DDS ", 4))
+	if (StartsWith(inReader.Data, inReader.Size, "DDS ", 4))
 	{
-		ok = ParseDds(in, out, error);
+		ok = ParseDds(inReader, outSurfaces, outError);
 	}
-	else if (StartsWith(in.data, in.size, kKtx1Id, 12))
+	else if (StartsWith(inReader.Data, inReader.Size, kKTX1_ID, 12))
 	{
-		ok = ParseKtx1(in, out, error);
+		ok = ParseKtx1(inReader, outSurfaces, outError);
 	}
-	else if (StartsWith(in.data, in.size, kKtx2Id, 12))
+	else if (StartsWith(inReader.Data, inReader.Size, kKTX2_ID, 12))
 	{
-		ok = ParseKtx2(in, out, error);
+		ok = ParseKtx2(inReader, outSurfaces, outError);
 	}
 	else
 	{
-		error = "not a DDS or KTX file";
+		outError = "not a DDS or KTX file";
 	}
-	return ok && Check(out, error);
+	return ok && Check(outSurfaces, outError);
 }
 
 } // namespace
 
-bool IsDdsOrKtx(const uint8_t* data, size_t size)
+bool IsDdsOrKtx(const u8* inData, usize inSize)
 {
-	return StartsWith(data, size, "DDS ", 4) || StartsWith(data, size, kKtx1Id, 12)
-	       || StartsWith(data, size, kKtx2Id, 12);
+	return StartsWith(inData, inSize, "DDS ", 4) || StartsWith(inData, inSize, kKTX1_ID, 12)
+	       || StartsWith(inData, inSize, kKTX2_ID, 12);
 }
 
-bool DecodeDdsOrKtx(const uint8_t* data, size_t size, Image& image, std::string& error)
+bool DecodeDdsOrKtx(const u8* inData, usize inSize, Image& outImage, std::string& outError)
 {
-	Reader in{data, size};
+	Reader in{inData, inSize};
 	Surfaces surfaces;
-	if (!Parse(in, surfaces, error))
+	if (!Parse(in, surfaces, outError))
 	{
 		return false;
 	}
-	if (surfaces.layout.codec == Codec::Half || surfaces.layout.codec == Codec::Float)
+	if (surfaces.Layout.Codec == Codec::eHALF || surfaces.Layout.Codec == Codec::eFLOAT)
 	{
-		error = "float formats are only supported for environment cube maps";
+		outError = "float formats are only supported for environment cube maps";
 		return false;
 	}
-	std::vector<uint8_t> pixels;
-	if (!DecodeRgba8(in, surfaces, 0, pixels, error))
+	std::vector<u8> pixels;
+	if (!DecodeRgba8(in, surfaces, 0, pixels, outError))
 	{
 		return false;
 	}
-	image.width = int(surfaces.width);
-	image.height = int(surfaces.height);
-	image.pixels = std::move(pixels);
+	outImage.Width = int(surfaces.Width);
+	outImage.Height = int(surfaces.Height);
+	outImage.Pixels = std::move(pixels);
 	return true;
 }
 
-bool DecodeDdsOrKtxCube(const uint8_t* data,
-                        size_t size,
-                        Environment& environment,
-                        std::string& error)
+bool DecodeDdsOrKtxCube(const u8* inData, usize inSize, Environment& outEnvironment, std::string& outError)
 {
-	Reader in{data, size};
+	Reader in{inData, inSize};
 	Surfaces surfaces;
-	if (!Parse(in, surfaces, error))
+	if (!Parse(in, surfaces, outError))
 	{
 		return false;
 	}
-	if (!surfaces.cube || surfaces.width != surfaces.height || surfaces.width > kMaxCubeSize)
+	if (!surfaces.Cube || surfaces.Width != surfaces.Height || surfaces.Width > kMAX_CUBE_SIZE)
 	{
-		error = "not a single cube map (arrays and partial cubes are not supported)";
+		outError = "not a single cube map (arrays and partial cubes are not supported)";
 		return false;
 	}
 	Environment result;
-	result.size = int(surfaces.width);
-	const size_t faceTexels = size_t(result.size) * result.size;
-	result.texels.resize(faceTexels * 6);
+	result.Size = int(surfaces.Width);
+	const usize faceTexels = usize(result.Size) * result.Size;
+	result.Texels.resize(faceTexels * 6);
 	for (int face = 0; face < 6; ++face)
 	{
-		if (!DecodeRadiance(in, surfaces, face, &result.texels[faceTexels * face], error))
+		if (!DecodeRadiance(in, surfaces, face, &result.Texels[faceTexels * face], outError))
 		{
 			return false;
 		}
 	}
-	environment = std::move(result);
+	outEnvironment = std::move(result);
 	return true;
 }
 

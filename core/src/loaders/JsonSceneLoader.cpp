@@ -3,6 +3,7 @@
 #include "cr/Log.h"
 #include "cr/Primitives.h"
 #include "cr/Scene.h"
+#include "cr/Types.h"
 
 #include <nlohmann/json.hpp>
 
@@ -30,54 +31,54 @@ struct SceneError : std::runtime_error
 	using std::runtime_error::runtime_error;
 };
 
-glm::vec3 Vec3(const json& j, const char* key, glm::vec3 fallback)
+glm::vec3 Vec3(const json& inJ, const char* inKey, glm::vec3 inFallback)
 {
-	if (!j.contains(key))
+	if (!inJ.contains(inKey))
 	{
-		return fallback;
+		return inFallback;
 	}
-	const json& v = j[key];
+	const json& v = inJ[inKey];
 	if (v.is_number())
 	{
 		return glm::vec3(v.get<float>());
 	}
 	if (!v.is_array() || v.size() != 3)
 	{
-		throw SceneError(std::string("'") + key + "' must be a number or [x, y, z]");
+		throw SceneError(std::string("'") + inKey + "' must be a number or [x, y, z]");
 	}
 	return {v[0].get<float>(), v[1].get<float>(), v[2].get<float>()};
 }
 
-float Float(const json& j, const char* key, float fallback)
+float Float(const json& inJ, const char* inKey, float inFallback)
 {
-	return j.contains(key) ? j[key].get<float>() : fallback;
+	return inJ.contains(inKey) ? inJ[inKey].get<float>() : inFallback;
 }
 
-glm::mat4 Transform(const json& j)
+glm::mat4 Transform(const json& inJ)
 {
-	glm::mat4 m = glm::translate(glm::mat4(1.0f), Vec3(j, "translate", glm::vec3(0.0f)));
-	glm::vec3 r = glm::radians(Vec3(j, "rotate", glm::vec3(0.0f)));
+	glm::mat4 m = glm::translate(glm::mat4(1.0f), Vec3(inJ, "translate", glm::vec3(0.0f)));
+	glm::vec3 r = glm::radians(Vec3(inJ, "rotate", glm::vec3(0.0f)));
 	m = glm::rotate(m, r.x, glm::vec3(1, 0, 0));
 	m = glm::rotate(m, r.y, glm::vec3(0, 1, 0));
 	m = glm::rotate(m, r.z, glm::vec3(0, 0, 1));
-	return glm::scale(m, Vec3(j, "scale", glm::vec3(1.0f)));
+	return glm::scale(m, Vec3(inJ, "scale", glm::vec3(1.0f)));
 }
 
 struct Context
 {
-	fs::path dir;
-	Scene& scene;
-	std::map<std::string, int> materials; // name -> index
-	std::map<std::string, int> images;    // path -> index
+	fs::path Dir;
+	Scene& Scene;
+	std::map<std::string, int> Materials; // name -> index
+	std::map<std::string, int> Images;    // path -> index
 
-	int Texture(const json& j, const char* key)
+	int Texture(const json& inJ, const char* inKey)
 	{
-		if (!j.contains(key))
+		if (!inJ.contains(inKey))
 		{
 			return -1;
 		}
-		std::string path = (dir / j[key].get<std::string>()).string();
-		if (auto it = images.find(path); it != images.end())
+		std::string path = (Dir / inJ[inKey].get<std::string>()).string();
+		if (auto it = Images.find(path); it != Images.end())
 		{
 			return it->second;
 		}
@@ -86,16 +87,16 @@ struct Context
 		{
 			throw SceneError("cannot load texture '" + path + "'");
 		}
-		images[path] = int(scene.images.size());
-		scene.images.push_back(std::move(image));
-		return images[path];
+		Images[path] = int(Scene.Images.size());
+		Scene.Images.push_back(std::move(image));
+		return Images[path];
 	}
 
-	int MaterialIndex(const json& object)
+	int MaterialIndex(const json& inObject)
 	{
-		std::string name = object.value("material", "default");
-		auto it = materials.find(name);
-		if (it == materials.end())
+		std::string name = inObject.value("material", "default");
+		auto it = Materials.find(name);
+		if (it == Materials.end())
 		{
 			throw SceneError("unknown material '" + name + "'");
 		}
@@ -103,9 +104,9 @@ struct Context
 	}
 };
 
-MeshData MakeShape(const json& obj)
+MeshData MakeShape(const json& inObj)
 {
-	std::string shape = obj["shape"].get<std::string>();
+	std::string shape = inObj["shape"].get<std::string>();
 	if (shape == "cube")
 	{
 		return MakeCube(1.0f);
@@ -116,94 +117,94 @@ MeshData MakeShape(const json& obj)
 	}
 	if (shape == "plane")
 	{
-		return MakePlane(Float(obj, "size", 10.0f), Float(obj, "uvScale", 1.0f));
+		return MakePlane(Float(inObj, "size", 10.0f), Float(inObj, "uvScale", 1.0f));
 	}
 	if (shape == "quad")
 	{
-		glm::vec3 size = obj.contains("size")
-		                     ? glm::vec3(obj["size"][0].get<float>(), obj["size"][1].get<float>(), 0)
+		glm::vec3 size = inObj.contains("size")
+		                     ? glm::vec3(inObj["size"][0].get<float>(), inObj["size"][1].get<float>(), 0)
 		                     : glm::vec3(1.0f);
 		return MakeQuad(size.x, size.y);
 	}
 	throw SceneError("unknown shape '" + shape + "' (cube, sphere, plane, quad)");
 }
 
-void Parse(const json& root, Context& ctx)
+void Parse(const json& inRoot, Context& inoutCtx)
 {
-	Scene& scene = ctx.scene;
-	scene.ambient = Vec3(root, "ambient", scene.ambient);
-	if (root.contains("background"))
+	Scene& scene = inoutCtx.Scene;
+	scene.Ambient = Vec3(inRoot, "ambient", scene.Ambient);
+	if (inRoot.contains("background"))
 	{
-		scene.background = Vec3(root, "background", glm::vec3(0.0f));
+		scene.Background = Vec3(inRoot, "background", glm::vec3(0.0f));
 	}
 
-	if (root.contains("environment"))
+	if (inRoot.contains("environment"))
 	{
-		const std::string path = (ctx.dir / root["environment"].get<std::string>()).string();
-		if (!LoadEnvironment(path, scene.environment))
+		const std::string path = (inoutCtx.Dir / inRoot["environment"].get<std::string>()).string();
+		if (!LoadEnvironment(path, scene.Environment))
 		{
 			throw SceneError("cannot load environment '" + path + "'");
 		}
 	}
-	scene.exposure = std::max(Float(root, "exposure", scene.exposure), 1e-4f);
+	scene.Exposure = std::max(Float(inRoot, "exposure", scene.Exposure), 1e-4f);
 
-	if (root.contains("camera"))
+	if (inRoot.contains("camera"))
 	{
-		const json& c = root["camera"];
+		const json& c = inRoot["camera"];
 		SceneCamera cam;
-		cam.position = Vec3(c, "position", cam.position);
-		cam.target = Vec3(c, "target", cam.target);
-		cam.fovY = Float(c, "fov", cam.fovY);
-		scene.camera = cam;
+		cam.Position = Vec3(c, "position", cam.Position);
+		cam.Target = Vec3(c, "target", cam.Target);
+		cam.FovY = Float(c, "fov", cam.FovY);
+		scene.Camera = cam;
 	}
 
 	// Materials first: objects refer to them by name. "default" always exists.
-	ctx.materials["default"] = int(scene.materials.size());
-	scene.materials.push_back(Material{.name = "default"});
-	const json materials = root.value("materials",
-	                                  json::object()); // named: items() must not outlive it
+	inoutCtx.Materials["default"] = int(scene.Materials.size());
+	scene.Materials.push_back(Material{.Name = "default"});
+	const json materials = inRoot.value("materials",
+	                                    json::object()); // named: items() must not outlive it
 	for (const auto& [name, m] : materials.items())
 	{
 		Material mat;
-		mat.name = name;
-		mat.diffuse = Vec3(m, "diffuse", mat.diffuse);
-		mat.specular = Vec3(m, "specular", glm::vec3(0.0f));
-		mat.emissive = Vec3(m, "emissive", mat.emissive);
-		mat.shininess = Float(m, "shininess", mat.shininess);
-		mat.opacity = Float(m, "opacity", mat.opacity);
-		mat.blend = mat.opacity < 1.0f;
-		mat.transmission = std::clamp(Float(m, "transmission", mat.transmission), 0.0f, 1.0f);
-		mat.ior = std::max(Float(m, "ior", mat.ior), 1.0f);
-		mat.diffuseTexture = ctx.Texture(m, "diffuseTexture");
-		mat.normalTexture = ctx.Texture(m, "normalTexture");
-		mat.specularTexture = ctx.Texture(m, "specularTexture");
-		ctx.materials[name] = int(scene.materials.size());
-		scene.materials.push_back(mat);
+		mat.Name = name;
+		mat.Diffuse = Vec3(m, "diffuse", mat.Diffuse);
+		mat.Specular = Vec3(m, "specular", glm::vec3(0.0f));
+		mat.Emissive = Vec3(m, "emissive", mat.Emissive);
+		mat.Shininess = Float(m, "shininess", mat.Shininess);
+		mat.Opacity = Float(m, "opacity", mat.Opacity);
+		mat.Blend = mat.Opacity < 1.0f;
+		mat.Transmission = std::clamp(Float(m, "transmission", mat.Transmission), 0.0f, 1.0f);
+		mat.Ior = std::max(Float(m, "ior", mat.Ior), 1.0f);
+		mat.DiffuseTexture = inoutCtx.Texture(m, "diffuseTexture");
+		mat.NormalTexture = inoutCtx.Texture(m, "normalTexture");
+		mat.SpecularTexture = inoutCtx.Texture(m, "specularTexture");
+		inoutCtx.Materials[name] = int(scene.Materials.size());
+		scene.Materials.push_back(mat);
 	}
 
-	for (const json& obj : root.value("objects", json::array()))
+	for (const json& obj : inRoot.value("objects", json::array()))
 	{
 		glm::mat4 transform = Transform(obj);
 		if (obj.contains("model"))
 		{
 			// Load the model into the same scene, then move its new instances into place.
-			size_t firstInstance = scene.instances.size();
-			std::string path = (ctx.dir / obj["model"].get<std::string>()).string();
+			usize firstInstance = scene.Instances.size();
+			std::string path = (inoutCtx.Dir / obj["model"].get<std::string>()).string();
 			if (!LoadScene(path, scene))
 			{
 				throw SceneError("cannot load model '" + path + "'");
 			}
-			for (size_t i = firstInstance; i < scene.instances.size(); ++i)
+			for (usize i = firstInstance; i < scene.Instances.size(); ++i)
 			{
-				scene.instances[i].transform = transform * scene.instances[i].transform;
+				scene.Instances[i].Transform = transform * scene.Instances[i].Transform;
 			}
 		}
 		else if (obj.contains("shape"))
 		{
 			MeshData mesh = MakeShape(obj);
-			mesh.subMeshes[0].materialIndex = ctx.MaterialIndex(obj);
-			scene.instances.push_back({int(scene.meshes.size()), transform});
-			scene.meshes.push_back(std::move(mesh));
+			mesh.SubMeshes[0].MaterialIndex = inoutCtx.MaterialIndex(obj);
+			scene.Instances.push_back({int(scene.Meshes.size()), transform});
+			scene.Meshes.push_back(std::move(mesh));
 		}
 		else
 		{
@@ -211,51 +212,51 @@ void Parse(const json& root, Context& ctx)
 		}
 	}
 
-	for (const json& l : root.value("lights", json::array()))
+	for (const json& l : inRoot.value("lights", json::array()))
 	{
 		Light light;
 		std::string type = l.value("type", "point");
 		if (type == "directional")
 		{
-			light.type = LightType::Directional;
+			light.Type = LightType::eDIRECTIONAL;
 		}
 		else if (type == "point")
 		{
-			light.type = LightType::Point;
+			light.Type = LightType::ePOINT;
 		}
 		else
 		{
 			throw SceneError("unknown light type '" + type + "' (directional, point)");
 		}
-		light.color = Vec3(l, "color", light.color);
-		light.intensity = Float(l, "intensity", light.intensity);
-		light.position = Vec3(l, "position", light.position);
-		light.direction = Vec3(l, "direction", light.direction);
-		light.range = Float(l, "range", light.range);
-		light.castShadows = l.value("castShadows", light.castShadows);
-		scene.lights.push_back(light);
+		light.Color = Vec3(l, "color", light.Color);
+		light.Intensity = Float(l, "intensity", light.Intensity);
+		light.Position = Vec3(l, "position", light.Position);
+		light.Direction = Vec3(l, "direction", light.Direction);
+		light.Range = Float(l, "range", light.Range);
+		light.CastShadows = l.value("castShadows", light.CastShadows);
+		scene.Lights.push_back(light);
 	}
 }
 
 } // namespace
 
-bool LoadJsonScene(const std::string& path, Scene& scene)
+bool LoadJsonScene(const std::string& inPath, Scene& outScene)
 {
-	std::ifstream file(path);
+	std::ifstream file(inPath);
 	if (!file)
 	{
-		LogError("Scene '{}': cannot open file", path);
+		LogError("Scene '{}': cannot open file", inPath);
 		return false;
 	}
 	try
 	{
 		json root = json::parse(file, nullptr, true, /*ignore_comments=*/true);
-		Context ctx{fs::path(path).parent_path(), scene, {}, {}};
+		Context ctx{fs::path(inPath).parent_path(), outScene, {}, {}};
 		Parse(root, ctx);
 	}
 	catch (const std::exception& e)
 	{ // json parse/type errors and SceneError
-		LogError("Scene '{}': {}", path, e.what());
+		LogError("Scene '{}': {}", inPath, e.what());
 		return false;
 	}
 	return true;

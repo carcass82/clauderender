@@ -10,37 +10,37 @@ namespace cr
 
 enum class LogLevel
 {
-	Debug,
-	Info,
-	Warning,
-	Error
+	eDEBUG,
+	eINFO,
+	eWARNING,
+	eERROR
 };
 
 // Trailing newlines / spaces in `message` are dropped (third-party error strings often have them).
-CR_API void LogMessage(LogLevel level, std::string_view message);
+CR_API void LogMessage(LogLevel inLevel, std::string_view inMessage);
 
 template<typename... Args>
-void LogDebug(std::format_string<Args...> fmt, Args&&... args)
+void LogDebug(std::format_string<Args...> inFmt, Args&&... inArgs)
 {
-	LogMessage(LogLevel::Debug, std::format(fmt, std::forward<Args>(args)...));
+	LogMessage(LogLevel::eDEBUG, std::format(inFmt, std::forward<Args>(inArgs)...));
 }
 
 template<typename... Args>
-void LogInfo(std::format_string<Args...> fmt, Args&&... args)
+void LogInfo(std::format_string<Args...> inFmt, Args&&... inArgs)
 {
-	LogMessage(LogLevel::Info, std::format(fmt, std::forward<Args>(args)...));
+	LogMessage(LogLevel::eINFO, std::format(inFmt, std::forward<Args>(inArgs)...));
 }
 
 template<typename... Args>
-void LogWarning(std::format_string<Args...> fmt, Args&&... args)
+void LogWarning(std::format_string<Args...> inFmt, Args&&... inArgs)
 {
-	LogMessage(LogLevel::Warning, std::format(fmt, std::forward<Args>(args)...));
+	LogMessage(LogLevel::eWARNING, std::format(inFmt, std::forward<Args>(inArgs)...));
 }
 
 template<typename... Args>
-void LogError(std::format_string<Args...> fmt, Args&&... args)
+void LogError(std::format_string<Args...> inFmt, Args&&... inArgs)
 {
-	LogMessage(LogLevel::Error, std::format(fmt, std::forward<Args>(args)...));
+	LogMessage(LogLevel::eERROR, std::format(inFmt, std::forward<Args>(inArgs)...));
 }
 
 } // namespace cr

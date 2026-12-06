@@ -1,5 +1,6 @@
 #pragma once
 
+#include "cr/Types.h"
 #include <glm/vec4.hpp>
 
 #include <cstddef>
@@ -16,8 +17,8 @@ namespace cr
 template<typename Tag>
 struct Handle
 {
-	uint32_t id = 0;
-	bool IsValid() const { return id != 0; }
+	u32 Id = 0;
+	bool IsValid() const { return Id != 0; }
 	explicit operator bool() const { return IsValid(); }
 	bool operator==(const Handle&) const = default;
 };
@@ -34,19 +35,19 @@ using FramebufferHandle = Handle<struct FramebufferTag>;
 // ---------------------------------------------------------------------------
 enum class BufferType
 {
-	Vertex,
-	Index,
-	Uniform,
-	Storage
+	eVERTEX,
+	eINDEX,
+	eUNIFORM,
+	eSTORAGE
 };
 
 struct BufferDesc
 {
-	BufferType type = BufferType::Vertex;
-	size_t size = 0;
-	const void* data = nullptr; // optional initial contents
-	bool dynamic = false;       // true if updated often with UpdateBuffer()
-	std::string debugName;
+	BufferType Type = BufferType::eVERTEX;
+	usize Size = 0;
+	const void* Data = nullptr; // optional initial contents
+	bool Dynamic = false;       // true if updated often with UpdateBuffer()
+	std::string DebugName;
 };
 
 // ---------------------------------------------------------------------------
@@ -54,88 +55,99 @@ struct BufferDesc
 // ---------------------------------------------------------------------------
 enum class TextureType
 {
-	Tex2D,
-	Tex2DArray,
-	Cube
+	eTEX2_D,
+	eTEX2_D_ARRAY,
+	eCUBE
 };
 
 enum class Format
 {
-	Unknown,
-	R8,
-	RG8,
-	RGBA8,
-	RGBA8_sRGB,
-	R16F,
-	RG16F,
-	RGBA16F,
-	R32F,
-	RG32F,
-	RGBA32F,
-	R32UI,
-	Depth32F,
-	Depth24Stencil8,
+	eUNKNOWN,
+	eR8,
+	eR_G8,
+	eRGB_A8,
+	eRGB_A8_S_RGB,
+	eR16_F,
+	eR_G16_F,
+	eRGB_A16_F,
+	eR32_F,
+	eR_G32_F,
+	eRGB_A32_F,
+	eR32_UI,
+	eDEPTH32_F,
+	eDEPTH24_STENCIL8,
 };
 
-inline bool IsDepthFormat(Format f)
+inline bool IsDepthFormat(Format inF)
 {
-	return f == Format::Depth32F || f == Format::Depth24Stencil8;
+	return inF == Format::eDEPTH32_F || inF == Format::eDEPTH24_STENCIL8;
 }
 
-enum TextureUsage : uint32_t
+enum class TextureUsage : u32
 {
-	TextureUsage_Sampled = 1 << 0,
-	TextureUsage_RenderTarget = 1 << 1, // color or depth attachment
-	TextureUsage_Storage = 1 << 2,      // image load/store
+	eSAMPLED = 1 << 0,
+	eRENDER_TARGET = 1 << 1, // color or depth attachment
+	eSTORAGE = 1 << 2,       // image load/store
 };
+
+constexpr TextureUsage operator|(TextureUsage inA, TextureUsage inB)
+{
+	return TextureUsage(u32(inA) | u32(inB));
+}
+
+// True when `inFlags` contains every bit of `inBit`.
+constexpr bool HasUsage(TextureUsage inFlags, TextureUsage inBit)
+{
+	return (u32(inFlags) & u32(inBit)) == u32(inBit);
+}
 
 struct TextureDesc
 {
-	TextureType type = TextureType::Tex2D;
-	Format format = Format::RGBA8;
-	int width = 1;
-	int height = 1;
-	int layers = 1;    // array layers (Tex2DArray), 6 for cube maps
-	int mipLevels = 1; // 0 = full mip chain
-	uint32_t usage = TextureUsage_Sampled;
-	const void* data = nullptr; // optional mip 0 / layer 0 contents
-	std::string debugName;
+	TextureType Type = TextureType::eTEX2_D;
+	Format Format = Format::eRGB_A8;
+	int Width = 1;
+	int Height = 1;
+	int Layers = 1;    // array layers (Tex2DArray), 6 for cube maps
+	int MipLevels = 1; // 0 = full mip chain
+	TextureUsage Usage = TextureUsage::eSAMPLED;
+	const void* Data = nullptr; // optional mip 0 / layer 0 contents
+	std::string DebugName;
 };
 
 enum class Filter
 {
-	Nearest,
-	Linear
+	eNEAREST,
+	eLINEAR
 };
 enum class AddressMode
 {
-	Repeat,
-	ClampToEdge,
-	ClampToBorder,
-	MirroredRepeat
+	eREPEAT,
+	eCLAMP_TO_EDGE,
+	eCLAMP_TO_BORDER,
+	eMIRRORED_REPEAT
 };
 enum class CompareOp
 {
-	Never,
-	Less,
-	LessEqual,
-	Equal,
-	GreaterEqual,
-	Greater,
-	NotEqual,
-	Always
+	eNEVER,
+	eLESS,
+	eLESS_EQUAL,
+	eEQUAL,
+	eGREATER_EQUAL,
+	eGREATER,
+	eNOT_EQUAL,
+	eALWAYS
 };
 
 struct SamplerDesc
 {
-	Filter minFilter = Filter::Linear;
-	Filter magFilter = Filter::Linear;
-	bool mipmaps = true;
-	AddressMode address = AddressMode::Repeat;
-	float maxAnisotropy = 1.0f;
-	bool compare = false; // depth comparison (shadow samplers)
-	CompareOp compareOp = CompareOp::LessEqual;
-	glm::vec4 borderColor{1.0f};
+	Filter MinFilter = Filter::eLINEAR;
+	Filter MagFilter = Filter::eLINEAR;
+	bool Mipmaps = true;
+	AddressMode Address = AddressMode::eREPEAT;
+	float MaxAnisotropy = 1.0f;
+	bool Compare = false; // depth comparison (shadow samplers)
+	CompareOp CompareOp = CompareOp::eLESS_EQUAL;
+	glm::vec4 BorderColor{1.0f};
 };
 
 // ---------------------------------------------------------------------------
@@ -145,66 +157,66 @@ struct SamplerDesc
 // A graphics shader has vertex + fragment, a compute shader only compute.
 struct ShaderDesc
 {
-	std::string vertex;
-	std::string fragment;
-	std::string compute;
-	std::string debugName;
+	std::string Vertex;
+	std::string Fragment;
+	std::string Compute;
+	std::string DebugName;
 };
 
 enum class VertexFormat
 {
-	Float,
-	Float2,
-	Float3,
-	Float4
+	eFLOAT,
+	eFLOAT2,
+	eFLOAT3,
+	eFLOAT4
 };
 
 struct VertexAttribute
 {
-	uint32_t location = 0;
-	VertexFormat format = VertexFormat::Float3;
-	uint32_t offset = 0;
+	u32 Location = 0;
+	VertexFormat Format = VertexFormat::eFLOAT3;
+	u32 Offset = 0;
 };
 
 struct VertexLayout
 {
-	std::vector<VertexAttribute> attributes;
-	uint32_t stride = 0;
+	std::vector<VertexAttribute> Attributes;
+	u32 Stride = 0;
 };
 
 enum class PrimitiveType
 {
-	Triangles,
-	Lines,
-	Points
+	eTRIANGLES,
+	eLINES,
+	ePOINTS
 };
 enum class CullMode
 {
-	None,
-	Back,
-	Front
+	eNONE,
+	eBACK,
+	eFRONT
 };
 enum class BlendMode
 {
-	Opaque,
-	Alpha,
-	Additive
+	eOPAQUE,
+	eALPHA,
+	eADDITIVE
 };
 
 struct PipelineDesc
 {
-	ShaderHandle shader;
-	VertexLayout vertexLayout;
-	PrimitiveType primitive = PrimitiveType::Triangles;
-	CullMode cull = CullMode::Back;
-	bool depthTest = true;
-	bool depthWrite = true;
-	CompareOp depthCompare = CompareOp::LessEqual;
-	BlendMode blend = BlendMode::Opaque;
-	bool colorWrite = true;
-	float depthBiasConstant = 0.0f; // polygon offset units
-	float depthBiasSlope = 0.0f;    // polygon offset factor
-	std::string debugName;
+	ShaderHandle Shader;
+	VertexLayout VertexLayout;
+	PrimitiveType Primitive = PrimitiveType::eTRIANGLES;
+	CullMode Cull = CullMode::eBACK;
+	bool DepthTest = true;
+	bool DepthWrite = true;
+	CompareOp DepthCompare = CompareOp::eLESS_EQUAL;
+	BlendMode Blend = BlendMode::eOPAQUE;
+	bool ColorWrite = true;
+	float DepthBiasConstant = 0.0f; // polygon offset units
+	float DepthBiasSlope = 0.0f;    // polygon offset factor
+	std::string DebugName;
 };
 
 // ---------------------------------------------------------------------------
@@ -212,41 +224,41 @@ struct PipelineDesc
 // ---------------------------------------------------------------------------
 struct FramebufferDesc
 {
-	std::vector<TextureHandle> colors;
-	TextureHandle depth;
-	int depthLayer = -1; // >= 0: attach a single layer of an array/cube depth texture
-	std::string debugName;
+	std::vector<TextureHandle> Colors;
+	TextureHandle Depth;
+	int DepthLayer = -1; // >= 0: attach a single layer of an array/cube depth texture
+	std::string DebugName;
 };
 
 struct Viewport
 {
-	int x = 0, y = 0, width = 0, height = 0; // width/height 0 = whole target
+	int X = 0, Y = 0, Width = 0, Height = 0; // width/height 0 = whole target
 };
 
 struct PassDesc
 {
-	FramebufferHandle framebuffer; // invalid = the window back buffer
-	bool clearColor = true;
-	bool clearDepth = true;
-	glm::vec4 color{0.0f, 0.0f, 0.0f, 1.0f};
-	float depth = 1.0f;
-	Viewport viewport;
-	std::string debugName;
+	FramebufferHandle Framebuffer; // invalid = the window back buffer
+	bool ClearColor = true;
+	bool ClearDepth = true;
+	glm::vec4 Color{0.0f, 0.0f, 0.0f, 1.0f};
+	float Depth = 1.0f;
+	Viewport Viewport;
+	std::string DebugName;
 };
 
 enum class IndexType
 {
-	UInt16,
-	UInt32
+	eU_INT16,
+	eU_INT32
 };
 
 struct DeviceCaps
 {
-	std::string apiName;
-	std::string deviceName;
-	bool rasterization = false; // implements the raster part of IRenderDevice
-	bool computeShaders = false;
-	int maxTextureSize = 0;
+	std::string ApiName;
+	std::string DeviceName;
+	bool Rasterization = false; // implements the raster part of IRenderDevice
+	bool ComputeShaders = false;
+	int MaxTextureSize = 0;
 };
 
 } // namespace cr

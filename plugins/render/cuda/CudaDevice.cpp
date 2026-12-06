@@ -14,7 +14,7 @@ using namespace cr;
 class CudaDevice final : public RendererOnlyDevice
 {
 public:
-	bool Init(IWindow& window, const DeviceOptions& options) override
+	bool Init(IWindow& inWindow, const DeviceOptions& inOptions) override
 	{
 		int count = 0;
 		if (!CUDA_CHECK(cudaGetDeviceCount(&count)) || count == 0)
@@ -29,14 +29,14 @@ public:
 			cudaGetDeviceProperties(&props, i);
 			LogInfo("CUDA GPU {}: {} (compute {}.{})", i, props.name, props.major, props.minor);
 		}
-		if (options.gpuIndex >= 0)
+		if (inOptions.GpuIndex >= 0)
 		{
-			if (options.gpuIndex >= count)
+			if (inOptions.GpuIndex >= count)
 			{
-				LogError("CUDA: --gpu {} is not a CUDA device (found {})", options.gpuIndex, count);
+				LogError("CUDA: --gpu {} is not a CUDA device (found {})", inOptions.GpuIndex, count);
 				return false;
 			}
-			device = options.gpuIndex;
+			device = inOptions.GpuIndex;
 		}
 		if (!CUDA_CHECK(cudaSetDevice(device)))
 		{
@@ -45,17 +45,17 @@ public:
 		cudaDeviceProp props{};
 		cudaGetDeviceProperties(&props, device);
 
-		m_caps.apiName = "CUDA path tracer";
-		m_caps.deviceName = props.name;
-		return RendererOnlyDevice::Init(window, options);
+		CapsInfo.ApiName = "CUDA path tracer";
+		CapsInfo.DeviceName = props.name;
+		return RendererOnlyDevice::Init(inWindow, inOptions);
 	}
 
 	std::unique_ptr<IRenderer> CreateRenderer() override
 	{
-		return std::make_unique<CudaPathTracer>(*m_window, Framebuffer());
+		return std::make_unique<CudaPathTracer>(*Window, Framebuffer());
 	}
 };
 
 } // namespace
 
-CR_DECLARE_PLUGIN(Render, "cuda", CudaDevice)
+CR_DECLARE_PLUGIN(eRENDER, "cuda", CudaDevice)

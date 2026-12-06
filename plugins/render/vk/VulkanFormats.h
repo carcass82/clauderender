@@ -3,117 +3,118 @@
 #include "VulkanCommon.h"
 
 #include <cr/GpuTypes.h>
+#include <cr/Types.h>
 
 // cr enums -> Vulkan. Depth24Stencil8 is resolved per device (see VulkanContext::depthStencilFormat).
-inline VkFormat ToVk(cr::Format f, VkFormat depthStencil)
+inline VkFormat ToVk(cr::Format inF, VkFormat inDepthStencil)
 {
-	switch (f)
+	switch (inF)
 	{
-	case cr::Format::R8:
+	case cr::Format::eR8:
 		return VK_FORMAT_R8_UNORM;
-	case cr::Format::RG8:
+	case cr::Format::eR_G8:
 		return VK_FORMAT_R8G8_UNORM;
-	case cr::Format::RGBA8:
+	case cr::Format::eRGB_A8:
 		return VK_FORMAT_R8G8B8A8_UNORM;
-	case cr::Format::RGBA8_sRGB:
+	case cr::Format::eRGB_A8_S_RGB:
 		return VK_FORMAT_R8G8B8A8_SRGB;
-	case cr::Format::R16F:
+	case cr::Format::eR16_F:
 		return VK_FORMAT_R16_SFLOAT;
-	case cr::Format::RG16F:
+	case cr::Format::eR_G16_F:
 		return VK_FORMAT_R16G16_SFLOAT;
-	case cr::Format::RGBA16F:
+	case cr::Format::eRGB_A16_F:
 		return VK_FORMAT_R16G16B16A16_SFLOAT;
-	case cr::Format::R32F:
+	case cr::Format::eR32_F:
 		return VK_FORMAT_R32_SFLOAT;
-	case cr::Format::RG32F:
+	case cr::Format::eR_G32_F:
 		return VK_FORMAT_R32G32_SFLOAT;
-	case cr::Format::RGBA32F:
+	case cr::Format::eRGB_A32_F:
 		return VK_FORMAT_R32G32B32A32_SFLOAT;
-	case cr::Format::R32UI:
+	case cr::Format::eR32_UI:
 		return VK_FORMAT_R32_UINT;
-	case cr::Format::Depth32F:
+	case cr::Format::eDEPTH32_F:
 		return VK_FORMAT_D32_SFLOAT;
-	case cr::Format::Depth24Stencil8:
-		return depthStencil;
+	case cr::Format::eDEPTH24_STENCIL8:
+		return inDepthStencil;
 	default:
 		return VK_FORMAT_R8G8B8A8_UNORM;
 	}
 }
 
 // Bytes per texel of tightly packed upload data (0 = uploads not supported).
-inline uint32_t TexelSize(cr::Format f)
+inline u32 TexelSize(cr::Format inF)
 {
-	switch (f)
+	switch (inF)
 	{
-	case cr::Format::R8:
+	case cr::Format::eR8:
 		return 1;
-	case cr::Format::RG8:
-	case cr::Format::R16F:
+	case cr::Format::eR_G8:
+	case cr::Format::eR16_F:
 		return 2;
-	case cr::Format::RGBA8:
-	case cr::Format::RGBA8_sRGB:
-	case cr::Format::RG16F:
-	case cr::Format::R32F:
-	case cr::Format::R32UI:
-	case cr::Format::Depth32F:
+	case cr::Format::eRGB_A8:
+	case cr::Format::eRGB_A8_S_RGB:
+	case cr::Format::eR_G16_F:
+	case cr::Format::eR32_F:
+	case cr::Format::eR32_UI:
+	case cr::Format::eDEPTH32_F:
 		return 4;
-	case cr::Format::RGBA16F:
-	case cr::Format::RG32F:
+	case cr::Format::eRGB_A16_F:
+	case cr::Format::eR_G32_F:
 		return 8;
-	case cr::Format::RGBA32F:
+	case cr::Format::eRGB_A32_F:
 		return 16;
 	default:
 		return 0;
 	}
 }
 
-inline bool HasStencil(VkFormat f)
+inline bool HasStencil(VkFormat inF)
 {
-	return f == VK_FORMAT_D24_UNORM_S8_UINT || f == VK_FORMAT_D32_SFLOAT_S8_UINT;
+	return inF == VK_FORMAT_D24_UNORM_S8_UINT || inF == VK_FORMAT_D32_SFLOAT_S8_UINT;
 }
 
-inline VkCompareOp ToVk(cr::CompareOp op)
+inline VkCompareOp ToVk(cr::CompareOp inOp)
 {
-	constexpr VkCompareOp table[] = {VK_COMPARE_OP_NEVER,
-	                                 VK_COMPARE_OP_LESS,
-	                                 VK_COMPARE_OP_LESS_OR_EQUAL,
-	                                 VK_COMPARE_OP_EQUAL,
-	                                 VK_COMPARE_OP_GREATER_OR_EQUAL,
-	                                 VK_COMPARE_OP_GREATER,
-	                                 VK_COMPARE_OP_NOT_EQUAL,
-	                                 VK_COMPARE_OP_ALWAYS};
-	return table[int(op)];
+	constexpr VkCompareOp kTABLE[] = {VK_COMPARE_OP_NEVER,
+	                                  VK_COMPARE_OP_LESS,
+	                                  VK_COMPARE_OP_LESS_OR_EQUAL,
+	                                  VK_COMPARE_OP_EQUAL,
+	                                  VK_COMPARE_OP_GREATER_OR_EQUAL,
+	                                  VK_COMPARE_OP_GREATER,
+	                                  VK_COMPARE_OP_NOT_EQUAL,
+	                                  VK_COMPARE_OP_ALWAYS};
+	return kTABLE[int(inOp)];
 }
 
-inline VkSamplerAddressMode ToVk(cr::AddressMode m)
+inline VkSamplerAddressMode ToVk(cr::AddressMode inM)
 {
-	constexpr VkSamplerAddressMode table[] = {VK_SAMPLER_ADDRESS_MODE_REPEAT,
-	                                          VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE,
-	                                          VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER,
-	                                          VK_SAMPLER_ADDRESS_MODE_MIRRORED_REPEAT};
-	return table[int(m)];
+	constexpr VkSamplerAddressMode kTABLE[] = {VK_SAMPLER_ADDRESS_MODE_REPEAT,
+	                                           VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE,
+	                                           VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER,
+	                                           VK_SAMPLER_ADDRESS_MODE_MIRRORED_REPEAT};
+	return kTABLE[int(inM)];
 }
 
-inline VkPrimitiveTopology ToVk(cr::PrimitiveType p)
+inline VkPrimitiveTopology ToVk(cr::PrimitiveType inP)
 {
-	constexpr VkPrimitiveTopology table[] = {VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST,
-	                                         VK_PRIMITIVE_TOPOLOGY_LINE_LIST,
-	                                         VK_PRIMITIVE_TOPOLOGY_POINT_LIST};
-	return table[int(p)];
+	constexpr VkPrimitiveTopology kTABLE[] = {VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST,
+	                                          VK_PRIMITIVE_TOPOLOGY_LINE_LIST,
+	                                          VK_PRIMITIVE_TOPOLOGY_POINT_LIST};
+	return kTABLE[int(inP)];
 }
 
-inline VkCullModeFlags ToVk(cr::CullMode c)
+inline VkCullModeFlags ToVk(cr::CullMode inC)
 {
-	return c == cr::CullMode::None   ? VK_CULL_MODE_NONE
-	       : c == cr::CullMode::Back ? VK_CULL_MODE_BACK_BIT
-	                                 : VK_CULL_MODE_FRONT_BIT;
+	return inC == cr::CullMode::eNONE   ? VK_CULL_MODE_NONE
+	       : inC == cr::CullMode::eBACK ? VK_CULL_MODE_BACK_BIT
+	                                    : VK_CULL_MODE_FRONT_BIT;
 }
 
-inline VkFormat ToVk(cr::VertexFormat f)
+inline VkFormat ToVk(cr::VertexFormat inF)
 {
-	constexpr VkFormat table[] = {VK_FORMAT_R32_SFLOAT,
-	                              VK_FORMAT_R32G32_SFLOAT,
-	                              VK_FORMAT_R32G32B32_SFLOAT,
-	                              VK_FORMAT_R32G32B32A32_SFLOAT};
-	return table[int(f)];
+	constexpr VkFormat kTABLE[] = {VK_FORMAT_R32_SFLOAT,
+	                               VK_FORMAT_R32G32_SFLOAT,
+	                               VK_FORMAT_R32G32B32_SFLOAT,
+	                               VK_FORMAT_R32G32B32A32_SFLOAT};
+	return kTABLE[int(inF)];
 }

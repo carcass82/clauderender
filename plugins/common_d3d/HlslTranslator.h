@@ -14,13 +14,13 @@
 //  - vertex inputs and stage-to-stage varyings use the semantic TEXCOORD<location>.
 struct HlslOptions
 {
-	int shaderModel = 50; // 50 = 5.0 (FXC), 60 or more for DXC
-	bool flipY = false;   // vertex shaders only
+	int ShaderModel = 50; // 50 = 5.0 (FXC), 60 or more for DXC
+	bool FlipY = false;   // vertex shaders only
 };
 
 // Returns false (logged with `name`) if a stage cannot be translated.
-bool TranslateGlslToHlsl(const std::string& glsl,
-                         ShaderStage stage,
-                         const std::string& name,
-                         const HlslOptions& options,
-                         std::string& hlsl);
+bool TranslateGlslToHlsl(const std::string& inGlsl,
+                         ShaderStage inStage,
+                         const std::string& inName,
+                         const HlslOptions& inOptions,
+                         std::string& outHlsl);

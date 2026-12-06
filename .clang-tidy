@@ -1,0 +1,53 @@
+# Naming and enum rules from "Coding style" in CLAUDE.md. Layout is .clang-format's job.
+# Run: clang-tidy -p build/windows-release <files>   (needs compile_commands.json, written by CMake)
+---
+Checks: >
+  -*,
+  readability-identifier-naming,
+  cppcoreguidelines-use-enum-class
+HeaderFilterRegex: '.*[\\/](core|plugins|apps)[\\/].*'
+WarningsAsErrors: ''
+CheckOptions:
+  # Types: PascalCase. The short integer/float aliases (u8, f32, usize, ...) are the exception.
+  readability-identifier-naming.ClassCase: CamelCase
+  readability-identifier-naming.StructCase: CamelCase
+  readability-identifier-naming.UnionCase: CamelCase
+  readability-identifier-naming.EnumCase: CamelCase
+  readability-identifier-naming.ConceptCase: CamelCase
+  readability-identifier-naming.TypedefCase: CamelCase
+  readability-identifier-naming.TypeAliasCase: CamelCase
+  readability-identifier-naming.TypeAliasIgnoredRegexp: '^([uif](8|16|32|64)|usize|isize)$'
+  readability-identifier-naming.TemplateParameterCase: CamelCase
+  # Enum values: eVALUE.
+  readability-identifier-naming.EnumConstantCase: UPPER_CASE
+  readability-identifier-naming.EnumConstantPrefix: e
+  # Constants: kVALUE (constexpr, static const, global const, class constants).
+  readability-identifier-naming.ConstexprVariableCase: UPPER_CASE
+  readability-identifier-naming.ConstexprVariablePrefix: k
+  readability-identifier-naming.GlobalConstantCase: UPPER_CASE
+  readability-identifier-naming.GlobalConstantPrefix: k
+  readability-identifier-naming.StaticConstantCase: UPPER_CASE
+  readability-identifier-naming.StaticConstantPrefix: k
+  readability-identifier-naming.ClassConstantCase: UPPER_CASE
+  readability-identifier-naming.ClassConstantPrefix: k
+  # A plain `const` local, `const` parameter or `const` member is not a named constant.
+  readability-identifier-naming.LocalConstantCase: camelBack
+  readability-identifier-naming.ConstantMemberCase: CamelCase
+  # Everything else: PascalCase, no m_ prefix. Locals are camelCase.
+  readability-identifier-naming.FunctionCase: CamelCase
+  readability-identifier-naming.MethodCase: CamelCase
+  readability-identifier-naming.MemberCase: CamelCase
+  # Parameters: inValue / outValue / inoutValue, so a member `Value` needs no renaming. Tidy can only
+  # require `in`; parameters written by the function (non-const reference or pointer) are named `out`
+  # or `inout` by hand, and those names are accepted as they are.
+  readability-identifier-naming.ParameterCase: CamelCase
+  readability-identifier-naming.ParameterPrefix: in
+  readability-identifier-naming.ParameterIgnoredRegexp: '^(out|inout)[A-Z0-9].*'
+  readability-identifier-naming.ConstantParameterCase: CamelCase
+  readability-identifier-naming.ConstantParameterPrefix: in
+  readability-identifier-naming.ConstantPointerParameterCase: CamelCase
+  readability-identifier-naming.ConstantPointerParameterPrefix: in
+  readability-identifier-naming.GlobalVariableCase: CamelCase
+  readability-identifier-naming.VariableCase: camelBack
+  readability-identifier-naming.MacroDefinitionCase: UPPER_CASE
+  readability-identifier-naming.NamespaceCase: lower_case

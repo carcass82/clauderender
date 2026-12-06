@@ -1,4 +1,5 @@
 #include "Spirv.h"
+#include <cr/Types.h>
 
 #include "GlslCompiler.h"
 
@@ -23,136 +24,135 @@ namespace sw
 namespace
 {
 
-constexpr uint32_t kNone = UINT32_MAX;
-constexpr uint32_t kExtBase = 0x10000; // Instr::op for GLSL.std.450 instructions: kExtBase + op
-constexpr uint16_t kDone = 0xFFFF;
+constexpr u32 kNONE = UINT32_MAX;
+constexpr u32 kEXT_BASE = 0x10000; // Instr::op for GLSL.std.450 instructions: kEXT_BASE + op
+constexpr u16 kDONE = 0xFFFF;
 
-enum class Kind : uint8_t
+enum class Kind : u8
 {
-	Void,
-	Bool,
-	Int,
-	Float,
-	Vector,
-	Matrix,
-	Array,
-	RuntimeArray,
-	Struct,
-	Pointer,
-	Image,
-	SampledImage,
-	Sampler,
-	Function,
-	Other,
+	eVOID,
+	eBOOL,
+	eINT,
+	eFLOAT,
+	eVECTOR,
+	eMATRIX,
+	eARRAY,
+	eRUNTIME_ARRAY,
+	eSTRUCT,
+	ePOINTER,
+	eIMAGE,
+	eSAMPLED_IMAGE,
+	eSAMPLER,
+	eFUNCTION,
+	eOTHER,
 };
 
 struct Type
 {
-	Kind kind = Kind::Other;
-	uint32_t scalars = 0; // flattened scalar count of a value of this type
-	uint32_t element = 0; // vector/matrix/array element, pointer pointee, sampled image's image
-	uint32_t count = 0;   // vector size, matrix columns, array length
-	bool isSigned = false;
-	uint32_t storage = 0; // pointer storage class
-	std::vector<uint32_t> members;
-	std::vector<uint32_t> memberScalar; // flattened offset of each struct member
-	uint32_t dim = 0;                   // image
-	bool arrayed = false;
+	Kind Kind = Kind::eOTHER;
+	u32 Scalars = 0; // flattened scalar count of a value of this type
+	u32 Element = 0; // vector/matrix/array element, pointer pointee, sampled image's image
+	u32 Count = 0;   // vector size, matrix columns, array length
+	bool IsSigned = false;
+	u32 Storage = 0; // pointer storage class
+	std::vector<u32> Members;
+	std::vector<u32> MemberScalar; // flattened offset of each struct member
+	u32 Dim = 0;                   // image
+	bool Arrayed = false;
 };
 
 struct MemberDeco
 {
-	uint32_t offset = 0;
-	uint32_t matrixStride = 16;
-	bool rowMajor = false;
-	int builtIn = -1;
+	u32 Offset = 0;
+	u32 MatrixStride = 16;
+	bool RowMajor = false;
+	int BuiltIn = -1;
 };
 
 struct Deco
 {
-	int location = -1;
-	int binding = -1;
-	int builtIn = -1;
-	uint32_t arrayStride = 0;
-	bool flat = false, noPerspective = false, block = false, bufferBlock = false;
-	std::vector<MemberDeco> members;
+	int Location = -1;
+	int Binding = -1;
+	int BuiltIn = -1;
+	u32 ArrayStride = 0;
+	bool Flat = false, NoPerspective = false, Block = false, BufferBlock = false;
+	std::vector<MemberDeco> Members;
 };
 
 // Where a pointer points. The per-lane value in the register is the dynamic part:
 // a scalar index into invocation memory, a byte offset into a buffer, or a binding slot.
-enum class Space : uint8_t
+enum class Space : u8
 {
-	Memory,
-	Uniform,
-	Storage,
-	Binding
+	eMEMORY,
+	eUNIFORM,
+	eSTORAGE,
+	eBINDING
 };
 
 struct Pointer
 {
-	Space space = Space::Memory;
-	uint32_t buffer = 0;        // binding slot for Uniform/Storage/Binding
-	uint32_t pointee = 0;       // type id
-	uint32_t matrixStride = 16; // layout of the pointee (buffers)
-	bool rowMajor = false;
-	uint32_t vectorStride
-	    = 4; // bytes between vector components (4, or matrixStride in a row-major column)
+	Space Space = Space::eMEMORY;
+	u32 Buffer = 0;        // binding slot for Uniform/Storage/Binding
+	u32 Pointee = 0;       // type id
+	u32 MatrixStride = 16; // layout of the pointee (buffers)
+	bool RowMajor = false;
+	u32 VectorStride = 4; // bytes between vector components (4, or matrixStride in a row-major column)
 };
 
 struct Instr
 {
-	uint32_t op = 0;
-	uint32_t dst = 0; // result register
-	uint32_t n = 0;   // result scalars
-	uint32_t a = 0, b = 0, c = 0;
-	uint32_t m = 0;     // op specific
-	uint32_t extra = 0; // index into Impl::extra
-	uint32_t count = 0; // number of entries in extra
+	u32 Op = 0;
+	u32 Dst = 0; // result register
+	u32 N = 0;   // result scalars
+	u32 A = 0, B = 0, C = 0;
+	u32 M = 0;     // op specific
+	u32 Extra = 0; // index into Impl::extra
+	u32 Count = 0; // number of entries in extra
 };
 
-enum class Term : uint8_t
+enum class Term : u8
 {
-	Branch,
-	Conditional,
-	Switch,
-	Return,
-	Kill
+	eBRANCH,
+	eCONDITIONAL,
+	eSWITCH,
+	eRETURN,
+	eKILL
 };
 
 struct Block
 {
-	uint32_t phiFirst = 0, phiEnd = 0; // in Impl::phis
-	uint32_t first = 0, end = 0;       // in Impl::code
-	Term term = Term::Return;
-	uint32_t cond = 0;              // register (condition or selector)
-	uint16_t target = 0, other = 0; // block indices
-	uint32_t caseFirst = 0, caseCount = 0;
+	u32 PhiFirst = 0, PhiEnd = 0; // in Impl::phis
+	u32 First = 0, End = 0;       // in Impl::code
+	Term Term = Term::eRETURN;
+	u32 Cond = 0;              // register (condition or selector)
+	u16 Target = 0, Other = 0; // block indices
+	u32 CaseFirst = 0, CaseCount = 0;
 };
 
 struct Phi
 {
-	uint32_t dst = 0, scalars = 0;
-	uint32_t extra = 0, count = 0; // pairs (value register, predecessor block) in Impl::extra
+	u32 Dst = 0, Scalars = 0;
+	u32 Extra = 0, Count = 0; // pairs (value register, predecessor block) in Impl::extra
 };
 
 // Image sampling flags (Instr::m).
-constexpr uint32_t kSampleExplicitLod = 1, kSampleGrad = 2, kSampleBias = 4, kSampleDref = 8,
-				   kSampleProj = 16, kSampleArrayed = 32, kSampleCube = 64;
+constexpr u32 kSAMPLE_EXPLICIT_LOD = 1, kSAMPLE_GRAD = 2, kSAMPLE_BIAS = 4, kSAMPLE_DREF = 8, kSAMPLE_PROJ = 16,
+			  kSAMPLE_ARRAYED = 32, kSAMPLE_CUBE = 64;
 
 } // namespace
 
 struct Program::Impl
 {
-	std::vector<Word> regTemplate; // constants and static pointers filled in
-	uint32_t memoryScalars = 0;
-	std::vector<Block> blocks;
-	std::vector<Instr> code;
-	std::vector<Phi> phis;
-	std::vector<uint32_t> extra;
-	std::vector<std::pair<uint32_t, uint16_t>> cases; // switch literal -> block
+	std::vector<Word> RegTemplate; // constants and static pointers filled in
+	u32 MemoryScalars = 0;
+	std::vector<Block> Blocks;
+	std::vector<Instr> Code;
+	std::vector<Phi> Phis;
+	std::vector<u32> Extra;
+	std::vector<std::pair<u32, u16>> Cases; // switch literal -> block
 	// Variables with an initializer, set at the start of every run: (memory scalar, constant register, scalars).
-	std::vector<std::array<uint32_t, 3>> initializers;
-	uint32_t maxPhiScalars = 0;
+	std::vector<std::array<u32, 3>> Initializers;
+	u32 MaxPhiScalars = 0;
 };
 
 namespace
@@ -164,60 +164,60 @@ namespace
 class Loader
 {
 public:
-	Loader(const std::vector<uint32_t>& words, Program& program)
-		: w(words)
-		, prog(program)
-		, impl(*program.impl)
+	Loader(const std::vector<u32>& inWords, Program& inProgram)
+		: W(inWords)
+		, Prog(inProgram)
+		, ProgImpl(*inProgram.Data)
 	{
 	}
 
-	bool Load(std::string& error)
+	bool Load(std::string& outError)
 	{
-		if (w.size() < 5 || w[0] != spv::MagicNumber)
+		if (W.size() < 5 || W[0] != spv::MagicNumber)
 		{
-			return Fail(error, "not a SPIR-V module");
+			return Fail(outError, "not a SPIR-V module");
 		}
 		if (!FirstPass())
 		{
-			return Fail(error, m_error);
+			return Fail(outError, ErrorText);
 		}
 		if (!Declarations())
 		{
-			return Fail(error, m_error);
+			return Fail(outError, ErrorText);
 		}
 		if (!Body())
 		{
-			return Fail(error, m_error);
+			return Fail(outError, ErrorText);
 		}
 		return true;
 	}
 
 private:
-	bool Fail(std::string& error, const std::string& message)
+	bool Fail(std::string& outError, const std::string& inMessage)
 	{
-		error = message;
+		outError = inMessage;
 		return false;
 	}
-	bool Error(std::string message)
+	bool Error(std::string inMessage)
 	{
-		if (m_error.empty())
+		if (ErrorText.empty())
 		{
-			m_error = std::move(message);
+			ErrorText = std::move(inMessage);
 		}
 		return false;
 	}
 
 	template<typename F>
-	void ForEach(F&& f)
+	void ForEach(F&& inF)
 	{
-		for (size_t i = 5; i < w.size();)
+		for (usize i = 5; i < W.size();)
 		{
-			const uint32_t count = w[i] >> 16;
+			const u32 count = W[i] >> 16;
 			if (count == 0)
 			{
 				break;
 			}
-			f(spv::Op(w[i] & 0xFFFF), &w[i], count);
+			inF(spv::Op(W[i] & 0xFFFF), &W[i], count);
 			i += count;
 		}
 	}
@@ -227,71 +227,68 @@ private:
 	{
 		bool ok = true;
 		ForEach(
-			[&](spv::Op op, const uint32_t* in, uint32_t count)
+			[&](spv::Op inOp, const u32* inOperands, u32 inCount)
 			{
-				switch (op)
+				switch (inOp)
 				{
 				case spv::OpCapability:
 				{
-					const auto cap = spv::Capability(in[1]);
-					if (cap == spv::CapabilityFloat64 || cap == spv::CapabilityInt64
-				        || cap == spv::CapabilityFloat16 || cap == spv::CapabilityInt16
-				        || cap == spv::CapabilityInt8)
+					const auto cap = spv::Capability(inOperands[1]);
+					if (cap == spv::CapabilityFloat64 || cap == spv::CapabilityInt64 || cap == spv::CapabilityFloat16
+				        || cap == spv::CapabilityInt16 || cap == spv::CapabilityInt8)
 					{
-						ok = Error(
-							std::format("unsupported capability {}", spv::CapabilityToString(cap)));
+						ok = Error(std::format("unsupported capability {}", spv::CapabilityToString(cap)));
 					}
 					break;
 				}
 				case spv::OpExtInstImport:
-					if (std::strcmp(reinterpret_cast<const char*>(&in[2]), "GLSL.std.450") == 0)
+					if (std::strcmp(reinterpret_cast<const char*>(&inOperands[2]), "GLSL.std.450") == 0)
 					{
-						m_glslSet = in[1];
+						GlslSet = inOperands[1];
 					}
 					break;
 				case spv::OpEntryPoint:
-					if (m_entry == 0)
+					if (Entry == 0)
 					{
-						const auto model = spv::ExecutionModel(in[1]);
-						if (model != spv::ExecutionModelVertex
-					        && model != spv::ExecutionModelFragment)
+						const auto model = spv::ExecutionModel(inOperands[1]);
+						if (model != spv::ExecutionModelVertex && model != spv::ExecutionModelFragment)
 						{
 							ok = Error("only vertex and fragment shaders are supported");
 							break;
 						}
-						prog.stage = model == spv::ExecutionModelVertex ? Program::Stage::Vertex
-						                                                : Program::Stage::Fragment;
-						m_entry = in[2];
+						Prog.Stage = model == spv::ExecutionModelVertex ? Program::Stage::eVERTEX
+						                                                : Program::Stage::eFRAGMENT;
+						Entry = inOperands[2];
 					}
 					break;
 				case spv::OpDecorate:
 				{
-					Deco& d = m_deco[in[1]];
-					switch (spv::Decoration(in[2]))
+					Deco& d = Decos[inOperands[1]];
+					switch (spv::Decoration(inOperands[2]))
 					{
 					case spv::DecorationLocation:
-						d.location = int(in[3]);
+						d.Location = int(inOperands[3]);
 						break;
 					case spv::DecorationBinding:
-						d.binding = int(in[3]);
+						d.Binding = int(inOperands[3]);
 						break;
 					case spv::DecorationBuiltIn:
-						d.builtIn = int(in[3]);
+						d.BuiltIn = int(inOperands[3]);
 						break;
 					case spv::DecorationArrayStride:
-						d.arrayStride = in[3];
+						d.ArrayStride = inOperands[3];
 						break;
 					case spv::DecorationFlat:
-						d.flat = true;
+						d.Flat = true;
 						break;
 					case spv::DecorationNoPerspective:
-						d.noPerspective = true;
+						d.NoPerspective = true;
 						break;
 					case spv::DecorationBlock:
-						d.block = true;
+						d.Block = true;
 						break;
 					case spv::DecorationBufferBlock:
-						d.bufferBlock = true;
+						d.BufferBlock = true;
 						break;
 					default:
 						break;
@@ -300,28 +297,28 @@ private:
 				}
 				case spv::OpMemberDecorate:
 				{
-					Deco& d = m_deco[in[1]];
-					if (d.members.size() <= in[2])
+					Deco& d = Decos[inOperands[1]];
+					if (d.Members.size() <= inOperands[2])
 					{
-						d.members.resize(in[2] + 1);
+						d.Members.resize(inOperands[2] + 1);
 					}
-					MemberDeco& m = d.members[in[2]];
-					switch (spv::Decoration(in[3]))
+					MemberDeco& m = d.Members[inOperands[2]];
+					switch (spv::Decoration(inOperands[3]))
 					{
 					case spv::DecorationOffset:
-						m.offset = in[4];
+						m.Offset = inOperands[4];
 						break;
 					case spv::DecorationMatrixStride:
-						m.matrixStride = in[4];
+						m.MatrixStride = inOperands[4];
 						break;
 					case spv::DecorationRowMajor:
-						m.rowMajor = true;
+						m.RowMajor = true;
 						break;
 					case spv::DecorationColMajor:
-						m.rowMajor = false;
+						m.RowMajor = false;
 						break;
 					case spv::DecorationBuiltIn:
-						m.builtIn = int(in[4]);
+						m.BuiltIn = int(inOperands[4]);
 						break;
 					default:
 						break;
@@ -331,53 +328,52 @@ private:
 				default:
 					break;
 				}
-				(void) count;
+				(void) inCount;
 			});
-		if (m_entry == 0)
+		if (Entry == 0)
 		{
 			return Error("no entry point");
 		}
 		return ok;
 	}
 
-	uint32_t AllocRegs(uint32_t id, uint32_t scalars)
+	u32 AllocRegs(u32 inId, u32 inScalars)
 	{
-		uint32_t reg = uint32_t(impl.regTemplate.size());
-		impl.regTemplate.resize(impl.regTemplate.size() + size_t(std::max(scalars, 1u)) * kLanes,
-		                        Word{.u = 0});
-		m_reg[id] = reg;
+		u32 reg = u32(ProgImpl.RegTemplate.size());
+		ProgImpl.RegTemplate.resize(ProgImpl.RegTemplate.size() + usize(std::max(inScalars, 1u)) * kLANES, Word{.U = 0});
+		RegMap[inId] = reg;
 		return reg;
 	}
 
-	uint32_t Reg(uint32_t id)
+	u32 Reg(u32 inId)
 	{
-		auto it = m_reg.find(id);
-		if (it != m_reg.end())
+		auto it = RegMap.find(inId);
+		if (it != RegMap.end())
 		{
 			return it->second;
 		}
-		Error(std::format("use of undefined id %{}", id));
+		Error(std::format("use of undefined id %{}", inId));
 		return 0;
 	}
 
-	void SetConstant(uint32_t reg, uint32_t scalar, uint32_t value)
+	void SetConstant(u32 inReg, u32 inScalar, u32 inValue)
 	{
-		for (int l = 0; l < kLanes; ++l)
+		for (int l = 0; l < kLANES; ++l)
 		{
-			impl.regTemplate[reg + scalar * kLanes + l].u = value;
+			ProgImpl.RegTemplate[inReg + inScalar * kLANES + l].U = inValue;
 		}
 	}
 
-	Type& T(uint32_t id) { return m_types[id]; }
-	uint32_t Scalars(uint32_t typeId) { return m_types[typeId].scalars; }
+	Type& T(u32 inId) { return Types[inId]; }
+	u32 Scalars(u32 inTypeId) { return Types[inTypeId].Scalars; }
 
 	// Numeric base of a (vector/matrix of) scalar type.
-	const Type& Base(uint32_t typeId)
+	const Type& Base(u32 inTypeId)
 	{
-		const Type* t = &m_types[typeId];
-		while (t->kind == Kind::Vector || t->kind == Kind::Matrix)
+		const Type* t = &Types[inTypeId];
+		while (t->Kind == Kind::eVECTOR || t->Kind == Kind::eMATRIX)
 		{
-			t = &m_types[t->element];
+			t = &Types[t->Element];
 		}
 		return *t;
 	}
@@ -385,97 +381,97 @@ private:
 	bool Declarations()
 	{
 		ForEach(
-			[&](spv::Op op, const uint32_t* in, uint32_t count)
+			[&](spv::Op inOp, const u32* inOperands, u32 inCount)
 			{
-				switch (op)
+				switch (inOp)
 				{
 				case spv::OpTypeVoid:
-					T(in[1]).kind = Kind::Void;
+					T(inOperands[1]).Kind = Kind::eVOID;
 					break;
 				case spv::OpTypeBool:
-					T(in[1]) = {.kind = Kind::Bool, .scalars = 1};
+					T(inOperands[1]) = {.Kind = Kind::eBOOL, .Scalars = 1};
 					break;
 				case spv::OpTypeInt:
-					if (in[2] != 32)
+					if (inOperands[2] != 32)
 					{
 						Error("only 32-bit integers are supported");
 					}
-					T(in[1]) = {.kind = Kind::Int, .scalars = 1, .isSigned = in[3] != 0};
+					T(inOperands[1]) = {.Kind = Kind::eINT, .Scalars = 1, .IsSigned = inOperands[3] != 0};
 					break;
 				case spv::OpTypeFloat:
-					if (in[2] != 32)
+					if (inOperands[2] != 32)
 					{
 						Error("only 32-bit floats are supported");
 					}
-					T(in[1]) = {.kind = Kind::Float, .scalars = 1};
+					T(inOperands[1]) = {.Kind = Kind::eFLOAT, .Scalars = 1};
 					break;
 				case spv::OpTypeVector:
-					T(in[1]) = {.kind = Kind::Vector,
-					            .scalars = in[3],
-					            .element = in[2],
-					            .count = in[3]};
+					T(inOperands[1]) = {.Kind = Kind::eVECTOR,
+					                    .Scalars = inOperands[3],
+					                    .Element = inOperands[2],
+					                    .Count = inOperands[3]};
 					break;
 				case spv::OpTypeMatrix:
-					T(in[1]) = {.kind = Kind::Matrix,
-					            .scalars = in[3] * Scalars(in[2]),
-					            .element = in[2],
-					            .count = in[3]};
+					T(inOperands[1]) = {.Kind = Kind::eMATRIX,
+					                    .Scalars = inOperands[3] * Scalars(inOperands[2]),
+					                    .Element = inOperands[2],
+					                    .Count = inOperands[3]};
 					break;
 				case spv::OpTypeArray:
 				{
-					const uint32_t length = ConstantU32(in[3]);
-					T(in[1]) = {.kind = Kind::Array,
-					            .scalars = length * Scalars(in[2]),
-					            .element = in[2],
-					            .count = length};
+					const u32 length = ConstantU32(inOperands[3]);
+					T(inOperands[1]) = {.Kind = Kind::eARRAY,
+					                    .Scalars = length * Scalars(inOperands[2]),
+					                    .Element = inOperands[2],
+					                    .Count = length};
 					break;
 				}
 				case spv::OpTypeRuntimeArray:
-					T(in[1]) = {.kind = Kind::RuntimeArray, .element = in[2]};
+					T(inOperands[1]) = {.Kind = Kind::eRUNTIME_ARRAY, .Element = inOperands[2]};
 					break;
 				case spv::OpTypeStruct:
 				{
-					Type t{.kind = Kind::Struct};
-					for (uint32_t i = 2; i < count; ++i)
+					Type t{.Kind = Kind::eSTRUCT};
+					for (u32 i = 2; i < inCount; ++i)
 					{
-						t.members.push_back(in[i]);
-						t.memberScalar.push_back(t.scalars);
-						t.scalars += Scalars(in[i]);
+						t.Members.push_back(inOperands[i]);
+						t.MemberScalar.push_back(t.Scalars);
+						t.Scalars += Scalars(inOperands[i]);
 					}
-					T(in[1]) = std::move(t);
+					T(inOperands[1]) = std::move(t);
 					break;
 				}
 				case spv::OpTypePointer:
-					T(in[1]) = {.kind = Kind::Pointer,
-					            .scalars = 1,
-					            .element = in[3],
-					            .storage = in[2]};
+					T(inOperands[1]) = {.Kind = Kind::ePOINTER,
+					                    .Scalars = 1,
+					                    .Element = inOperands[3],
+					                    .Storage = inOperands[2]};
 					break;
 				case spv::OpTypeImage:
-					T(in[1]) = {.kind = Kind::Image,
-					            .scalars = 1,
-					            .dim = in[3],
-					            .arrayed = in[5] != 0};
+					T(inOperands[1]) = {.Kind = Kind::eIMAGE,
+					                    .Scalars = 1,
+					                    .Dim = inOperands[3],
+					                    .Arrayed = inOperands[5] != 0};
 					break;
 				case spv::OpTypeSampledImage:
 				{
-					Type t = T(in[2]);
-					t.kind = Kind::SampledImage;
-					T(in[1]) = t;
+					Type t = T(inOperands[2]);
+					t.Kind = Kind::eSAMPLED_IMAGE;
+					T(inOperands[1]) = t;
 					break;
 				}
 				case spv::OpTypeSampler:
-					T(in[1]) = {.kind = Kind::Sampler, .scalars = 1};
+					T(inOperands[1]) = {.Kind = Kind::eSAMPLER, .Scalars = 1};
 					break;
 				case spv::OpTypeFunction:
-					T(in[1]).kind = Kind::Function;
+					T(inOperands[1]).Kind = Kind::eFUNCTION;
 					break;
 				case spv::OpConstant:
 				case spv::OpSpecConstant:
 				{
-					uint32_t reg = AllocRegs(in[2], 1);
-					SetConstant(reg, 0, in[3]);
-					m_constants[in[2]] = in[3];
+					u32 reg = AllocRegs(inOperands[2], 1);
+					SetConstant(reg, 0, inOperands[3]);
+					Constants[inOperands[2]] = inOperands[3];
 					break;
 				}
 				case spv::OpConstantTrue:
@@ -483,35 +479,33 @@ private:
 				case spv::OpSpecConstantTrue:
 				case spv::OpSpecConstantFalse:
 				{
-					uint32_t reg = AllocRegs(in[2], 1);
-					SetConstant(reg,
-					            0,
-					            op == spv::OpConstantTrue || op == spv::OpSpecConstantTrue ? 1 : 0);
+					u32 reg = AllocRegs(inOperands[2], 1);
+					SetConstant(reg, 0, inOp == spv::OpConstantTrue || inOp == spv::OpSpecConstantTrue ? 1 : 0);
 					break;
 				}
 				case spv::OpConstantNull:
 				case spv::OpUndef:
-					AllocRegs(in[2], Scalars(in[1]));
+					AllocRegs(inOperands[2], Scalars(inOperands[1]));
 					break;
 				case spv::OpConstantComposite:
 				case spv::OpSpecConstantComposite:
 				{
-					uint32_t reg = AllocRegs(in[2], Scalars(in[1]));
-					uint32_t s = 0;
-					for (uint32_t i = 3; i < count; ++i)
+					u32 reg = AllocRegs(inOperands[2], Scalars(inOperands[1]));
+					u32 s = 0;
+					for (u32 i = 3; i < inCount; ++i)
 					{
-						const uint32_t src = Reg(in[i]), n = Scalars(m_typeOf[in[i]]);
-						for (uint32_t k = 0; k < n; ++k, ++s)
+						const u32 src = Reg(inOperands[i]), n = Scalars(TypeOf[inOperands[i]]);
+						for (u32 k = 0; k < n; ++k, ++s)
 						{
-							SetConstant(reg, s, impl.regTemplate[src + k * kLanes].u);
+							SetConstant(reg, s, ProgImpl.RegTemplate[src + k * kLANES].U);
 						}
 					}
 					break;
 				}
 				case spv::OpVariable:
-					if (spv::StorageClass(in[3]) != spv::StorageClassFunction)
+					if (spv::StorageClass(inOperands[3]) != spv::StorageClassFunction)
 					{
-						Variable(in);
+						Variable(inOperands);
 					}
 					break;
 				case spv::OpSpecConstantOp:
@@ -520,22 +514,21 @@ private:
 				default:
 					break;
 				}
-				if (spv::Op(op) == spv::OpConstant || op == spv::OpSpecConstant
-			        || op == spv::OpConstantTrue || op == spv::OpConstantFalse
-			        || op == spv::OpSpecConstantTrue || op == spv::OpSpecConstantFalse
-			        || op == spv::OpConstantNull || op == spv::OpUndef
-			        || op == spv::OpConstantComposite || op == spv::OpSpecConstantComposite)
+				if (spv::Op(inOp) == spv::OpConstant || inOp == spv::OpSpecConstant || inOp == spv::OpConstantTrue
+			        || inOp == spv::OpConstantFalse || inOp == spv::OpSpecConstantTrue
+			        || inOp == spv::OpSpecConstantFalse || inOp == spv::OpConstantNull || inOp == spv::OpUndef
+			        || inOp == spv::OpConstantComposite || inOp == spv::OpSpecConstantComposite)
 				{
-					m_typeOf[in[2]] = in[1];
+					TypeOf[inOperands[2]] = inOperands[1];
 				}
 			});
-		return m_error.empty();
+		return ErrorText.empty();
 	}
 
-	uint32_t ConstantU32(uint32_t id)
+	u32 ConstantU32(u32 inId)
 	{
-		auto it = m_constants.find(id);
-		if (it == m_constants.end())
+		auto it = Constants.find(inId);
+		if (it == Constants.end())
 		{
 			Error("array length or index is not a constant");
 			return 0;
@@ -544,29 +537,27 @@ private:
 	}
 
 	// Global or function variable: memory or resource. Its pointer value is static.
-	void Variable(const uint32_t* in)
+	void Variable(const u32* inOperands)
 	{
-		const uint32_t pointerType = in[1], id = in[2];
-		const auto storage = spv::StorageClass(in[3]);
-		const uint32_t pointee = T(pointerType).element;
-		m_typeOf[id] = pointerType;
-		const uint32_t reg = AllocRegs(id, 1);
-		Pointer p{.pointee = pointee};
-		const Deco& deco = m_deco[id];
-		const Deco& typeDeco = m_deco[pointee];
+		const u32 pointerType = inOperands[1], id = inOperands[2];
+		const auto storage = spv::StorageClass(inOperands[3]);
+		const u32 pointee = T(pointerType).Element;
+		TypeOf[id] = pointerType;
+		const u32 reg = AllocRegs(id, 1);
+		Pointer p{.Pointee = pointee};
+		const Deco& deco = Decos[id];
+		const Deco& typeDeco = Decos[pointee];
 
 		switch (storage)
 		{
 		case spv::StorageClassUniform:
 		case spv::StorageClassStorageBuffer:
 		{
-			const bool storageBuffer = storage == spv::StorageClassStorageBuffer
-			                           || typeDeco.bufferBlock;
-			p.space = storageBuffer ? Space::Storage : Space::Uniform;
-			const int base = storageBuffer ? int(kStorageBufferBindingBase)
-			                               : int(kUniformBindingBase);
-			p.buffer = uint32_t(std::max(deco.binding - base, 0));
-			if (p.buffer >= kMaxBindings)
+			const bool storageBuffer = storage == spv::StorageClassStorageBuffer || typeDeco.BufferBlock;
+			p.Space = storageBuffer ? Space::eSTORAGE : Space::eUNIFORM;
+			const int base = storageBuffer ? int(kSTORAGE_BUFFER_BINDING_BASE) : int(kUNIFORM_BINDING_BASE);
+			p.Buffer = u32(std::max(deco.Binding - base, 0));
+			if (p.Buffer >= kMAX_BINDINGS)
 			{
 				Error("buffer binding out of range");
 			}
@@ -574,18 +565,18 @@ private:
 		}
 		case spv::StorageClassUniformConstant:
 		{
-			p.space = Space::Binding;
-			p.buffer = uint32_t(std::max(deco.binding - int(kTextureBindingBase), 0));
-			uint32_t t = pointee;
-			while (T(t).kind == Kind::Array)
+			p.Space = Space::eBINDING;
+			p.Buffer = u32(std::max(deco.Binding - int(kTEXTURE_BINDING_BASE), 0));
+			u32 t = pointee;
+			while (T(t).Kind == Kind::eARRAY)
 			{
-				t = T(t).element;
+				t = T(t).Element;
 			}
-			if (T(t).kind == Kind::Image)
+			if (T(t).Kind == Kind::eIMAGE)
 			{
 				Error("storage images and separate textures are not supported");
 			}
-			else if (T(t).kind == Kind::Sampler)
+			else if (T(t).Kind == Kind::eSAMPLER)
 			{
 				Error("separate samplers are not supported (use sampler2D)");
 			}
@@ -599,13 +590,13 @@ private:
 			break;
 		default:
 		{ // Input, Output, Private, Function: invocation memory
-			const uint32_t base = impl.memoryScalars;
-			impl.memoryScalars += std::max(Scalars(pointee), 1u);
+			const u32 base = ProgImpl.MemoryScalars;
+			ProgImpl.MemoryScalars += std::max(Scalars(pointee), 1u);
 			SetConstant(reg, 0, base);
-			if (in[0] >> 16 > 4)
+			if (inOperands[0] >> 16 > 4)
 			{ // initializer
-				const uint32_t init = in[4];
-				impl.initializers.push_back({base, Reg(init), Scalars(pointee)});
+				const u32 init = inOperands[4];
+				ProgImpl.Initializers.push_back({base, Reg(init), Scalars(pointee)});
 			}
 			if (storage == spv::StorageClassInput || storage == spv::StorageClassOutput)
 			{
@@ -614,127 +605,115 @@ private:
 			break;
 		}
 		}
-		m_pointers[id] = p;
+		Pointers[id] = p;
 	}
 
-	void InterfaceVariable(bool input, uint32_t id, uint32_t type, uint32_t base)
+	void InterfaceVariable(bool inInput, u32 inId, u32 inType, u32 inBase)
 	{
-		const Deco& deco = m_deco[id];
-		auto builtIn = [&](int which, uint32_t offset)
+		const Deco& deco = Decos[inId];
+		auto builtIn = [&](int inWhich, u32 inOffset)
 		{
-			switch (spv::BuiltIn(which))
+			switch (spv::BuiltIn(inWhich))
 			{
 			case spv::BuiltInPosition:
-				prog.position = offset;
+				Prog.Position = inOffset;
 				break;
 			case spv::BuiltInFragCoord:
-				prog.fragCoord = offset;
+				Prog.FragCoord = inOffset;
 				break;
 			case spv::BuiltInFrontFacing:
-				prog.frontFacing = offset;
+				Prog.FrontFacing = inOffset;
 				break;
 			case spv::BuiltInVertexIndex:
-				prog.vertexIndex = offset;
+				Prog.VertexIndex = inOffset;
 				break;
 			case spv::BuiltInInstanceIndex:
-				prog.instanceIndex = offset;
+				Prog.InstanceIndex = inOffset;
 				break;
 			case spv::BuiltInFragDepth:
-				prog.fragDepth = offset;
+				Prog.FragDepth = inOffset;
 				break;
 			case spv::BuiltInPointSize:
 			case spv::BuiltInClipDistance:
 			case spv::BuiltInCullDistance:
 				break; // written but not used
 			default:
-				Error(std::format("unsupported builtin {}",
-				                  spv::BuiltInToString(spv::BuiltIn(which))));
+				Error(std::format("unsupported builtin {}", spv::BuiltInToString(spv::BuiltIn(inWhich))));
 			}
 		};
-		if (deco.builtIn >= 0)
+		if (deco.BuiltIn >= 0)
 		{
-			builtIn(deco.builtIn, base);
+			builtIn(deco.BuiltIn, inBase);
 			return;
 		}
-		const Deco& typeDeco = m_deco[type];
-		if (T(type).kind == Kind::Struct && !typeDeco.members.empty()
-		    && typeDeco.members[0].builtIn >= 0)
+		const Deco& typeDeco = Decos[inType];
+		if (T(inType).Kind == Kind::eSTRUCT && !typeDeco.Members.empty() && typeDeco.Members[0].BuiltIn >= 0)
 		{
-			for (size_t m = 0; m < typeDeco.members.size(); ++m)
+			for (usize m = 0; m < typeDeco.Members.size(); ++m)
 			{
-				if (typeDeco.members[m].builtIn >= 0)
+				if (typeDeco.Members[m].BuiltIn >= 0)
 				{
-					builtIn(typeDeco.members[m].builtIn, base + T(type).memberScalar[m]);
+					builtIn(typeDeco.Members[m].BuiltIn, inBase + T(inType).MemberScalar[m]);
 				}
 			}
 			return;
 		}
-		if (deco.location < 0)
+		if (deco.Location < 0)
 		{
 			return;
 		}
-		Interface itf{.location = uint32_t(deco.location),
-		              .memOffset = base,
-		              .scalars = Scalars(type),
-		              .isInt = Base(type).kind == Kind::Int,
-		              .flat = deco.flat || Base(type).kind == Kind::Int,
-		              .noPerspective = deco.noPerspective};
-		(input ? prog.inputs : prog.outputs).push_back(itf);
+		Interface itf{.Location = u32(deco.Location),
+		              .MemOffset = inBase,
+		              .Scalars = Scalars(inType),
+		              .IsInt = Base(inType).Kind == Kind::eINT,
+		              .Flat = deco.Flat || Base(inType).Kind == Kind::eINT,
+		              .NoPerspective = deco.NoPerspective};
+		(inInput ? Prog.Inputs : Prog.Outputs).push_back(itf);
 	}
 
 	// Byte offsets of every scalar of `type` stored in a buffer (std140/std430 decorations).
-	void BufferPlan(uint32_t type,
-	                uint32_t matrixStride,
-	                bool rowMajor,
-	                uint32_t vectorStride,
-	                uint32_t base,
-	                std::vector<uint32_t>& out)
+	void BufferPlan(
+		u32 inType, u32 inMatrixStride, bool inRowMajor, u32 inVectorStride, u32 inBase, std::vector<u32>& outPlan)
 	{
-		const Type& t = T(type);
-		switch (t.kind)
+		const Type& t = T(inType);
+		switch (t.Kind)
 		{
-		case Kind::Bool:
-		case Kind::Int:
-		case Kind::Float:
-			out.push_back(base);
+		case Kind::eBOOL:
+		case Kind::eINT:
+		case Kind::eFLOAT:
+			outPlan.push_back(inBase);
 			break;
-		case Kind::Vector:
-			for (uint32_t i = 0; i < t.count; ++i)
+		case Kind::eVECTOR:
+			for (u32 i = 0; i < t.Count; ++i)
 			{
-				out.push_back(base + i * vectorStride);
+				outPlan.push_back(inBase + i * inVectorStride);
 			}
 			break;
-		case Kind::Matrix:
+		case Kind::eMATRIX:
 		{
-			const uint32_t rows = T(t.element).count;
-			for (uint32_t c = 0; c < t.count; ++c)
+			const u32 rows = T(t.Element).Count;
+			for (u32 c = 0; c < t.Count; ++c)
 			{
-				for (uint32_t r = 0; r < rows; ++r)
+				for (u32 r = 0; r < rows; ++r)
 				{
-					out.push_back(
-						base + (rowMajor ? r * matrixStride + c * 4 : c * matrixStride + r * 4));
+					outPlan.push_back(inBase + (inRowMajor ? r * inMatrixStride + c * 4 : c * inMatrixStride + r * 4));
 				}
 			}
 			break;
 		}
-		case Kind::Array:
-			for (uint32_t i = 0; i < t.count; ++i)
+		case Kind::eARRAY:
+			for (u32 i = 0; i < t.Count; ++i)
 			{
-				BufferPlan(t.element,
-				           matrixStride,
-				           rowMajor,
-				           4,
-				           base + i * m_deco[type].arrayStride,
-				           out);
+				BufferPlan(t.Element, inMatrixStride, inRowMajor, 4, inBase + i * Decos[inType].ArrayStride, outPlan);
 			}
 			break;
-		case Kind::Struct:
+		case Kind::eSTRUCT:
 		{
-			const Deco& d = m_deco[type];
-			for (size_t m = 0; m < t.members.size(); ++m)
+			const Deco& d = Decos[inType];
+			for (usize m = 0; m < t.Members.size(); ++m)
 			{
-				MemberDeco md = m < d.members.size() ? d.members[m] : MemberDeco{};
-				BufferPlan(t.members[m], md.matrixStride, md.rowMajor, 4, base + md.offset, out);
+				MemberDeco md = m < d.Members.size() ? d.Members[m] : MemberDeco{};
+				BufferPlan(t.Members[m], md.MatrixStride, md.RowMajor, 4, inBase + md.Offset, outPlan);
 			}
 			break;
 		}
@@ -743,10 +722,10 @@ private:
 		}
 	}
 
-	uint32_t PushExtra(std::initializer_list<uint32_t> values)
+	u32 PushExtra(std::initializer_list<u32> inValues)
 	{
-		uint32_t at = uint32_t(impl.extra.size());
-		impl.extra.insert(impl.extra.end(), values);
+		u32 at = u32(ProgImpl.Extra.size());
+		ProgImpl.Extra.insert(ProgImpl.Extra.end(), inValues);
 		return at;
 	}
 
@@ -755,10 +734,10 @@ private:
 	// ---------------------------------------------------------------------------------------------
 	struct RawBlock
 	{
-		uint32_t label = 0;
-		std::vector<size_t> instructions; // word offsets, terminator last
-		uint32_t merge = 0, continueTarget = 0;
-		std::vector<uint32_t> successors;
+		u32 Label = 0;
+		std::vector<usize> Instructions; // word offsets, terminator last
+		u32 Merge = 0, ContinueTarget = 0;
+		std::vector<u32> Successors;
 	};
 
 	bool Body()
@@ -766,17 +745,17 @@ private:
 		// Collect the blocks of the entry point. Other functions must have been inlined.
 		std::vector<RawBlock> raw;
 		bool inEntry = false;
-		for (size_t i = 5; i < w.size();)
+		for (usize i = 5; i < W.size();)
 		{
-			const uint32_t count = w[i] >> 16;
+			const u32 count = W[i] >> 16;
 			if (count == 0)
 			{
 				break;
 			}
-			const auto op = spv::Op(w[i] & 0xFFFF);
+			const auto op = spv::Op(W[i] & 0xFFFF);
 			if (op == spv::OpFunction)
 			{
-				inEntry = w[i + 2] == m_entry;
+				inEntry = W[i + 2] == Entry;
 			}
 			else if (op == spv::OpFunctionEnd)
 			{
@@ -786,37 +765,36 @@ private:
 			{
 				if (op == spv::OpLabel)
 				{
-					raw.push_back({.label = w[i + 1]});
+					raw.push_back({.Label = W[i + 1]});
 				}
 				else if (op == spv::OpFunctionCall)
 				{
-					return Error(
-						"function calls are not supported (the shader was not fully inlined)");
+					return Error("function calls are not supported (the shader was not fully inlined)");
 				}
 				else if (!raw.empty())
 				{
 					RawBlock& b = raw.back();
-					b.instructions.push_back(i);
+					b.Instructions.push_back(i);
 					switch (op)
 					{
 					case spv::OpSelectionMerge:
-						b.merge = w[i + 1];
+						b.Merge = W[i + 1];
 						break;
 					case spv::OpLoopMerge:
-						b.merge = w[i + 1];
-						b.continueTarget = w[i + 2];
+						b.Merge = W[i + 1];
+						b.ContinueTarget = W[i + 2];
 						break;
 					case spv::OpBranch:
-						b.successors = {w[i + 1]};
+						b.Successors = {W[i + 1]};
 						break;
 					case spv::OpBranchConditional:
-						b.successors = {w[i + 2], w[i + 3]};
+						b.Successors = {W[i + 2], W[i + 3]};
 						break;
 					case spv::OpSwitch:
-						b.successors.push_back(w[i + 2]);
-						for (uint32_t k = 3; k + 1 < count; k += 2)
+						b.Successors.push_back(W[i + 2]);
+						for (u32 k = 3; k + 1 < count; k += 2)
 						{
-							b.successors.push_back(w[i + k + 1]);
+							b.Successors.push_back(W[i + k + 1]);
 						}
 						break;
 					default:
@@ -833,66 +811,66 @@ private:
 
 		// Structured order: reverse post-order, visiting merge and continue blocks first so they come
 		// after the blocks of their construct. Lanes then always reconverge at merge blocks.
-		std::unordered_map<uint32_t, size_t> byLabel;
-		for (size_t i = 0; i < raw.size(); ++i)
+		std::unordered_map<u32, usize> byLabel;
+		for (usize i = 0; i < raw.size(); ++i)
 		{
-			byLabel[raw[i].label] = i;
+			byLabel[raw[i].Label] = i;
 		}
-		std::vector<size_t> postOrder;
-		std::vector<uint8_t> visited(raw.size(), 0);
-		auto visit = [&](auto&& self, size_t b) -> void
+		std::vector<usize> postOrder;
+		std::vector<u8> visited(raw.size(), 0);
+		auto visit = [&](auto&& inSelf, usize inB) -> void
 		{
-			visited[b] = 1;
-			std::vector<uint32_t> next;
-			if (raw[b].merge)
+			visited[inB] = 1;
+			std::vector<u32> next;
+			if (raw[inB].Merge)
 			{
-				next.push_back(raw[b].merge);
+				next.push_back(raw[inB].Merge);
 			}
-			if (raw[b].continueTarget)
+			if (raw[inB].ContinueTarget)
 			{
-				next.push_back(raw[b].continueTarget);
+				next.push_back(raw[inB].ContinueTarget);
 			}
-			for (auto it = raw[b].successors.rbegin(); it != raw[b].successors.rend(); ++it)
+			for (auto it = raw[inB].Successors.rbegin(); it != raw[inB].Successors.rend(); ++it)
 			{
 				next.push_back(*it);
 			}
-			for (uint32_t label : next)
+			for (u32 label : next)
 			{
 				auto found = byLabel.find(label);
 				if (found != byLabel.end() && !visited[found->second])
 				{
-					self(self, found->second);
+					inSelf(inSelf, found->second);
 				}
 			}
-			postOrder.push_back(b);
+			postOrder.push_back(inB);
 		};
 		visit(visit, 0);
-		if (postOrder.size() >= kDone)
+		if (postOrder.size() >= kDONE)
 		{
 			return Error("too many blocks");
 		}
-		std::vector<size_t> order(postOrder.rbegin(), postOrder.rend());
-		for (size_t i = 0; i < order.size(); ++i)
+		std::vector<usize> order(postOrder.rbegin(), postOrder.rend());
+		for (usize i = 0; i < order.size(); ++i)
 		{
-			m_blockIndex[raw[order[i]].label] = uint16_t(i);
+			BlockIndexMap[raw[order[i]].Label] = u16(i);
 		}
 
 		// Registers of every result first (phis may refer to values defined later).
-		for (size_t bi : order)
+		for (usize bi : order)
 		{
-			for (size_t at : raw[bi].instructions)
+			for (usize at : raw[bi].Instructions)
 			{
 				bool hasResult = false, hasType = false;
-				spv::HasResultAndType(spv::Op(w[at] & 0xFFFF), &hasResult, &hasType);
+				spv::HasResultAndType(spv::Op(W[at] & 0xFFFF), &hasResult, &hasType);
 				if (!hasResult || !hasType)
 				{
 					continue;
 				}
-				const uint32_t type = w[at + 1], id = w[at + 2];
-				m_typeOf[id] = type;
-				if (spv::Op(w[at] & 0xFFFF) == spv::OpVariable)
+				const u32 type = W[at + 1], id = W[at + 2];
+				TypeOf[id] = type;
+				if (spv::Op(W[at] & 0xFFFF) == spv::OpVariable)
 				{
-					Variable(&w[at]);
+					Variable(&W[at]);
 				}
 				else
 				{
@@ -901,25 +879,24 @@ private:
 			}
 		}
 
-		impl.blocks.resize(order.size());
-		for (size_t i = 0; i < order.size(); ++i)
+		ProgImpl.Blocks.resize(order.size());
+		for (usize i = 0; i < order.size(); ++i)
 		{
-			if (!DecodeBlock(raw[order[i]], impl.blocks[i]))
+			if (!DecodeBlock(raw[order[i]], ProgImpl.Blocks[i]))
 			{
 				return false;
 			}
 		}
 
-		const Block& entry = impl.blocks[0];
-		prog.isEmpty = impl.blocks.size() == 1 && entry.first == entry.end
-		               && entry.term == Term::Return;
-		return m_error.empty();
+		const Block& entry = ProgImpl.Blocks[0];
+		Prog.IsEmpty = ProgImpl.Blocks.size() == 1 && entry.First == entry.End && entry.Term == Term::eRETURN;
+		return ErrorText.empty();
 	}
 
-	uint16_t BlockIndex(uint32_t label)
+	u16 BlockIndex(u32 inLabel)
 	{
-		auto it = m_blockIndex.find(label);
-		if (it == m_blockIndex.end())
+		auto it = BlockIndexMap.find(inLabel);
+		if (it == BlockIndexMap.end())
 		{
 			Error("branch to an unreachable block");
 			return 0;
@@ -927,36 +904,34 @@ private:
 		return it->second;
 	}
 
-	bool DecodeBlock(const RawBlock& raw, Block& block)
+	bool DecodeBlock(const RawBlock& inRaw, Block& outBlock)
 	{
-		block.phiFirst = uint32_t(impl.phis.size());
-		for (size_t at : raw.instructions)
+		outBlock.PhiFirst = u32(ProgImpl.Phis.size());
+		for (usize at : inRaw.Instructions)
 		{
-			if (spv::Op(w[at] & 0xFFFF) != spv::OpPhi)
+			if (spv::Op(W[at] & 0xFFFF) != spv::OpPhi)
 			{
 				continue;
 			}
-			const uint32_t count = w[at] >> 16;
-			Phi phi{.dst = Reg(w[at + 2]),
-			        .scalars = Scalars(w[at + 1]),
-			        .extra = uint32_t(impl.extra.size())};
-			for (uint32_t k = 3; k + 1 < count; k += 2)
+			const u32 count = W[at] >> 16;
+			Phi phi{.Dst = Reg(W[at + 2]), .Scalars = Scalars(W[at + 1]), .Extra = u32(ProgImpl.Extra.size())};
+			for (u32 k = 3; k + 1 < count; k += 2)
 			{
-				impl.extra.push_back(Reg(w[at + k]));
-				impl.extra.push_back(BlockIndex(w[at + k + 1]));
-				++phi.count;
+				ProgImpl.Extra.push_back(Reg(W[at + k]));
+				ProgImpl.Extra.push_back(BlockIndex(W[at + k + 1]));
+				++phi.Count;
 			}
-			impl.maxPhiScalars += phi.scalars;
-			impl.phis.push_back(phi);
+			ProgImpl.MaxPhiScalars += phi.Scalars;
+			ProgImpl.Phis.push_back(phi);
 		}
-		block.phiEnd = uint32_t(impl.phis.size());
-		block.first = uint32_t(impl.code.size());
+		outBlock.PhiEnd = u32(ProgImpl.Phis.size());
+		outBlock.First = u32(ProgImpl.Code.size());
 
-		for (size_t at : raw.instructions)
+		for (usize at : inRaw.Instructions)
 		{
-			const auto op = spv::Op(w[at] & 0xFFFF);
-			const uint32_t* in = &w[at];
-			const uint32_t count = in[0] >> 16;
+			const auto op = spv::Op(W[at] & 0xFFFF);
+			const u32* in = &W[at];
+			const u32 count = in[0] >> 16;
 			switch (op)
 			{
 			case spv::OpPhi:
@@ -971,36 +946,36 @@ private:
 			case spv::OpUndef:
 				break;
 			case spv::OpBranch:
-				block.term = Term::Branch;
-				block.target = BlockIndex(in[1]);
+				outBlock.Term = Term::eBRANCH;
+				outBlock.Target = BlockIndex(in[1]);
 				break;
 			case spv::OpBranchConditional:
-				block.term = Term::Conditional;
-				block.cond = Reg(in[1]);
-				block.target = BlockIndex(in[2]);
-				block.other = BlockIndex(in[3]);
+				outBlock.Term = Term::eCONDITIONAL;
+				outBlock.Cond = Reg(in[1]);
+				outBlock.Target = BlockIndex(in[2]);
+				outBlock.Other = BlockIndex(in[3]);
 				break;
 			case spv::OpSwitch:
-				block.term = Term::Switch;
-				block.cond = Reg(in[1]);
-				block.target = BlockIndex(in[2]);
-				block.caseFirst = uint32_t(impl.cases.size());
-				for (uint32_t k = 3; k + 1 < count; k += 2)
+				outBlock.Term = Term::eSWITCH;
+				outBlock.Cond = Reg(in[1]);
+				outBlock.Target = BlockIndex(in[2]);
+				outBlock.CaseFirst = u32(ProgImpl.Cases.size());
+				for (u32 k = 3; k + 1 < count; k += 2)
 				{
-					impl.cases.push_back({in[k], BlockIndex(in[k + 1])});
+					ProgImpl.Cases.push_back({in[k], BlockIndex(in[k + 1])});
 				}
-				block.caseCount = uint32_t(impl.cases.size()) - block.caseFirst;
+				outBlock.CaseCount = u32(ProgImpl.Cases.size()) - outBlock.CaseFirst;
 				break;
 			case spv::OpReturn:
-				block.term = Term::Return;
+				outBlock.Term = Term::eRETURN;
 				break;
 			case spv::OpUnreachable:
-				block.term = Term::Return;
+				outBlock.Term = Term::eRETURN;
 				break;
 			case spv::OpKill:
 			case spv::OpTerminateInvocation:
-				block.term = Term::Kill;
-				prog.canDiscard = true;
+				outBlock.Term = Term::eKILL;
+				Prog.CanDiscard = true;
 				break;
 			case spv::OpReturnValue:
 				return Error("OpReturnValue in the entry point");
@@ -1012,153 +987,153 @@ private:
 				break;
 			}
 		}
-		block.end = uint32_t(impl.code.size());
-		return m_error.empty();
+		outBlock.End = u32(ProgImpl.Code.size());
+		return ErrorText.empty();
 	}
 
-	bool DecodeInstruction(spv::Op op, const uint32_t* in, uint32_t count)
+	bool DecodeInstruction(spv::Op inOp, const u32* inOperands, u32 inCount)
 	{
 		bool hasResult = false, hasType = false;
-		spv::HasResultAndType(op, &hasResult, &hasType);
-		Instr ins{.op = uint32_t(op)};
-		uint32_t type = 0;
+		spv::HasResultAndType(inOp, &hasResult, &hasType);
+		Instr ins{.Op = u32(inOp)};
+		u32 type = 0;
 		if (hasResult && hasType)
 		{
-			type = in[1];
-			ins.dst = Reg(in[2]);
-			ins.n = Scalars(type);
+			type = inOperands[1];
+			ins.Dst = Reg(inOperands[2]);
+			ins.N = Scalars(type);
 		}
-		auto operand = [&](uint32_t k) { return Reg(in[k]); };
+		auto operand = [&](u32 inK) { return Reg(inOperands[inK]); };
 
-		switch (op)
+		switch (inOp)
 		{
 		// --- memory ---
 		case spv::OpAccessChain:
 		case spv::OpInBoundsAccessChain:
-			return AccessChain(in, count);
+			return AccessChain(inOperands, inCount);
 		case spv::OpLoad:
 		{
-			ins.a = operand(3);
-			const Pointer& p = PointerOf(in[3]);
-			ins.m = uint32_t(p.space);
-			ins.b = p.buffer;
-			if (p.space == Space::Uniform || p.space == Space::Storage)
+			ins.A = operand(3);
+			const Pointer& p = PointerOf(inOperands[3]);
+			ins.M = u32(p.Space);
+			ins.B = p.Buffer;
+			if (p.Space == Space::eUNIFORM || p.Space == Space::eSTORAGE)
 			{
-				std::vector<uint32_t> plan;
-				BufferPlan(p.pointee, p.matrixStride, p.rowMajor, p.vectorStride, 0, plan);
-				ins.extra = uint32_t(impl.extra.size());
-				ins.count = uint32_t(plan.size());
-				impl.extra.insert(impl.extra.end(), plan.begin(), plan.end());
+				std::vector<u32> plan;
+				BufferPlan(p.Pointee, p.MatrixStride, p.RowMajor, p.VectorStride, 0, plan);
+				ins.Extra = u32(ProgImpl.Extra.size());
+				ins.Count = u32(plan.size());
+				ProgImpl.Extra.insert(ProgImpl.Extra.end(), plan.begin(), plan.end());
 			}
 			break;
 		}
 		case spv::OpStore:
 		{
-			const Pointer& p = PointerOf(in[1]);
-			if (p.space != Space::Memory)
+			const Pointer& p = PointerOf(inOperands[1]);
+			if (p.Space != Space::eMEMORY)
 			{
 				return Error("stores to buffers or images are not supported");
 			}
-			ins.a = operand(1);
-			ins.b = operand(2);
-			ins.n = Scalars(p.pointee);
+			ins.A = operand(1);
+			ins.B = operand(2);
+			ins.N = Scalars(p.Pointee);
 			break;
 		}
 		case spv::OpCopyMemory:
 		{
-			const Pointer& dst = PointerOf(in[1]);
-			const Pointer& src = PointerOf(in[2]);
-			if (dst.space != Space::Memory || src.space != Space::Memory)
+			const Pointer& dst = PointerOf(inOperands[1]);
+			const Pointer& src = PointerOf(inOperands[2]);
+			if (dst.Space != Space::eMEMORY || src.Space != Space::eMEMORY)
 			{
 				return Error("OpCopyMemory is only supported between variables");
 			}
-			ins.a = operand(1);
-			ins.b = operand(2);
-			ins.n = Scalars(dst.pointee);
+			ins.A = operand(1);
+			ins.B = operand(2);
+			ins.N = Scalars(dst.Pointee);
 			break;
 		}
 		case spv::OpCopyObject:
 		case spv::OpCopyLogical:
-			ins.op = spv::OpCopyObject;
-			ins.a = operand(3);
-			if (T(type).kind == Kind::Pointer)
+			ins.Op = spv::OpCopyObject;
+			ins.A = operand(3);
+			if (T(type).Kind == Kind::ePOINTER)
 			{
-				m_pointers[in[2]] = PointerOf(in[3]);
+				Pointers[inOperands[2]] = PointerOf(inOperands[3]);
 			}
 			break;
 
 		// --- composites ---
 		case spv::OpCompositeConstruct:
 		{
-			ins.extra = uint32_t(impl.extra.size());
-			for (uint32_t k = 3; k < count; ++k)
+			ins.Extra = u32(ProgImpl.Extra.size());
+			for (u32 k = 3; k < inCount; ++k)
 			{
-				impl.extra.push_back(operand(k));
-				impl.extra.push_back(Scalars(m_typeOf[in[k]]));
-				++ins.count;
+				ProgImpl.Extra.push_back(operand(k));
+				ProgImpl.Extra.push_back(Scalars(TypeOf[inOperands[k]]));
+				++ins.Count;
 			}
 			break;
 		}
 		case spv::OpCompositeExtract:
 		case spv::OpCompositeInsert:
 		{
-			const bool insert = op == spv::OpCompositeInsert;
-			const uint32_t composite = insert ? in[4] : in[3];
-			uint32_t t = m_typeOf[composite], offset = 0;
-			for (uint32_t k = insert ? 5 : 4; k < count; ++k)
+			const bool insert = inOp == spv::OpCompositeInsert;
+			const u32 composite = insert ? inOperands[4] : inOperands[3];
+			u32 t = TypeOf[composite], offset = 0;
+			for (u32 k = insert ? 5 : 4; k < inCount; ++k)
 			{
 				const Type& ct = T(t);
-				if (ct.kind == Kind::Struct)
+				if (ct.Kind == Kind::eSTRUCT)
 				{
-					offset += ct.memberScalar[in[k]];
-					t = ct.members[in[k]];
+					offset += ct.MemberScalar[inOperands[k]];
+					t = ct.Members[inOperands[k]];
 				}
 				else
 				{
-					offset += in[k] * Scalars(ct.element);
-					t = ct.element;
+					offset += inOperands[k] * Scalars(ct.Element);
+					t = ct.Element;
 				}
 			}
-			ins.a = Reg(composite);
-			ins.m = offset;
+			ins.A = Reg(composite);
+			ins.M = offset;
 			if (insert)
 			{
-				ins.b = operand(3);
-				ins.c = Scalars(t);
+				ins.B = operand(3);
+				ins.C = Scalars(t);
 			}
 			break;
 		}
 		case spv::OpVectorShuffle:
 		{
-			ins.a = operand(3);
-			ins.b = operand(4);
-			ins.m = Scalars(m_typeOf[in[3]]);
-			ins.extra = uint32_t(impl.extra.size());
-			for (uint32_t k = 5; k < count; ++k)
+			ins.A = operand(3);
+			ins.B = operand(4);
+			ins.M = Scalars(TypeOf[inOperands[3]]);
+			ins.Extra = u32(ProgImpl.Extra.size());
+			for (u32 k = 5; k < inCount; ++k)
 			{
-				impl.extra.push_back(in[k]);
+				ProgImpl.Extra.push_back(inOperands[k]);
 			}
 			break;
 		}
 		case spv::OpVectorExtractDynamic:
-			ins.a = operand(3);
-			ins.b = operand(4);
-			ins.m = Scalars(m_typeOf[in[3]]);
+			ins.A = operand(3);
+			ins.B = operand(4);
+			ins.M = Scalars(TypeOf[inOperands[3]]);
 			break;
 		case spv::OpVectorInsertDynamic:
-			ins.a = operand(3);
-			ins.b = operand(4);
-			ins.c = operand(5);
+			ins.A = operand(3);
+			ins.B = operand(4);
+			ins.C = operand(5);
 			break;
 		case spv::OpTranspose:
-			ins.a = operand(3);
-			ins.m = T(T(type).element).count; // result rows = source columns
+			ins.A = operand(3);
+			ins.M = T(T(type).Element).Count; // result rows = source columns
 			break;
 		case spv::OpSelect:
-			ins.a = operand(3);
-			ins.b = operand(4);
-			ins.c = operand(5);
-			ins.m = Scalars(m_typeOf[in[3]]); // 1: scalar condition for a composite
+			ins.A = operand(3);
+			ins.B = operand(4);
+			ins.C = operand(5);
+			ins.M = Scalars(TypeOf[inOperands[3]]); // 1: scalar condition for a composite
 			break;
 
 		// --- one operand, component-wise ---
@@ -1186,12 +1161,12 @@ private:
 		case spv::OpDPdxCoarse:
 		case spv::OpDPdyCoarse:
 		case spv::OpFwidthCoarse:
-			ins.a = operand(3);
+			ins.A = operand(3);
 			break;
 		case spv::OpAny:
 		case spv::OpAll:
-			ins.a = operand(3);
-			ins.m = Scalars(m_typeOf[in[3]]);
+			ins.A = operand(3);
+			ins.M = Scalars(TypeOf[inOperands[3]]);
 			break;
 
 		// --- two operands, component-wise ---
@@ -1241,58 +1216,58 @@ private:
 		case spv::OpFUnordLessThanEqual:
 		case spv::OpFUnordGreaterThan:
 		case spv::OpFUnordGreaterThanEqual:
-			ins.a = operand(3);
-			ins.b = operand(4);
+			ins.A = operand(3);
+			ins.B = operand(4);
 			break;
 
 		// --- linear algebra ---
 		case spv::OpVectorTimesScalar:
 		case spv::OpMatrixTimesScalar:
-			ins.a = operand(3);
-			ins.b = operand(4);
+			ins.A = operand(3);
+			ins.B = operand(4);
 			break;
 		case spv::OpDot:
-			ins.a = operand(3);
-			ins.b = operand(4);
-			ins.m = Scalars(m_typeOf[in[3]]);
+			ins.A = operand(3);
+			ins.B = operand(4);
+			ins.M = Scalars(TypeOf[inOperands[3]]);
 			break;
 		case spv::OpMatrixTimesVector:
 		{ // (rows x cols) * cols -> rows
-			const Type& mt = T(m_typeOf[in[3]]);
-			ins.a = operand(3);
-			ins.b = operand(4);
-			ins.m = mt.count; // columns
+			const Type& mt = T(TypeOf[inOperands[3]]);
+			ins.A = operand(3);
+			ins.B = operand(4);
+			ins.M = mt.Count; // columns
 			break;
 		}
 		case spv::OpVectorTimesMatrix:
 		{ // rows * (rows x cols) -> cols
-			const Type& mt = T(m_typeOf[in[4]]);
-			ins.a = operand(3);
-			ins.b = operand(4);
-			ins.m = T(mt.element).count; // rows
+			const Type& mt = T(TypeOf[inOperands[4]]);
+			ins.A = operand(3);
+			ins.B = operand(4);
+			ins.M = T(mt.Element).Count; // rows
 			break;
 		}
 		case spv::OpMatrixTimesMatrix:
 		{ // (R x K) * (K x C)
-			const Type& lt = T(m_typeOf[in[3]]);
-			ins.a = operand(3);
-			ins.b = operand(4);
-			ins.m = lt.count;            // K
-			ins.c = T(lt.element).count; // R
+			const Type& lt = T(TypeOf[inOperands[3]]);
+			ins.A = operand(3);
+			ins.B = operand(4);
+			ins.M = lt.Count;            // K
+			ins.C = T(lt.Element).Count; // R
 			break;
 		}
 		case spv::OpOuterProduct:
-			ins.a = operand(3);
-			ins.b = operand(4);
-			ins.m = Scalars(m_typeOf[in[3]]); // rows
+			ins.A = operand(3);
+			ins.B = operand(4);
+			ins.M = Scalars(TypeOf[inOperands[3]]); // rows
 			break;
 
 		// --- images ---
 		case spv::OpSampledImage:
 			return Error("separate samplers are not supported (use sampler2D)");
 		case spv::OpImage:
-			ins.op = spv::OpCopyObject;
-			ins.a = operand(3);
+			ins.Op = spv::OpCopyObject;
+			ins.A = operand(3);
 			break;
 		case spv::OpImageSampleImplicitLod:
 		case spv::OpImageSampleExplicitLod:
@@ -1302,49 +1277,49 @@ private:
 		case spv::OpImageSampleProjExplicitLod:
 		case spv::OpImageSampleProjDrefImplicitLod:
 		case spv::OpImageSampleProjDrefExplicitLod:
-			return ImageSample(op, in, count, ins);
+			return ImageSample(inOp, inOperands, inCount, ins);
 		case spv::OpImageFetch:
-			ins.a = operand(3);
-			ins.b = operand(4);
-			ins.c = kNone;
-			if (count > 5 && (in[5] & spv::ImageOperandsLodMask))
+			ins.A = operand(3);
+			ins.B = operand(4);
+			ins.C = kNONE;
+			if (inCount > 5 && (inOperands[5] & spv::ImageOperandsLodMask))
 			{
-				ins.c = operand(6);
+				ins.C = operand(6);
 			}
-			ins.m = T(m_typeOf[in[3]]).arrayed ? kSampleArrayed : 0;
+			ins.M = T(TypeOf[inOperands[3]]).Arrayed ? kSAMPLE_ARRAYED : 0;
 			break;
 		case spv::OpImageQuerySizeLod:
 		case spv::OpImageQuerySize:
-			ins.a = operand(3);
-			ins.b = op == spv::OpImageQuerySizeLod ? operand(4) : kNone;
+			ins.A = operand(3);
+			ins.B = inOp == spv::OpImageQuerySizeLod ? operand(4) : kNONE;
 			break;
 		case spv::OpImageQueryLevels:
-			ins.a = operand(3);
+			ins.A = operand(3);
 			break;
 
 		// --- fragment ---
 		case spv::OpDemoteToHelperInvocation:
-			prog.canDiscard = true;
+			Prog.CanDiscard = true;
 			break;
 		case spv::OpIsHelperInvocationEXT:
 			break;
 
 		case spv::OpExtInst:
-			return ExtInst(in, count, ins);
+			return ExtInst(inOperands, inCount, ins);
 
 		default:
-			return Error(std::format("unsupported instruction {}", spv::OpToString(op)));
+			return Error(std::format("unsupported instruction {}", spv::OpToString(inOp)));
 		}
-		impl.code.push_back(ins);
-		return m_error.empty();
+		ProgImpl.Code.push_back(ins);
+		return ErrorText.empty();
 	}
 
-	const Pointer& PointerOf(uint32_t id)
+	const Pointer& PointerOf(u32 inId)
 	{
-		auto it = m_pointers.find(id);
-		if (it == m_pointers.end())
+		auto it = Pointers.find(inId);
+		if (it == Pointers.end())
 		{
-			Error(std::format("unknown pointer %{}", id));
+			Error(std::format("unknown pointer %{}", inId));
 			static Pointer none;
 			return none;
 		}
@@ -1352,175 +1327,169 @@ private:
 	}
 
 	// Pointer arithmetic: static part folded, dynamic indices kept as (register, stride, signed).
-	bool AccessChain(const uint32_t* in, uint32_t count)
+	bool AccessChain(const u32* inOperands, u32 inCount)
 	{
-		const uint32_t type = in[1], id = in[2];
-		Pointer p = PointerOf(in[3]);
-		const bool memory = p.space == Space::Memory || p.space == Space::Binding;
-		uint32_t current = p.pointee, staticOffset = 0;
-		Instr ins{.op = spv::OpAccessChain,
-		          .dst = Reg(id),
-		          .a = Reg(in[3]),
-		          .extra = uint32_t(impl.extra.size())};
-		for (uint32_t k = 4; k < count; ++k)
+		const u32 type = inOperands[1], id = inOperands[2];
+		Pointer p = PointerOf(inOperands[3]);
+		const bool memory = p.Space == Space::eMEMORY || p.Space == Space::eBINDING;
+		u32 current = p.Pointee, staticOffset = 0;
+		Instr ins{.Op = spv::OpAccessChain,
+		          .Dst = Reg(id),
+		          .A = Reg(inOperands[3]),
+		          .Extra = u32(ProgImpl.Extra.size())};
+		for (u32 k = 4; k < inCount; ++k)
 		{
 			const Type& t = T(current);
-			const uint32_t index = in[k];
-			uint32_t stride = 0, next = 0;
-			switch (t.kind)
+			const u32 index = inOperands[k];
+			u32 stride = 0, next = 0;
+			switch (t.Kind)
 			{
-			case Kind::Struct:
+			case Kind::eSTRUCT:
 			{
-				const uint32_t m = ConstantU32(index);
-				next = t.members[m];
+				const u32 m = ConstantU32(index);
+				next = t.Members[m];
 				if (memory)
 				{
-					staticOffset += t.memberScalar[m];
+					staticOffset += t.MemberScalar[m];
 				}
 				else
 				{
-					const Deco& d = m_deco[current];
-					MemberDeco md = m < d.members.size() ? d.members[m] : MemberDeco{};
-					staticOffset += md.offset;
-					p.matrixStride = md.matrixStride;
-					p.rowMajor = md.rowMajor;
+					const Deco& d = Decos[current];
+					MemberDeco md = m < d.Members.size() ? d.Members[m] : MemberDeco{};
+					staticOffset += md.Offset;
+					p.MatrixStride = md.MatrixStride;
+					p.RowMajor = md.RowMajor;
 				}
 				current = next;
 				continue;
 			}
-			case Kind::Array:
-			case Kind::RuntimeArray:
-				next = t.element;
-				stride = memory ? Scalars(next) : m_deco[current].arrayStride;
+			case Kind::eARRAY:
+			case Kind::eRUNTIME_ARRAY:
+				next = t.Element;
+				stride = memory ? Scalars(next) : Decos[current].ArrayStride;
 				break;
-			case Kind::Matrix:
-				next = t.element;
-				stride = memory ? Scalars(next) : (p.rowMajor ? 4 : p.matrixStride);
+			case Kind::eMATRIX:
+				next = t.Element;
+				stride = memory ? Scalars(next) : (p.RowMajor ? 4 : p.MatrixStride);
 				if (!memory)
 				{
-					p.vectorStride = p.rowMajor ? p.matrixStride : 4;
+					p.VectorStride = p.RowMajor ? p.MatrixStride : 4;
 				}
 				break;
-			case Kind::Vector:
-				next = t.element;
-				stride = memory ? 1 : p.vectorStride;
+			case Kind::eVECTOR:
+				next = t.Element;
+				stride = memory ? 1 : p.VectorStride;
 				break;
 			default:
 				return Error("bad access chain");
 			}
-			auto constant = m_constants.find(index);
-			if (constant != m_constants.end())
+			auto constant = Constants.find(index);
+			if (constant != Constants.end())
 			{
 				staticOffset += constant->second * stride;
 			}
 			else
 			{
-				impl.extra.push_back(Reg(index));
-				impl.extra.push_back(stride);
-				++ins.count;
+				ProgImpl.Extra.push_back(Reg(index));
+				ProgImpl.Extra.push_back(stride);
+				++ins.Count;
 			}
 			current = next;
 		}
-		if (T(type).kind != Kind::Pointer)
+		if (T(type).Kind != Kind::ePOINTER)
 		{
 			return Error("access chain without a pointer type");
 		}
-		p.pointee = current;
-		if (T(current).kind != Kind::Matrix && T(current).kind != Kind::Vector)
+		p.Pointee = current;
+		if (T(current).Kind != Kind::eMATRIX && T(current).Kind != Kind::eVECTOR)
 		{
-			p.vectorStride = 4;
+			p.VectorStride = 4;
 		}
-		ins.m = staticOffset;
-		m_pointers[id] = p;
-		impl.code.push_back(ins);
-		return m_error.empty();
+		ins.M = staticOffset;
+		Pointers[id] = p;
+		ProgImpl.Code.push_back(ins);
+		return ErrorText.empty();
 	}
 
-	bool ImageSample(spv::Op op, const uint32_t* in, uint32_t count, Instr& ins)
+	bool ImageSample(spv::Op inOp, const u32* inOperands, u32 inCount, Instr& outInstr)
 	{
-		const bool dref = op == spv::OpImageSampleDrefImplicitLod
-		                  || op == spv::OpImageSampleDrefExplicitLod
-		                  || op == spv::OpImageSampleProjDrefImplicitLod
-		                  || op == spv::OpImageSampleProjDrefExplicitLod;
-		const bool proj = op == spv::OpImageSampleProjImplicitLod
-		                  || op == spv::OpImageSampleProjExplicitLod
-		                  || op == spv::OpImageSampleProjDrefImplicitLod
-		                  || op == spv::OpImageSampleProjDrefExplicitLod;
-		const Type& image = T(m_typeOf[in[3]]);
-		ins.op = spv::OpImageSampleImplicitLod; // one implementation, flags below
-		ins.a = Reg(in[3]);
-		ins.b = Reg(in[4]);
-		ins.c = kNone;
-		ins.m = (dref ? kSampleDref : 0) | (proj ? kSampleProj : 0)
-		        | (image.arrayed ? kSampleArrayed : 0)
-		        | (image.dim == spv::DimCube ? kSampleCube : 0);
+		const bool dref = inOp == spv::OpImageSampleDrefImplicitLod || inOp == spv::OpImageSampleDrefExplicitLod
+		                  || inOp == spv::OpImageSampleProjDrefImplicitLod
+		                  || inOp == spv::OpImageSampleProjDrefExplicitLod;
+		const bool proj = inOp == spv::OpImageSampleProjImplicitLod || inOp == spv::OpImageSampleProjExplicitLod
+		                  || inOp == spv::OpImageSampleProjDrefImplicitLod
+		                  || inOp == spv::OpImageSampleProjDrefExplicitLod;
+		const Type& image = T(TypeOf[inOperands[3]]);
+		outInstr.Op = spv::OpImageSampleImplicitLod; // one implementation, flags below
+		outInstr.A = Reg(inOperands[3]);
+		outInstr.B = Reg(inOperands[4]);
+		outInstr.C = kNONE;
+		outInstr.M = (dref ? kSAMPLE_DREF : 0) | (proj ? kSAMPLE_PROJ : 0) | (image.Arrayed ? kSAMPLE_ARRAYED : 0)
+		             | (image.Dim == spv::DimCube ? kSAMPLE_CUBE : 0);
 		// Cube maps: explicit LOD only (no derivative-based level selection yet).
-		if (image.dim == spv::DimCube
-		    && (op != spv::OpImageSampleExplicitLod || image.arrayed || count <= 5
-		        || (in[5] & spv::ImageOperandsGradMask)))
+		if (image.Dim == spv::DimCube
+		    && (inOp != spv::OpImageSampleExplicitLod || image.Arrayed || inCount <= 5
+		        || (inOperands[5] & spv::ImageOperandsGradMask)))
 		{
 			return Error("cube maps support only textureLod on samplerCube");
 		}
-		uint32_t k = 5;
+		u32 k = 5;
 		if (dref)
 		{
-			ins.c = Reg(in[k++]);
+			outInstr.C = Reg(inOperands[k++]);
 		}
 		// Image operands: lod / bias / grad registers in extra.
-		uint32_t lod = kNone, bias = kNone, gradX = kNone, gradY = kNone;
-		if (k < count)
+		u32 lod = kNONE, bias = kNONE, gradX = kNONE, gradY = kNONE;
+		if (k < inCount)
 		{
-			const uint32_t mask = in[k++];
+			const u32 mask = inOperands[k++];
 			if (mask & spv::ImageOperandsBiasMask)
 			{
-				bias = Reg(in[k++]);
+				bias = Reg(inOperands[k++]);
 			}
 			if (mask & spv::ImageOperandsLodMask)
 			{
-				lod = Reg(in[k++]);
+				lod = Reg(inOperands[k++]);
 			}
 			if (mask & spv::ImageOperandsGradMask)
 			{
-				gradX = Reg(in[k++]);
-				gradY = Reg(in[k++]);
+				gradX = Reg(inOperands[k++]);
+				gradY = Reg(inOperands[k++]);
 			}
-			if (mask
-			    & ~uint32_t(spv::ImageOperandsBiasMask | spv::ImageOperandsLodMask
-			                | spv::ImageOperandsGradMask))
+			if (mask & ~u32(spv::ImageOperandsBiasMask | spv::ImageOperandsLodMask | spv::ImageOperandsGradMask))
 			{
 				return Error("texture offsets and other image operands are not supported");
 			}
 		}
-		if (lod != kNone)
+		if (lod != kNONE)
 		{
-			ins.m |= kSampleExplicitLod;
+			outInstr.M |= kSAMPLE_EXPLICIT_LOD;
 		}
-		if (gradX != kNone)
+		if (gradX != kNONE)
 		{
-			ins.m |= kSampleGrad;
+			outInstr.M |= kSAMPLE_GRAD;
 		}
-		if (bias != kNone)
+		if (bias != kNONE)
 		{
-			ins.m |= kSampleBias;
+			outInstr.M |= kSAMPLE_BIAS;
 		}
-		ins.extra = PushExtra({lod, bias, gradX, gradY});
-		impl.code.push_back(ins);
-		return m_error.empty();
+		outInstr.Extra = PushExtra({lod, bias, gradX, gradY});
+		ProgImpl.Code.push_back(outInstr);
+		return ErrorText.empty();
 	}
 
-	bool ExtInst(const uint32_t* in, uint32_t count, Instr& ins)
+	bool ExtInst(const u32* inOperands, u32 inCount, Instr& outInstr)
 	{
-		if (in[3] != m_glslSet)
+		if (inOperands[3] != GlslSet)
 		{
 			return Error("unsupported extended instruction set");
 		}
-		const uint32_t glsl = in[4];
-		ins.op = kExtBase + glsl;
-		ins.a = count > 5 ? Reg(in[5]) : 0;
-		ins.b = count > 6 ? Reg(in[6]) : 0;
-		ins.c = count > 7 ? Reg(in[7]) : 0;
-		ins.m = count > 5 ? Scalars(m_typeOf[in[5]])
-		                  : 0; // first operand size (Length, Distance, ...)
+		const u32 glsl = inOperands[4];
+		outInstr.Op = kEXT_BASE + glsl;
+		outInstr.A = inCount > 5 ? Reg(inOperands[5]) : 0;
+		outInstr.B = inCount > 6 ? Reg(inOperands[6]) : 0;
+		outInstr.C = inCount > 7 ? Reg(inOperands[7]) : 0;
+		outInstr.M = inCount > 5 ? Scalars(TypeOf[inOperands[5]]) : 0; // first operand size (Length, Distance, ...)
 		switch (glsl)
 		{
 		case GLSLstd450Round:
@@ -1589,257 +1558,254 @@ private:
 		default:
 			return Error(std::format("unsupported GLSL.std.450 instruction {}", glsl));
 		}
-		impl.code.push_back(ins);
-		return m_error.empty();
+		ProgImpl.Code.push_back(outInstr);
+		return ErrorText.empty();
 	}
 
-	const std::vector<uint32_t>& w;
-	Program& prog;
-	Program::Impl& impl;
-	std::string m_error;
-	uint32_t m_entry = 0, m_glslSet = kNone;
-	std::unordered_map<uint32_t, Type> m_types;
-	std::unordered_map<uint32_t, Deco> m_deco;
-	std::unordered_map<uint32_t, uint32_t> m_reg, m_typeOf, m_constants;
-	std::unordered_map<uint32_t, Pointer> m_pointers;
-	std::unordered_map<uint32_t, uint16_t> m_blockIndex;
+	const std::vector<u32>& W;
+	Program& Prog;
+	Program::Impl& ProgImpl;
+	std::string ErrorText;
+	u32 Entry = 0, GlslSet = kNONE;
+	std::unordered_map<u32, Type> Types;
+	std::unordered_map<u32, Deco> Decos;
+	std::unordered_map<u32, u32> RegMap, TypeOf, Constants;
+	std::unordered_map<u32, Pointer> Pointers;
+	std::unordered_map<u32, u16> BlockIndexMap;
 };
 
 // ------------------------------------------------------------------------------------------------
 // Execution helpers
 // ------------------------------------------------------------------------------------------------
-inline Word F(float f)
+inline Word F(float inF)
 {
-	return Word{.f = f};
+	return Word{.F = inF};
 }
-inline Word I(int32_t i)
+inline Word I(i32 inI)
 {
-	return Word{.i = i};
+	return Word{.I = inI};
 }
-inline Word U(uint32_t u)
+inline Word U(u32 inU)
 {
-	return Word{.u = u};
+	return Word{.U = inU};
 }
-inline Word B(bool b)
+inline Word B(bool inB)
 {
-	return Word{.u = b ? 1u : 0u};
+	return Word{.U = inB ? 1u : 0u};
 }
 
-int32_t FloatToInt(float f)
+i32 FloatToInt(float inF)
 {
-	if (!(f == f))
+	if (!(inF == inF))
 	{
 		return 0;
 	}
-	if (f >= 2147483647.0f)
+	if (inF >= 2147483647.0f)
 	{
-		return std::numeric_limits<int32_t>::max();
+		return std::numeric_limits<i32>::max();
 	}
-	if (f <= -2147483648.0f)
+	if (inF <= -2147483648.0f)
 	{
-		return std::numeric_limits<int32_t>::min();
+		return std::numeric_limits<i32>::min();
 	}
-	return int32_t(f);
+	return i32(inF);
 }
 
-uint32_t FloatToUint(float f)
+u32 FloatToUint(float inF)
 {
-	if (!(f > 0.0f))
+	if (!(inF > 0.0f))
 	{
 		return 0;
 	}
-	if (f >= 4294967295.0f)
+	if (inF >= 4294967295.0f)
 	{
-		return std::numeric_limits<uint32_t>::max();
+		return std::numeric_limits<u32>::max();
 	}
-	return uint32_t(f);
+	return u32(inF);
 }
 
-float Sign(float x)
+float Sign(float inX)
 {
-	return x > 0.0f ? 1.0f : x < 0.0f ? -1.0f : 0.0f;
+	return inX > 0.0f ? 1.0f : inX < 0.0f ? -1.0f : 0.0f;
 }
 
 } // namespace
 
-std::shared_ptr<Program> Program::Load(const std::vector<uint32_t>& spirv, std::string& error)
+std::shared_ptr<Program> Program::Load(const std::vector<u32>& inSpirv, std::string& outError)
 {
 	auto program = std::make_shared<Program>();
-	program->impl = std::make_shared<Impl>();
-	Loader loader(spirv, *program);
-	if (!loader.Load(error))
+	program->Data = std::make_shared<Impl>();
+	Loader loader(inSpirv, *program);
+	if (!loader.Load(outError))
 	{
 		return nullptr;
 	}
 	return program;
 }
 
-Invocation::Invocation(std::shared_ptr<const Program> program)
-	: m_program(std::move(program))
+Invocation::Invocation(std::shared_ptr<const Program> inProgram)
+	: Source(std::move(inProgram))
 {
-	m_regs = m_program->impl->regTemplate;
-	m_memory.assign(size_t(m_program->impl->memoryScalars) * kLanes, Word{.u = 0});
-	m_phiTemp.resize(size_t(m_program->impl->maxPhiScalars) * kLanes);
+	Regs = Source->Data->RegTemplate;
+	MemoryWords.assign(usize(Source->Data->MemoryScalars) * kLANES, Word{.U = 0});
+	PhiTemp.resize(usize(Source->Data->MaxPhiScalars) * kLANES);
 }
 
 Invocation::~Invocation() = default;
 
-uint32_t Invocation::Run(const Resources& res, uint32_t laneMask)
+u32 Invocation::Run(const Resources& inRes, u32 inLaneMask)
 {
-	const Program::Impl& p = *m_program->impl;
-	Word* R = m_regs.data();
-	Word* M = m_memory.data();
-	const uint32_t memoryScalars = p.memoryScalars;
-	const bool fragment = m_program->stage == Program::Stage::Fragment;
+	const Program::Impl& p = *Source->Data;
+	Word* R = Regs.data();
+	Word* m = MemoryWords.data();
+	const u32 memoryScalars = p.MemoryScalars;
+	const bool fragment = Source->Stage == Program::Stage::eFRAGMENT;
 
-	for (const auto& [mem, reg, scalars] : p.initializers)
+	for (const auto& [mem, reg, scalars] : p.Initializers)
 	{
-		for (uint32_t s = 0; s < scalars; ++s)
+		for (u32 s = 0; s < scalars; ++s)
 		{
-			for (int l = 0; l < kLanes; ++l)
+			for (int l = 0; l < kLANES; ++l)
 			{
-				M[(mem + s) * kLanes + l] = R[reg + s * kLanes + l];
+				m[(mem + s) * kLANES + l] = R[reg + s * kLANES + l];
 			}
 		}
 	}
 
-	uint16_t block[kLanes], previous[kLanes] = {kDone, kDone, kDone, kDone};
-	for (int l = 0; l < kLanes; ++l)
+	u16 block[kLANES], previous[kLANES] = {kDONE, kDONE, kDONE, kDONE};
+	for (int l = 0; l < kLANES; ++l)
 	{
-		block[l] = (laneMask >> l) & 1 ? 0 : kDone;
+		block[l] = (inLaneMask >> l) & 1 ? 0 : kDONE;
 	}
-	uint32_t discarded = 0;
-	Word* phiTemp = m_phiTemp.data();
+	u32 discarded = 0;
+	Word* phiTemp = PhiTemp.data();
 
 #define LANES \
-	for (int l = 0; l < kLanes; ++l) \
+	for (int l = 0; l < kLANES; ++l) \
 		if (mask & (1u << l))
-#define V(reg, s) R[(reg) + (s) * kLanes + l]
+#define V(reg, s) R[(reg) + (s) * kLANES + l]
 
 	for (;;)
 	{
-		uint16_t b = kDone;
-		for (int l = 0; l < kLanes; ++l)
+		u16 b = kDONE;
+		for (int l = 0; l < kLANES; ++l)
 		{
 			b = std::min(b, block[l]);
 		}
-		if (b == kDone)
+		if (b == kDONE)
 		{
 			break;
 		}
-		uint32_t mask = 0;
-		for (int l = 0; l < kLanes; ++l)
+		u32 mask = 0;
+		for (int l = 0; l < kLANES; ++l)
 		{
 			if (block[l] == b)
 			{
 				mask |= 1u << l;
 			}
 		}
-		const Block& blk = p.blocks[b];
+		const Block& blk = p.Blocks[b];
 
 		// Phis: read all, then write (they may read each other's previous values).
-		if (blk.phiFirst != blk.phiEnd)
+		if (blk.PhiFirst != blk.PhiEnd)
 		{
-			uint32_t t = 0;
-			for (uint32_t i = blk.phiFirst; i < blk.phiEnd; ++i)
+			u32 t = 0;
+			for (u32 i = blk.PhiFirst; i < blk.PhiEnd; ++i)
 			{
-				const Phi& phi = p.phis[i];
+				const Phi& phi = p.Phis[i];
 				LANES
 				{
-					for (uint32_t k = 0; k < phi.count; ++k)
+					for (u32 k = 0; k < phi.Count; ++k)
 					{
-						if (p.extra[phi.extra + 2 * k + 1] != previous[l])
+						if (p.Extra[phi.Extra + 2 * k + 1] != previous[l])
 						{
 							continue;
 						}
-						const uint32_t src = p.extra[phi.extra + 2 * k];
-						for (uint32_t s = 0; s < phi.scalars; ++s)
+						const u32 src = p.Extra[phi.Extra + 2 * k];
+						for (u32 s = 0; s < phi.Scalars; ++s)
 						{
-							phiTemp[(t + s) * kLanes + l] = V(src, s);
+							phiTemp[(t + s) * kLANES + l] = V(src, s);
 						}
 						break;
 					}
 				}
-				t += phi.scalars;
+				t += phi.Scalars;
 			}
 			t = 0;
-			for (uint32_t i = blk.phiFirst; i < blk.phiEnd; ++i)
+			for (u32 i = blk.PhiFirst; i < blk.PhiEnd; ++i)
 			{
-				const Phi& phi = p.phis[i];
-				LANES for (uint32_t s = 0; s < phi.scalars; ++s)
-					V(phi.dst, s) = phiTemp[(t + s) * kLanes + l];
-				t += phi.scalars;
+				const Phi& phi = p.Phis[i];
+				LANES for (u32 s = 0; s < phi.Scalars; ++s) V(phi.Dst, s) = phiTemp[(t + s) * kLANES + l];
+				t += phi.Scalars;
 			}
 		}
 
-		for (uint32_t ip = blk.first; ip < blk.end; ++ip)
+		for (u32 ip = blk.First; ip < blk.End; ++ip)
 		{
-			const Instr& in = p.code[ip];
-			const uint32_t d = in.dst, a = in.a, bb = in.b, c = in.c, n = in.n;
-			switch (in.op)
+			const Instr& in = p.Code[ip];
+			const u32 d = in.Dst, a = in.A, bb = in.B, c = in.C, n = in.N;
+			switch (in.Op)
 			{
 			// --- memory ---
 			case spv::OpAccessChain:
 				LANES
 				{
-					uint32_t offset = R[a + l].u + in.m;
-					for (uint32_t k = 0; k < in.count; ++k)
+					u32 offset = R[a + l].U + in.M;
+					for (u32 k = 0; k < in.Count; ++k)
 					{
-						offset += uint32_t(R[p.extra[in.extra + 2 * k] + l].i)
-						          * p.extra[in.extra + 2 * k + 1];
+						offset += u32(R[p.Extra[in.Extra + 2 * k] + l].I) * p.Extra[in.Extra + 2 * k + 1];
 					}
-					R[d + l].u = offset;
+					R[d + l].U = offset;
 				}
 				break;
 			case spv::OpLoad:
-				switch (Space(in.m))
+				switch (Space(in.M))
 				{
-				case Space::Memory:
+				case Space::eMEMORY:
 					LANES
 					{
-						const uint32_t ptr = R[a + l].u;
-						for (uint32_t s = 0; s < n; ++s)
+						const u32 ptr = R[a + l].U;
+						for (u32 s = 0; s < n; ++s)
 						{
-							V(d, s) = ptr + s < memoryScalars ? M[(ptr + s) * kLanes + l] : U(0);
+							V(d, s) = ptr + s < memoryScalars ? m[(ptr + s) * kLANES + l] : U(0);
 						}
 					}
 					break;
-				case Space::Uniform:
-				case Space::Storage:
+				case Space::eUNIFORM:
+				case Space::eSTORAGE:
 				{
-					const Resources::Buffer& buf = Space(in.m) == Space::Uniform
-					                                   ? res.uniforms[in.b]
-					                                   : res.storage[in.b];
+					const Resources::Buffer& buf = Space(in.M) == Space::eUNIFORM ? inRes.Uniforms[in.B]
+					                                                              : inRes.Storage[in.B];
 					LANES
 					{
-						const uint32_t base = R[a + l].u;
-						for (uint32_t s = 0; s < in.count; ++s)
+						const u32 base = R[a + l].U;
+						for (u32 s = 0; s < in.Count; ++s)
 						{
-							const size_t at = size_t(base) + p.extra[in.extra + s];
-							Word v{.u = 0};
-							if (buf.data && at + 4 <= buf.size)
+							const usize at = usize(base) + p.Extra[in.Extra + s];
+							Word v{.U = 0};
+							if (buf.Data && at + 4 <= buf.Size)
 							{
-								std::memcpy(&v, buf.data + at, 4);
+								std::memcpy(&v, buf.Data + at, 4);
 							}
 							V(d, s) = v;
 						}
 					}
 					break;
 				}
-				case Space::Binding:
-					LANES R[d + l].u = in.b + R[a + l].u;
+				case Space::eBINDING:
+					LANES R[d + l].U = in.B + R[a + l].U;
 					break;
 				}
 				break;
 			case spv::OpStore:
 				LANES
 				{
-					const uint32_t ptr = R[a + l].u;
-					for (uint32_t s = 0; s < n; ++s)
+					const u32 ptr = R[a + l].U;
+					for (u32 s = 0; s < n; ++s)
 					{
 						if (ptr + s < memoryScalars)
 						{
-							M[(ptr + s) * kLanes + l] = V(bb, s);
+							m[(ptr + s) * kLANES + l] = V(bb, s);
 						}
 					}
 				}
@@ -1847,68 +1813,67 @@ uint32_t Invocation::Run(const Resources& res, uint32_t laneMask)
 			case spv::OpCopyMemory:
 				LANES
 				{
-					const uint32_t dst = R[a + l].u, src = R[bb + l].u;
-					for (uint32_t s = 0; s < n; ++s)
+					const u32 dst = R[a + l].U, src = R[bb + l].U;
+					for (u32 s = 0; s < n; ++s)
 					{
 						if (dst + s < memoryScalars && src + s < memoryScalars)
 						{
-							M[(dst + s) * kLanes + l] = M[(src + s) * kLanes + l];
+							m[(dst + s) * kLANES + l] = m[(src + s) * kLANES + l];
 						}
 					}
 				}
 				break;
 			case spv::OpCopyObject:
-				LANES for (uint32_t s = 0; s < std::max(n, 1u); ++s) V(d, s) = V(a, s);
+				LANES for (u32 s = 0; s < std::max(n, 1u); ++s) V(d, s) = V(a, s);
 				break;
 
 			// --- composites ---
 			case spv::OpCompositeConstruct:
 			{
-				uint32_t s0 = 0;
-				for (uint32_t k = 0; k < in.count; ++k)
+				u32 s0 = 0;
+				for (u32 k = 0; k < in.Count; ++k)
 				{
-					const uint32_t src = p.extra[in.extra + 2 * k],
-								   size = p.extra[in.extra + 2 * k + 1];
-					LANES for (uint32_t s = 0; s < size; ++s) V(d, s0 + s) = V(src, s);
+					const u32 src = p.Extra[in.Extra + 2 * k], size = p.Extra[in.Extra + 2 * k + 1];
+					LANES for (u32 s = 0; s < size; ++s) V(d, s0 + s) = V(src, s);
 					s0 += size;
 				}
 				break;
 			}
 			case spv::OpCompositeExtract:
-				LANES for (uint32_t s = 0; s < n; ++s) V(d, s) = V(a, in.m + s);
+				LANES for (u32 s = 0; s < n; ++s) V(d, s) = V(a, in.M + s);
 				break;
 			case spv::OpCompositeInsert:
 				LANES
 				{
-					for (uint32_t s = 0; s < n; ++s)
+					for (u32 s = 0; s < n; ++s)
 					{
 						V(d, s) = V(a, s);
 					}
-					for (uint32_t s = 0; s < c; ++s)
+					for (u32 s = 0; s < c; ++s)
 					{
-						V(d, in.m + s) = V(bb, s);
+						V(d, in.M + s) = V(bb, s);
 					}
 				}
 				break;
 			case spv::OpVectorShuffle:
-				LANES for (uint32_t s = 0; s < n; ++s)
+				LANES for (u32 s = 0; s < n; ++s)
 				{
-					const uint32_t k = p.extra[in.extra + s];
-					V(d, s) = k == kNone ? U(0) : k < in.m ? V(a, k) : V(bb, k - in.m);
+					const u32 k = p.Extra[in.Extra + s];
+					V(d, s) = k == kNONE ? U(0) : k < in.M ? V(a, k) : V(bb, k - in.M);
 				}
 				break;
 			case spv::OpVectorExtractDynamic:
 				LANES
 				{
-					const uint32_t k = R[bb + l].u;
-					V(d, 0) = k < in.m ? V(a, k) : U(0);
+					const u32 k = R[bb + l].U;
+					V(d, 0) = k < in.M ? V(a, k) : U(0);
 				}
 				break;
 			case spv::OpVectorInsertDynamic:
 				LANES
 				{
-					const uint32_t k = R[c + l].u;
-					for (uint32_t s = 0; s < n; ++s)
+					const u32 k = R[c + l].U;
+					for (u32 s = 0; s < n; ++s)
 					{
 						V(d, s) = V(a, s);
 					}
@@ -1920,48 +1885,47 @@ uint32_t Invocation::Run(const Resources& res, uint32_t laneMask)
 				break;
 			case spv::OpTranspose:
 			{ // result: rows = in.m (source columns), columns = n / rows
-				const uint32_t rows = in.m, cols = n / rows;
-				LANES for (uint32_t col = 0; col < cols; ++col) for (uint32_t r = 0; r < rows; ++r)
+				const u32 rows = in.M, cols = n / rows;
+				LANES for (u32 col = 0; col < cols; ++col) for (u32 r = 0; r < rows; ++r)
 					V(d, col * rows + r) = V(a, r * cols + col);
 				break;
 			}
 			case spv::OpSelect:
-				LANES for (uint32_t s = 0; s < n; ++s)
-					V(d, s) = V(a, in.m == 1 ? 0 : s).u ? V(bb, s) : V(c, s);
+				LANES for (u32 s = 0; s < n; ++s) V(d, s) = V(a, in.M == 1 ? 0 : s).U ? V(bb, s) : V(c, s);
 				break;
 
 				// --- one operand ---
 #define UNARY(OP, EXPR) \
 	case spv::OP: \
-		LANES for (uint32_t s = 0; s < n; ++s) \
+		LANES for (u32 s = 0; s < n; ++s) \
 		{ \
 			const Word x = V(a, s); \
 			V(d, s) = EXPR; \
 		} \
 		break;
-				UNARY(OpFNegate, F(-x.f))
-				UNARY(OpSNegate, U(0u - x.u))
-				UNARY(OpNot, U(~x.u))
-				UNARY(OpLogicalNot, B(!x.u))
-				UNARY(OpConvertFToS, I(FloatToInt(x.f)))
-				UNARY(OpConvertFToU, U(FloatToUint(x.f)))
-				UNARY(OpConvertSToF, F(float(x.i)))
-				UNARY(OpConvertUToF, F(float(x.u)))
+				UNARY(OpFNegate, F(-x.F))
+				UNARY(OpSNegate, U(0u - x.U))
+				UNARY(OpNot, U(~x.U))
+				UNARY(OpLogicalNot, B(!x.U))
+				UNARY(OpConvertFToS, I(FloatToInt(x.F)))
+				UNARY(OpConvertFToU, U(FloatToUint(x.F)))
+				UNARY(OpConvertSToF, F(float(x.I)))
+				UNARY(OpConvertUToF, F(float(x.U)))
 				UNARY(OpBitcast, x)
 				UNARY(OpUConvert, x)
 				UNARY(OpSConvert, x)
 				UNARY(OpFConvert, x)
-				UNARY(OpQuantizeToF16, F(glm::unpackHalf1x16(glm::packHalf1x16(x.f))))
-				UNARY(OpIsNan, B(std::isnan(x.f)))
-				UNARY(OpIsInf, B(std::isinf(x.f)))
+				UNARY(OpQuantizeToF16, F(glm::unpackHalf1x16(glm::packHalf1x16(x.F))))
+				UNARY(OpIsNan, B(std::isnan(x.F)))
+				UNARY(OpIsInf, B(std::isinf(x.F)))
 #undef UNARY
 			case spv::OpAny:
 				LANES
 				{
 					bool r = false;
-					for (uint32_t s = 0; s < in.m; ++s)
+					for (u32 s = 0; s < in.M; ++s)
 					{
-						r |= V(a, s).u != 0;
+						r |= V(a, s).U != 0;
 					}
 					V(d, 0) = B(r);
 				}
@@ -1970,9 +1934,9 @@ uint32_t Invocation::Run(const Resources& res, uint32_t laneMask)
 				LANES
 				{
 					bool r = true;
-					for (uint32_t s = 0; s < in.m; ++s)
+					for (u32 s = 0; s < in.M; ++s)
 					{
-						r &= V(a, s).u != 0;
+						r &= V(a, s).U != 0;
 					}
 					V(d, 0) = B(r);
 				}
@@ -1989,25 +1953,19 @@ uint32_t Invocation::Run(const Resources& res, uint32_t laneMask)
 			case spv::OpFwidthFine:
 			case spv::OpFwidthCoarse:
 			{
-				const bool dx = in.op == spv::OpDPdx || in.op == spv::OpDPdxFine
-				                || in.op == spv::OpDPdxCoarse;
-				const bool width = in.op == spv::OpFwidth || in.op == spv::OpFwidthFine
-				                   || in.op == spv::OpFwidthCoarse;
-				for (uint32_t s = 0; s < n; ++s)
+				const bool dx = in.Op == spv::OpDPdx || in.Op == spv::OpDPdxFine || in.Op == spv::OpDPdxCoarse;
+				const bool width = in.Op == spv::OpFwidth || in.Op == spv::OpFwidthFine || in.Op == spv::OpFwidthCoarse;
+				for (u32 s = 0; s < n; ++s)
 				{
-					float v[kLanes];
-					for (int l = 0; l < kLanes; ++l)
+					float v[kLANES];
+					for (int l = 0; l < kLANES; ++l)
 					{
-						v[l] = V(a, s).f;
+						v[l] = V(a, s).F;
 					}
 					LANES
 					{
-						const float ddx = v[(l & 2) | 1] - v[l & 2],
-									ddy = v[2 | (l & 1)] - v[l & 1];
-						V(d, s) = F(!fragment ? 0.0f
-						            : width   ? std::abs(ddx) + std::abs(ddy)
-						            : dx      ? ddx
-						                      : ddy);
+						const float ddx = v[(l & 2) | 1] - v[l & 2], ddy = v[2 | (l & 1)] - v[l & 1];
+						V(d, s) = F(!fragment ? 0.0f : width ? std::abs(ddx) + std::abs(ddy) : dx ? ddx : ddy);
 					}
 				}
 				break;
@@ -2016,61 +1974,58 @@ uint32_t Invocation::Run(const Resources& res, uint32_t laneMask)
 			// --- two operands ---
 #define BINARY(OP, EXPR) \
 	case spv::OP: \
-		LANES for (uint32_t s = 0; s < n; ++s) \
+		LANES for (u32 s = 0; s < n; ++s) \
 		{ \
 			const Word x = V(a, s), y = V(bb, s); \
 			V(d, s) = EXPR; \
 		} \
 		break;
-				BINARY(OpFAdd, F(x.f + y.f))
-				BINARY(OpFSub, F(x.f - y.f))
-				BINARY(OpFMul, F(x.f * y.f))
-				BINARY(OpFDiv, F(x.f / y.f))
-				BINARY(OpFMod, F(x.f - y.f * std::floor(x.f / y.f)))
-				BINARY(OpFRem, F(std::fmod(x.f, y.f)))
-				BINARY(OpIAdd, U(x.u + y.u))
-				BINARY(OpISub, U(x.u - y.u))
-				BINARY(OpIMul, U(x.u * y.u))
-				BINARY(OpSDiv,
-				       I(y.i == 0 || (y.i == -1 && x.i == std::numeric_limits<int32_t>::min())
-							 ? 0
-							 : x.i / y.i))
-				BINARY(OpUDiv, U(y.u == 0 ? 0 : x.u / y.u))
-				BINARY(OpSRem, I(y.i == 0 || y.i == -1 ? 0 : x.i % y.i))
-				BINARY(OpSMod, I(y.i == 0 || y.i == -1 ? 0 : ((x.i % y.i) + y.i) % y.i))
-				BINARY(OpUMod, U(y.u == 0 ? 0 : x.u % y.u))
-				BINARY(OpShiftLeftLogical, U(x.u << (y.u & 31)))
-				BINARY(OpShiftRightLogical, U(x.u >> (y.u & 31)))
-				BINARY(OpShiftRightArithmetic, I(x.i >> (y.u & 31)))
-				BINARY(OpBitwiseAnd, U(x.u & y.u))
-				BINARY(OpBitwiseOr, U(x.u | y.u))
-				BINARY(OpBitwiseXor, U(x.u ^ y.u))
-				BINARY(OpLogicalAnd, B(x.u && y.u))
-				BINARY(OpLogicalOr, B(x.u || y.u))
-				BINARY(OpLogicalEqual, B((x.u != 0) == (y.u != 0)))
-				BINARY(OpLogicalNotEqual, B((x.u != 0) != (y.u != 0)))
-				BINARY(OpIEqual, B(x.u == y.u))
-				BINARY(OpINotEqual, B(x.u != y.u))
-				BINARY(OpSLessThan, B(x.i < y.i))
-				BINARY(OpSLessThanEqual, B(x.i <= y.i))
-				BINARY(OpSGreaterThan, B(x.i > y.i))
-				BINARY(OpSGreaterThanEqual, B(x.i >= y.i))
-				BINARY(OpULessThan, B(x.u < y.u))
-				BINARY(OpULessThanEqual, B(x.u <= y.u))
-				BINARY(OpUGreaterThan, B(x.u > y.u))
-				BINARY(OpUGreaterThanEqual, B(x.u >= y.u))
-				BINARY(OpFOrdEqual, B(x.f == y.f))
-				BINARY(OpFOrdNotEqual, B(x.f != y.f && !std::isnan(x.f) && !std::isnan(y.f)))
-				BINARY(OpFOrdLessThan, B(x.f < y.f))
-				BINARY(OpFOrdLessThanEqual, B(x.f <= y.f))
-				BINARY(OpFOrdGreaterThan, B(x.f > y.f))
-				BINARY(OpFOrdGreaterThanEqual, B(x.f >= y.f))
-				BINARY(OpFUnordEqual, B(!(x.f != y.f)))
-				BINARY(OpFUnordNotEqual, B(x.f != y.f))
-				BINARY(OpFUnordLessThan, B(!(x.f >= y.f)))
-				BINARY(OpFUnordLessThanEqual, B(!(x.f > y.f)))
-				BINARY(OpFUnordGreaterThan, B(!(x.f <= y.f)))
-				BINARY(OpFUnordGreaterThanEqual, B(!(x.f < y.f)))
+				BINARY(OpFAdd, F(x.F + y.F))
+				BINARY(OpFSub, F(x.F - y.F))
+				BINARY(OpFMul, F(x.F * y.F))
+				BINARY(OpFDiv, F(x.F / y.F))
+				BINARY(OpFMod, F(x.F - y.F * std::floor(x.F / y.F)))
+				BINARY(OpFRem, F(std::fmod(x.F, y.F)))
+				BINARY(OpIAdd, U(x.U + y.U))
+				BINARY(OpISub, U(x.U - y.U))
+				BINARY(OpIMul, U(x.U * y.U))
+				BINARY(OpSDiv, I(y.I == 0 || (y.I == -1 && x.I == std::numeric_limits<i32>::min()) ? 0 : x.I / y.I))
+				BINARY(OpUDiv, U(y.U == 0 ? 0 : x.U / y.U))
+				BINARY(OpSRem, I(y.I == 0 || y.I == -1 ? 0 : x.I % y.I))
+				BINARY(OpSMod, I(y.I == 0 || y.I == -1 ? 0 : ((x.I % y.I) + y.I) % y.I))
+				BINARY(OpUMod, U(y.U == 0 ? 0 : x.U % y.U))
+				BINARY(OpShiftLeftLogical, U(x.U << (y.U & 31)))
+				BINARY(OpShiftRightLogical, U(x.U >> (y.U & 31)))
+				BINARY(OpShiftRightArithmetic, I(x.I >> (y.U & 31)))
+				BINARY(OpBitwiseAnd, U(x.U & y.U))
+				BINARY(OpBitwiseOr, U(x.U | y.U))
+				BINARY(OpBitwiseXor, U(x.U ^ y.U))
+				BINARY(OpLogicalAnd, B(x.U && y.U))
+				BINARY(OpLogicalOr, B(x.U || y.U))
+				BINARY(OpLogicalEqual, B((x.U != 0) == (y.U != 0)))
+				BINARY(OpLogicalNotEqual, B((x.U != 0) != (y.U != 0)))
+				BINARY(OpIEqual, B(x.U == y.U))
+				BINARY(OpINotEqual, B(x.U != y.U))
+				BINARY(OpSLessThan, B(x.I < y.I))
+				BINARY(OpSLessThanEqual, B(x.I <= y.I))
+				BINARY(OpSGreaterThan, B(x.I > y.I))
+				BINARY(OpSGreaterThanEqual, B(x.I >= y.I))
+				BINARY(OpULessThan, B(x.U < y.U))
+				BINARY(OpULessThanEqual, B(x.U <= y.U))
+				BINARY(OpUGreaterThan, B(x.U > y.U))
+				BINARY(OpUGreaterThanEqual, B(x.U >= y.U))
+				BINARY(OpFOrdEqual, B(x.F == y.F))
+				BINARY(OpFOrdNotEqual, B(x.F != y.F && !std::isnan(x.F) && !std::isnan(y.F)))
+				BINARY(OpFOrdLessThan, B(x.F < y.F))
+				BINARY(OpFOrdLessThanEqual, B(x.F <= y.F))
+				BINARY(OpFOrdGreaterThan, B(x.F > y.F))
+				BINARY(OpFOrdGreaterThanEqual, B(x.F >= y.F))
+				BINARY(OpFUnordEqual, B(!(x.F != y.F)))
+				BINARY(OpFUnordNotEqual, B(x.F != y.F))
+				BINARY(OpFUnordLessThan, B(!(x.F >= y.F)))
+				BINARY(OpFUnordLessThanEqual, B(!(x.F > y.F)))
+				BINARY(OpFUnordGreaterThan, B(!(x.F <= y.F)))
+				BINARY(OpFUnordGreaterThanEqual, B(!(x.F < y.F)))
 #undef BINARY
 
 			// --- linear algebra (column-major) ---
@@ -2078,10 +2033,10 @@ uint32_t Invocation::Run(const Resources& res, uint32_t laneMask)
 			case spv::OpMatrixTimesScalar:
 				LANES
 				{
-					const float k = V(bb, 0).f;
-					for (uint32_t s = 0; s < n; ++s)
+					const float k = V(bb, 0).F;
+					for (u32 s = 0; s < n; ++s)
 					{
-						V(d, s) = F(V(a, s).f * k);
+						V(d, s) = F(V(a, s).F * k);
 					}
 				}
 				break;
@@ -2089,9 +2044,9 @@ uint32_t Invocation::Run(const Resources& res, uint32_t laneMask)
 				LANES
 				{
 					float sum = 0.0f;
-					for (uint32_t s = 0; s < in.m; ++s)
+					for (u32 s = 0; s < in.M; ++s)
 					{
-						sum += V(a, s).f * V(bb, s).f;
+						sum += V(a, s).F * V(bb, s).F;
 					}
 					V(d, 0) = F(sum);
 				}
@@ -2101,15 +2056,15 @@ uint32_t Invocation::Run(const Resources& res, uint32_t laneMask)
 				LANES
 				{
 					float r[4] = {};
-					for (uint32_t col = 0; col < in.m; ++col)
+					for (u32 col = 0; col < in.M; ++col)
 					{
-						const float v = V(bb, col).f;
-						for (uint32_t row = 0; row < n && row < 4; ++row)
+						const float v = V(bb, col).F;
+						for (u32 row = 0; row < n && row < 4; ++row)
 						{
-							r[row] += V(a, col * n + row).f * v;
+							r[row] += V(a, col * n + row).F * v;
 						}
 					}
-					for (uint32_t row = 0; row < n && row < 4; ++row)
+					for (u32 row = 0; row < n && row < 4; ++row)
 					{
 						V(d, row) = F(r[row]);
 					}
@@ -2117,35 +2072,35 @@ uint32_t Invocation::Run(const Resources& res, uint32_t laneMask)
 				break;
 			}
 			case spv::OpVectorTimesMatrix: // in.m rows, n columns
-				LANES for (uint32_t col = 0; col < n; ++col)
+				LANES for (u32 col = 0; col < n; ++col)
 				{
 					float sum = 0.0f;
-					for (uint32_t row = 0; row < in.m; ++row)
+					for (u32 row = 0; row < in.M; ++row)
 					{
-						sum += V(a, row).f * V(bb, col * in.m + row).f;
+						sum += V(a, row).F * V(bb, col * in.M + row).F;
 					}
 					V(d, col) = F(sum);
 				}
 				break;
 			case spv::OpMatrixTimesMatrix:
 			{ // (c rows x in.m) * (in.m x cols)
-				const uint32_t rows = c, inner = in.m, cols = n / rows;
+				const u32 rows = c, inner = in.M, cols = n / rows;
 				LANES
 				{
 					float r[16];
-					for (uint32_t col = 0; col < cols; ++col)
+					for (u32 col = 0; col < cols; ++col)
 					{
-						for (uint32_t row = 0; row < rows; ++row)
+						for (u32 row = 0; row < rows; ++row)
 						{
 							float sum = 0.0f;
-							for (uint32_t k = 0; k < inner; ++k)
+							for (u32 k = 0; k < inner; ++k)
 							{
-								sum += V(a, k * rows + row).f * V(bb, col * inner + k).f;
+								sum += V(a, k * rows + row).F * V(bb, col * inner + k).F;
 							}
 							r[col * rows + row] = sum;
 						}
 					}
-					for (uint32_t s = 0; s < n && s < 16; ++s)
+					for (u32 s = 0; s < n && s < 16; ++s)
 					{
 						V(d, s) = F(r[s]);
 					}
@@ -2154,36 +2109,32 @@ uint32_t Invocation::Run(const Resources& res, uint32_t laneMask)
 			}
 			case spv::OpOuterProduct:
 			{ // in.m rows
-				const uint32_t rows = in.m, cols = n / rows;
-				LANES for (uint32_t col = 0; col < cols; ++col) for (uint32_t row = 0; row < rows;
-				                                                     ++row)
-					V(d, col * rows + row) = F(V(a, row).f * V(bb, col).f);
+				const u32 rows = in.M, cols = n / rows;
+				LANES for (u32 col = 0; col < cols; ++col) for (u32 row = 0; row < rows; ++row)
+					V(d, col * rows + row) = F(V(a, row).F * V(bb, col).F);
 				break;
 			}
 
 			// --- images ---
 			case spv::OpImageSampleImplicitLod:
 			{
-				const uint32_t lodReg = p.extra[in.extra], biasReg = p.extra[in.extra + 1];
-				const uint32_t gradX = p.extra[in.extra + 2], gradY = p.extra[in.extra + 3];
-				const bool dref = in.m & kSampleDref, proj = in.m & kSampleProj,
-						   arrayed = in.m & kSampleArrayed;
-				if (in.m & kSampleCube)
+				const u32 lodReg = p.Extra[in.Extra], biasReg = p.Extra[in.Extra + 1];
+				const u32 gradX = p.Extra[in.Extra + 2], gradY = p.Extra[in.Extra + 3];
+				const bool dref = in.M & kSAMPLE_DREF, proj = in.M & kSAMPLE_PROJ, arrayed = in.M & kSAMPLE_ARRAYED;
+				if (in.M & kSAMPLE_CUBE)
 				{
 					LANES
 					{
-						const uint32_t slot = R[a + l].u;
-						const SwTexture* tex = slot < kMaxBindings ? res.textures[slot] : nullptr;
+						const u32 slot = R[a + l].U;
+						const SwTexture* tex = slot < kMAX_BINDINGS ? inRes.Textures[slot] : nullptr;
 						glm::vec4 result(0.0f, 0.0f, 0.0f, 1.0f);
-						if (tex && tex->layers == 6)
+						if (tex && tex->Layers == 6)
 						{
 							result = SampleCube(*tex,
-							                    {R[bb + l].f,
-							                     R[bb + kLanes + l].f,
-							                     R[bb + 2 * kLanes + l].f},
-							                    R[lodReg + l].f);
+							                    {R[bb + l].F, R[bb + kLANES + l].F, R[bb + 2 * kLANES + l].F},
+							                    R[lodReg + l].F);
 						}
-						for (uint32_t s = 0; s < n; ++s)
+						for (u32 s = 0; s < n; ++s)
 						{
 							V(d, s) = F(result[int(s)]);
 						}
@@ -2191,41 +2142,41 @@ uint32_t Invocation::Run(const Resources& res, uint32_t laneMask)
 					break;
 				}
 				// Coordinates of all lanes (derivatives need the whole quad).
-				glm::vec2 uv[kLanes];
-				float layer[kLanes], ref[kLanes];
-				for (int l = 0; l < kLanes; ++l)
+				glm::vec2 uv[kLANES];
+				float layer[kLANES], ref[kLANES];
+				for (int l = 0; l < kLANES; ++l)
 				{
-					uv[l] = {R[bb + l].f, R[bb + kLanes + l].f};
-					layer[l] = arrayed ? R[bb + 2 * kLanes + l].f : 0.0f;
-					ref[l] = dref ? R[c + l].f : 0.0f;
+					uv[l] = {R[bb + l].F, R[bb + kLANES + l].F};
+					layer[l] = arrayed ? R[bb + 2 * kLANES + l].F : 0.0f;
+					ref[l] = dref ? R[c + l].F : 0.0f;
 					if (proj)
 					{ // last coordinate divides
-						const float q = R[bb + (arrayed ? 3 : 2) * kLanes + l].f;
+						const float q = R[bb + (arrayed ? 3 : 2) * kLANES + l].F;
 						uv[l] /= q;
 						ref[l] /= q;
 					}
 				}
 				LANES
 				{
-					const uint32_t slot = R[a + l].u;
-					const SwTexture* tex = slot < kMaxBindings ? res.textures[slot] : nullptr;
-					const SwSampler* smp = slot < kMaxBindings ? res.samplers[slot] : nullptr;
+					const u32 slot = R[a + l].U;
+					const SwTexture* tex = slot < kMAX_BINDINGS ? inRes.Textures[slot] : nullptr;
+					const SwSampler* smp = slot < kMAX_BINDINGS ? inRes.Samplers[slot] : nullptr;
 					glm::vec4 result(0.0f, 0.0f, 0.0f, 1.0f);
 					if (tex && smp)
 					{
 						glm::vec2 ddx(0.0f), ddy(0.0f);
-						if (in.m & kSampleGrad)
+						if (in.M & kSAMPLE_GRAD)
 						{
-							ddx = {R[gradX + l].f, R[gradX + kLanes + l].f};
-							ddy = {R[gradY + l].f, R[gradY + kLanes + l].f};
+							ddx = {R[gradX + l].F, R[gradX + kLANES + l].F};
+							ddy = {R[gradY + l].F, R[gradY + kLANES + l].F};
 						}
 						else if (fragment)
 						{
 							ddx = uv[(l & 2) | 1] - uv[l & 2];
 							ddy = uv[2 | (l & 1)] - uv[l & 1];
 						}
-						const bool explicitLod = in.m & kSampleExplicitLod;
-						const float lod = explicitLod ? R[lodReg + l].f : 0.0f;
+						const bool explicitLod = in.M & kSAMPLE_EXPLICIT_LOD;
+						const float lod = explicitLod ? R[lodReg + l].F : 0.0f;
 						const int layerIndex = int(std::floor(layer[l] + 0.5f));
 						if (dref)
 						{
@@ -2239,17 +2190,17 @@ uint32_t Invocation::Run(const Resources& res, uint32_t laneMask)
 							                         explicitLod || !fragment,
 							                         lod);
 						}
-						else if (explicitLod || (!fragment && !(in.m & kSampleGrad)))
+						else if (explicitLod || (!fragment && !(in.M & kSAMPLE_GRAD)))
 						{
 							result = SampleLod(*tex, *smp, uv[l], layerIndex, lod);
 						}
 						else
 						{
-							const float bias = (in.m & kSampleBias) ? R[biasReg + l].f : 0.0f;
+							const float bias = (in.M & kSAMPLE_BIAS) ? R[biasReg + l].F : 0.0f;
 							result = SampleGrad(*tex, *smp, uv[l], layerIndex, ddx, ddy, bias);
 						}
 					}
-					for (uint32_t s = 0; s < n; ++s)
+					for (u32 s = 0; s < n; ++s)
 					{
 						V(d, s) = F(result[int(s)]);
 					}
@@ -2259,21 +2210,21 @@ uint32_t Invocation::Run(const Resources& res, uint32_t laneMask)
 			case spv::OpImageFetch:
 				LANES
 				{
-					const uint32_t slot = R[a + l].u;
-					const SwTexture* tex = slot < kMaxBindings ? res.textures[slot] : nullptr;
+					const u32 slot = R[a + l].U;
+					const SwTexture* tex = slot < kMAX_BINDINGS ? inRes.Textures[slot] : nullptr;
 					glm::vec4 result(0.0f, 0.0f, 0.0f, 1.0f);
 					if (tex)
 					{
-						const int mip = c == kNone ? 0 : R[c + l].i;
-						const int x = R[bb + l].i, y = R[bb + kLanes + l].i;
-						const int layer = (in.m & kSampleArrayed) ? R[bb + 2 * kLanes + l].i : 0;
-						if (mip >= 0 && mip < tex->mips && x >= 0 && y >= 0 && x < tex->Width(mip)
-						    && y < tex->Height(mip) && layer >= 0 && layer < tex->layers)
+						const int mip = c == kNONE ? 0 : R[c + l].I;
+						const int x = R[bb + l].I, y = R[bb + kLANES + l].I;
+						const int layer = (in.M & kSAMPLE_ARRAYED) ? R[bb + 2 * kLANES + l].I : 0;
+						if (mip >= 0 && mip < tex->Mips && x >= 0 && y >= 0 && x < tex->Width(mip)
+						    && y < tex->Height(mip) && layer >= 0 && layer < tex->Layers)
 						{
 							result = tex->Fetch(mip, layer, x, y);
 						}
 					}
-					for (uint32_t s = 0; s < n; ++s)
+					for (u32 s = 0; s < n; ++s)
 					{
 						V(d, s) = F(result[int(s)]);
 					}
@@ -2283,13 +2234,11 @@ uint32_t Invocation::Run(const Resources& res, uint32_t laneMask)
 			case spv::OpImageQuerySize:
 				LANES
 				{
-					const uint32_t slot = R[a + l].u;
-					const SwTexture* tex = slot < kMaxBindings ? res.textures[slot] : nullptr;
-					const int mip = bb == kNone ? 0 : R[bb + l].i;
-					const int32_t size[3] = {tex ? tex->Width(mip) : 0,
-					                         tex ? tex->Height(mip) : 0,
-					                         tex ? tex->layers : 0};
-					for (uint32_t s = 0; s < n && s < 3; ++s)
+					const u32 slot = R[a + l].U;
+					const SwTexture* tex = slot < kMAX_BINDINGS ? inRes.Textures[slot] : nullptr;
+					const int mip = bb == kNONE ? 0 : R[bb + l].I;
+					const i32 size[3] = {tex ? tex->Width(mip) : 0, tex ? tex->Height(mip) : 0, tex ? tex->Layers : 0};
+					for (u32 s = 0; s < n && s < 3; ++s)
 					{
 						V(d, s) = I(size[s]);
 					}
@@ -2298,9 +2247,9 @@ uint32_t Invocation::Run(const Resources& res, uint32_t laneMask)
 			case spv::OpImageQueryLevels:
 				LANES
 				{
-					const uint32_t slot = R[a + l].u;
-					const SwTexture* tex = slot < kMaxBindings ? res.textures[slot] : nullptr;
-					V(d, 0) = I(tex ? tex->mips : 0);
+					const u32 slot = R[a + l].U;
+					const SwTexture* tex = slot < kMAX_BINDINGS ? inRes.Textures[slot] : nullptr;
+					V(d, 0) = I(tex ? tex->Mips : 0);
 				}
 				break;
 
@@ -2314,14 +2263,14 @@ uint32_t Invocation::Run(const Resources& res, uint32_t laneMask)
 
 			default:
 			{
-				if (in.op < kExtBase)
+				if (in.Op < kEXT_BASE)
 				{
 					break;
 				}
 				// --- GLSL.std.450 ---
 #define EXT1(OP, EXPR) \
 	case GLSLstd450##OP: \
-		LANES for (uint32_t s = 0; s < n; ++s) \
+		LANES for (u32 s = 0; s < n; ++s) \
 		{ \
 			const Word x = V(a, s); \
 			V(d, s) = EXPR; \
@@ -2329,7 +2278,7 @@ uint32_t Invocation::Run(const Resources& res, uint32_t laneMask)
 		break;
 #define EXT2(OP, EXPR) \
 	case GLSLstd450##OP: \
-		LANES for (uint32_t s = 0; s < n; ++s) \
+		LANES for (u32 s = 0; s < n; ++s) \
 		{ \
 			const Word x = V(a, s), y = V(bb, s); \
 			V(d, s) = EXPR; \
@@ -2337,76 +2286,76 @@ uint32_t Invocation::Run(const Resources& res, uint32_t laneMask)
 		break;
 #define EXT3(OP, EXPR) \
 	case GLSLstd450##OP: \
-		LANES for (uint32_t s = 0; s < n; ++s) \
+		LANES for (u32 s = 0; s < n; ++s) \
 		{ \
 			const Word x = V(a, s), y = V(bb, s), z = V(c, s); \
 			V(d, s) = EXPR; \
 		} \
 		break;
-				switch (in.op - kExtBase)
+				switch (in.Op - kEXT_BASE)
 				{
-					EXT1(Round, F(std::round(x.f)))
-					EXT1(RoundEven, F(std::nearbyint(x.f)))
-					EXT1(Trunc, F(std::trunc(x.f)))
-					EXT1(FAbs, F(std::abs(x.f)))
-					EXT1(SAbs, I(x.i < 0 ? int32_t(0u - x.u) : x.i))
-					EXT1(FSign, F(Sign(x.f)))
-					EXT1(SSign, I(x.i > 0 ? 1 : x.i < 0 ? -1 : 0))
-					EXT1(Floor, F(std::floor(x.f)))
-					EXT1(Ceil, F(std::ceil(x.f)))
-					EXT1(Fract, F(x.f - std::floor(x.f)))
-					EXT1(Radians, F(glm::radians(x.f)))
-					EXT1(Degrees, F(glm::degrees(x.f)))
-					EXT1(Sin, F(std::sin(x.f)))
-					EXT1(Cos, F(std::cos(x.f)))
-					EXT1(Tan, F(std::tan(x.f)))
-					EXT1(Asin, F(std::asin(x.f)))
-					EXT1(Acos, F(std::acos(x.f)))
-					EXT1(Atan, F(std::atan(x.f)))
-					EXT1(Sinh, F(std::sinh(x.f)))
-					EXT1(Cosh, F(std::cosh(x.f)))
-					EXT1(Tanh, F(std::tanh(x.f)))
-					EXT1(Asinh, F(std::asinh(x.f)))
-					EXT1(Acosh, F(std::acosh(x.f)))
-					EXT1(Atanh, F(std::atanh(x.f)))
-					EXT2(Atan2, F(std::atan2(x.f, y.f)))
-					EXT2(Pow, F(std::pow(x.f, y.f)))
-					EXT1(Exp, F(std::exp(x.f)))
-					EXT1(Log, F(std::log(x.f)))
-					EXT1(Exp2, F(std::exp2(x.f)))
-					EXT1(Log2, F(std::log2(x.f)))
-					EXT1(Sqrt, F(std::sqrt(x.f)))
-					EXT1(InverseSqrt, F(1.0f / std::sqrt(x.f)))
-					EXT2(FMin, F(std::min(x.f, y.f)))
-					EXT2(UMin, U(std::min(x.u, y.u)))
-					EXT2(SMin, I(std::min(x.i, y.i)))
-					EXT2(FMax, F(std::max(x.f, y.f)))
-					EXT2(UMax, U(std::max(x.u, y.u)))
-					EXT2(SMax, I(std::max(x.i, y.i)))
-					EXT2(NMin, F(std::fmin(x.f, y.f)))
-					EXT2(NMax, F(std::fmax(x.f, y.f)))
-					EXT3(FClamp, F(std::min(std::max(x.f, y.f), z.f)))
-					EXT3(NClamp, F(std::fmin(std::fmax(x.f, y.f), z.f)))
-					EXT3(UClamp, U(std::min(std::max(x.u, y.u), z.u)))
-					EXT3(SClamp, I(std::min(std::max(x.i, y.i), z.i)))
-					EXT3(FMix, F(x.f * (1.0f - z.f) + y.f * z.f))
-					EXT2(Step, F(y.f < x.f ? 0.0f : 1.0f))
+					EXT1(Round, F(std::round(x.F)))
+					EXT1(RoundEven, F(std::nearbyint(x.F)))
+					EXT1(Trunc, F(std::trunc(x.F)))
+					EXT1(FAbs, F(std::abs(x.F)))
+					EXT1(SAbs, I(x.I < 0 ? i32(0u - x.U) : x.I))
+					EXT1(FSign, F(Sign(x.F)))
+					EXT1(SSign, I(x.I > 0 ? 1 : x.I < 0 ? -1 : 0))
+					EXT1(Floor, F(std::floor(x.F)))
+					EXT1(Ceil, F(std::ceil(x.F)))
+					EXT1(Fract, F(x.F - std::floor(x.F)))
+					EXT1(Radians, F(glm::radians(x.F)))
+					EXT1(Degrees, F(glm::degrees(x.F)))
+					EXT1(Sin, F(std::sin(x.F)))
+					EXT1(Cos, F(std::cos(x.F)))
+					EXT1(Tan, F(std::tan(x.F)))
+					EXT1(Asin, F(std::asin(x.F)))
+					EXT1(Acos, F(std::acos(x.F)))
+					EXT1(Atan, F(std::atan(x.F)))
+					EXT1(Sinh, F(std::sinh(x.F)))
+					EXT1(Cosh, F(std::cosh(x.F)))
+					EXT1(Tanh, F(std::tanh(x.F)))
+					EXT1(Asinh, F(std::asinh(x.F)))
+					EXT1(Acosh, F(std::acosh(x.F)))
+					EXT1(Atanh, F(std::atanh(x.F)))
+					EXT2(Atan2, F(std::atan2(x.F, y.F)))
+					EXT2(Pow, F(std::pow(x.F, y.F)))
+					EXT1(Exp, F(std::exp(x.F)))
+					EXT1(Log, F(std::log(x.F)))
+					EXT1(Exp2, F(std::exp2(x.F)))
+					EXT1(Log2, F(std::log2(x.F)))
+					EXT1(Sqrt, F(std::sqrt(x.F)))
+					EXT1(InverseSqrt, F(1.0f / std::sqrt(x.F)))
+					EXT2(FMin, F(std::min(x.F, y.F)))
+					EXT2(UMin, U(std::min(x.U, y.U)))
+					EXT2(SMin, I(std::min(x.I, y.I)))
+					EXT2(FMax, F(std::max(x.F, y.F)))
+					EXT2(UMax, U(std::max(x.U, y.U)))
+					EXT2(SMax, I(std::max(x.I, y.I)))
+					EXT2(NMin, F(std::fmin(x.F, y.F)))
+					EXT2(NMax, F(std::fmax(x.F, y.F)))
+					EXT3(FClamp, F(std::min(std::max(x.F, y.F), z.F)))
+					EXT3(NClamp, F(std::fmin(std::fmax(x.F, y.F), z.F)))
+					EXT3(UClamp, U(std::min(std::max(x.U, y.U), z.U)))
+					EXT3(SClamp, I(std::min(std::max(x.I, y.I), z.I)))
+					EXT3(FMix, F(x.F * (1.0f - z.F) + y.F * z.F))
+					EXT2(Step, F(y.F < x.F ? 0.0f : 1.0f))
 					EXT3(SmoothStep,
 					     F(
 							 [&]
 							 {
-								 float t = std::clamp((z.f - x.f) / (y.f - x.f), 0.0f, 1.0f);
+								 float t = std::clamp((z.F - x.F) / (y.F - x.F), 0.0f, 1.0f);
 								 return t * t * (3.0f - 2.0f * t);
 							 }()))
-					EXT3(Fma, F(x.f * y.f + z.f))
-					EXT2(Ldexp, F(std::ldexp(x.f, y.i)))
+					EXT3(Fma, F(x.F * y.F + z.F))
+					EXT2(Ldexp, F(std::ldexp(x.F, y.I)))
 				case GLSLstd450Length:
 					LANES
 					{
 						float sum = 0.0f;
-						for (uint32_t s = 0; s < in.m; ++s)
+						for (u32 s = 0; s < in.M; ++s)
 						{
-							sum += V(a, s).f * V(a, s).f;
+							sum += V(a, s).F * V(a, s).F;
 						}
 						V(d, 0) = F(std::sqrt(sum));
 					}
@@ -2415,9 +2364,9 @@ uint32_t Invocation::Run(const Resources& res, uint32_t laneMask)
 					LANES
 					{
 						float sum = 0.0f;
-						for (uint32_t s = 0; s < in.m; ++s)
+						for (u32 s = 0; s < in.M; ++s)
 						{
-							const float t = V(a, s).f - V(bb, s).f;
+							const float t = V(a, s).F - V(bb, s).F;
 							sum += t * t;
 						}
 						V(d, 0) = F(std::sqrt(sum));
@@ -2427,22 +2376,21 @@ uint32_t Invocation::Run(const Resources& res, uint32_t laneMask)
 					LANES
 					{
 						float sum = 0.0f;
-						for (uint32_t s = 0; s < n; ++s)
+						for (u32 s = 0; s < n; ++s)
 						{
-							sum += V(a, s).f * V(a, s).f;
+							sum += V(a, s).F * V(a, s).F;
 						}
 						const float inv = 1.0f / std::sqrt(sum);
-						for (uint32_t s = 0; s < n; ++s)
+						for (u32 s = 0; s < n; ++s)
 						{
-							V(d, s) = F(V(a, s).f * inv);
+							V(d, s) = F(V(a, s).F * inv);
 						}
 					}
 					break;
 				case GLSLstd450Cross:
 					LANES
 					{
-						const glm::vec3 x(V(a, 0).f, V(a, 1).f, V(a, 2).f),
-							y(V(bb, 0).f, V(bb, 1).f, V(bb, 2).f);
+						const glm::vec3 x(V(a, 0).F, V(a, 1).F, V(a, 2).F), y(V(bb, 0).F, V(bb, 1).F, V(bb, 2).F);
 						const glm::vec3 r = glm::cross(x, y);
 						for (int s = 0; s < 3; ++s)
 						{
@@ -2454,13 +2402,13 @@ uint32_t Invocation::Run(const Resources& res, uint32_t laneMask)
 					LANES
 					{
 						float dot = 0.0f;
-						for (uint32_t s = 0; s < n; ++s)
+						for (u32 s = 0; s < n; ++s)
 						{
-							dot += V(c, s).f * V(bb, s).f;
+							dot += V(c, s).F * V(bb, s).F;
 						}
-						for (uint32_t s = 0; s < n; ++s)
+						for (u32 s = 0; s < n; ++s)
 						{
-							V(d, s) = F(dot < 0.0f ? V(a, s).f : -V(a, s).f);
+							V(d, s) = F(dot < 0.0f ? V(a, s).F : -V(a, s).F);
 						}
 					}
 					break;
@@ -2468,13 +2416,13 @@ uint32_t Invocation::Run(const Resources& res, uint32_t laneMask)
 					LANES
 					{
 						float dot = 0.0f;
-						for (uint32_t s = 0; s < n; ++s)
+						for (u32 s = 0; s < n; ++s)
 						{
-							dot += V(bb, s).f * V(a, s).f;
+							dot += V(bb, s).F * V(a, s).F;
 						}
-						for (uint32_t s = 0; s < n; ++s)
+						for (u32 s = 0; s < n; ++s)
 						{
-							V(d, s) = F(V(a, s).f - 2.0f * dot * V(bb, s).f);
+							V(d, s) = F(V(a, s).F - 2.0f * dot * V(bb, s).F);
 						}
 					}
 					break;
@@ -2482,37 +2430,35 @@ uint32_t Invocation::Run(const Resources& res, uint32_t laneMask)
 					LANES
 					{
 						float dot = 0.0f;
-						for (uint32_t s = 0; s < n; ++s)
+						for (u32 s = 0; s < n; ++s)
 						{
-							dot += V(bb, s).f * V(a, s).f;
+							dot += V(bb, s).F * V(a, s).F;
 						}
-						const float eta = V(c, 0).f;
+						const float eta = V(c, 0).F;
 						const float k = 1.0f - eta * eta * (1.0f - dot * dot);
-						for (uint32_t s = 0; s < n; ++s)
+						for (u32 s = 0; s < n; ++s)
 						{
-							V(d, s) = F(k < 0.0f ? 0.0f
-							                     : eta * V(a, s).f
-							                           - (eta * dot + std::sqrt(k)) * V(bb, s).f);
+							V(d, s) = F(k < 0.0f ? 0.0f : eta * V(a, s).F - (eta * dot + std::sqrt(k)) * V(bb, s).F);
 						}
 					}
 					break;
 				case GLSLstd450Determinant:
 				case GLSLstd450MatrixInverse:
 				{
-					const uint32_t size = in.op - kExtBase == GLSLstd450Determinant
-					                          ? uint32_t(std::lround(std::sqrt(double(in.m))))
-					                          : uint32_t(std::lround(std::sqrt(double(n))));
+					const u32 size = in.Op - kEXT_BASE == GLSLstd450Determinant
+					                     ? u32(std::lround(std::sqrt(double(in.M))))
+					                     : u32(std::lround(std::sqrt(double(n))));
 					LANES
 					{
 						glm::mat4 m(1.0f);
-						for (uint32_t col = 0; col < size; ++col)
+						for (u32 col = 0; col < size; ++col)
 						{
-							for (uint32_t row = 0; row < size; ++row)
+							for (u32 row = 0; row < size; ++row)
 							{
-								m[int(col)][int(row)] = V(a, col * size + row).f;
+								m[int(col)][int(row)] = V(a, col * size + row).F;
 							}
 						}
-						if (in.op - kExtBase == GLSLstd450Determinant)
+						if (in.Op - kEXT_BASE == GLSLstd450Determinant)
 						{
 							V(d, 0) = F(size == 2   ? glm::determinant(glm::mat2(m))
 							            : size == 3 ? glm::determinant(glm::mat3(m))
@@ -2523,9 +2469,9 @@ uint32_t Invocation::Run(const Resources& res, uint32_t laneMask)
 							glm::mat4 inv = size == 2   ? glm::mat4(glm::inverse(glm::mat2(m)))
 							                : size == 3 ? glm::mat4(glm::inverse(glm::mat3(m)))
 							                            : glm::inverse(m);
-							for (uint32_t col = 0; col < size; ++col)
+							for (u32 col = 0; col < size; ++col)
 							{
-								for (uint32_t row = 0; row < size; ++row)
+								for (u32 row = 0; row < size; ++row)
 								{
 									V(d, col * size + row) = F(inv[int(col)][int(row)]);
 								}
@@ -2535,24 +2481,23 @@ uint32_t Invocation::Run(const Resources& res, uint32_t laneMask)
 					break;
 				}
 				case GLSLstd450PackHalf2x16:
-					LANES V(d, 0) = U(glm::packHalf2x16({V(a, 0).f, V(a, 1).f}));
+					LANES V(d, 0) = U(glm::packHalf2x16({V(a, 0).F, V(a, 1).F}));
 					break;
 				case GLSLstd450UnpackHalf2x16:
 					LANES
 					{
-						const glm::vec2 v = glm::unpackHalf2x16(V(a, 0).u);
+						const glm::vec2 v = glm::unpackHalf2x16(V(a, 0).U);
 						V(d, 0) = F(v.x);
 						V(d, 1) = F(v.y);
 					}
 					break;
 				case GLSLstd450PackUnorm4x8:
-					LANES V(d,
-					        0) = U(glm::packUnorm4x8({V(a, 0).f, V(a, 1).f, V(a, 2).f, V(a, 3).f}));
+					LANES V(d, 0) = U(glm::packUnorm4x8({V(a, 0).F, V(a, 1).F, V(a, 2).F, V(a, 3).F}));
 					break;
 				case GLSLstd450UnpackUnorm4x8:
 					LANES
 					{
-						const glm::vec4 v = glm::unpackUnorm4x8(V(a, 0).u);
+						const glm::vec4 v = glm::unpackUnorm4x8(V(a, 0).U);
 						for (int s = 0; s < 4; ++s)
 						{
 							V(d, s) = F(v[s]);
@@ -2574,33 +2519,33 @@ uint32_t Invocation::Run(const Resources& res, uint32_t laneMask)
 		LANES
 		{
 			previous[l] = b;
-			switch (blk.term)
+			switch (blk.Term)
 			{
-			case Term::Branch:
-				block[l] = blk.target;
+			case Term::eBRANCH:
+				block[l] = blk.Target;
 				break;
-			case Term::Conditional:
-				block[l] = R[blk.cond + l].u ? blk.target : blk.other;
+			case Term::eCONDITIONAL:
+				block[l] = R[blk.Cond + l].U ? blk.Target : blk.Other;
 				break;
-			case Term::Switch:
+			case Term::eSWITCH:
 			{
-				const uint32_t selector = R[blk.cond + l].u;
-				block[l] = blk.target;
-				for (uint32_t k = 0; k < blk.caseCount; ++k)
+				const u32 selector = R[blk.Cond + l].U;
+				block[l] = blk.Target;
+				for (u32 k = 0; k < blk.CaseCount; ++k)
 				{
-					if (p.cases[blk.caseFirst + k].first == selector)
+					if (p.Cases[blk.CaseFirst + k].first == selector)
 					{
-						block[l] = p.cases[blk.caseFirst + k].second;
+						block[l] = p.Cases[blk.CaseFirst + k].second;
 						break;
 					}
 				}
 				break;
 			}
-			case Term::Return:
-				block[l] = kDone;
+			case Term::eRETURN:
+				block[l] = kDONE;
 				break;
-			case Term::Kill:
-				block[l] = kDone;
+			case Term::eKILL:
+				block[l] = kDONE;
 				discarded |= 1u << l;
 				break;
 			}

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "cr/Platform.h"
+#include "cr/Types.h"
 
 #include <glm/vec2.hpp>
 
@@ -10,103 +11,103 @@
 namespace cr
 {
 
-enum class Key : uint16_t
+enum class Key : u16
 {
-	Unknown = 0,
-	A,
-	B,
-	C,
-	D,
-	E,
-	F,
-	G,
-	H,
-	I,
-	J,
-	K,
-	L,
-	M,
-	N,
-	O,
-	P,
-	Q,
-	R,
-	S,
-	T,
-	U,
-	V,
-	W,
-	X,
-	Y,
-	Z,
-	Num0,
-	Num1,
-	Num2,
-	Num3,
-	Num4,
-	Num5,
-	Num6,
-	Num7,
-	Num8,
-	Num9,
-	F1,
-	F2,
-	F3,
-	F4,
-	F5,
-	F6,
-	F7,
-	F8,
-	F9,
-	F10,
-	F11,
-	F12,
-	Escape,
-	Enter,
-	Space,
-	Tab,
-	Backspace,
-	Left,
-	Right,
-	Up,
-	Down,
-	LeftShift,
-	RightShift,
-	LeftCtrl,
-	RightCtrl,
-	LeftAlt,
-	RightAlt,
-	Count
+	eUNKNOWN = 0,
+	eA,
+	eB,
+	eC,
+	eD,
+	eE,
+	eF,
+	eG,
+	eH,
+	eI,
+	eJ,
+	eK,
+	eL,
+	eM,
+	eN,
+	eO,
+	eP,
+	eQ,
+	eR,
+	eS,
+	eT,
+	eU,
+	eV,
+	eW,
+	eX,
+	eY,
+	eZ,
+	eNUM0,
+	eNUM1,
+	eNUM2,
+	eNUM3,
+	eNUM4,
+	eNUM5,
+	eNUM6,
+	eNUM7,
+	eNUM8,
+	eNUM9,
+	eF1,
+	eF2,
+	eF3,
+	eF4,
+	eF5,
+	eF6,
+	eF7,
+	eF8,
+	eF9,
+	eF10,
+	eF11,
+	eF12,
+	eESCAPE,
+	eENTER,
+	eSPACE,
+	eTAB,
+	eBACKSPACE,
+	eLEFT,
+	eRIGHT,
+	eUP,
+	eDOWN,
+	eLEFT_SHIFT,
+	eRIGHT_SHIFT,
+	eLEFT_CTRL,
+	eRIGHT_CTRL,
+	eLEFT_ALT,
+	eRIGHT_ALT,
+	eCOUNT
 };
 
-enum class MouseButton : uint8_t
+enum class MouseButton : u8
 {
-	Left,
-	Right,
-	Middle,
-	Count
+	eLEFT,
+	eRIGHT,
+	eMIDDLE,
+	eCOUNT
 };
 
 // Snapshot of the input for the current frame. The window plugin fills it in PollEvents().
 struct CR_API InputState
 {
-	std::array<bool, size_t(Key::Count)> keyDown{};
-	std::array<bool, size_t(Key::Count)> keyPressed{}; // went down this frame
-	std::array<bool, size_t(MouseButton::Count)> mouseDown{};
-	glm::vec2 mousePosition{0.0f};
-	glm::vec2 mouseDelta{0.0f};
-	float wheelDelta = 0.0f;
-	bool quitRequested = false;
-	bool resized = false;
+	std::array<bool, usize(Key::eCOUNT)> KeyDown{};
+	std::array<bool, usize(Key::eCOUNT)> KeyPressed{}; // went down this frame
+	std::array<bool, usize(MouseButton::eCOUNT)> MouseDown{};
+	glm::vec2 MousePosition{0.0f};
+	glm::vec2 MouseDelta{0.0f};
+	float WheelDelta = 0.0f;
+	bool QuitRequested = false;
+	bool Resized = false;
 
 	// Called by the window at the start of PollEvents().
 	void BeginFrame();
 
-	void SetKey(Key key, bool down);
+	void SetKey(Key inKey, bool inDown);
 
-	bool IsDown(Key key) const { return keyDown[size_t(key)]; }
-	bool WasPressed(Key key) const { return keyPressed[size_t(key)]; }
-	bool IsDown(MouseButton button) const { return mouseDown[size_t(button)]; }
+	bool IsDown(Key inKey) const { return KeyDown[usize(inKey)]; }
+	bool WasPressed(Key inKey) const { return KeyPressed[usize(inKey)]; }
+	bool IsDown(MouseButton inButton) const { return MouseDown[usize(inButton)]; }
 };
 
 } // namespace cr

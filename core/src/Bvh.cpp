@@ -1,5 +1,6 @@
 #include "cr/Bvh.h"
 #include "cr/BvhTraversal.h"
+#include "cr/Types.h"
 
 #include <glm/common.hpp>
 #include <glm/geometric.hpp>
@@ -14,61 +15,61 @@ namespace cr
 namespace
 {
 
-constexpr int kBins = 12;
-constexpr uint32_t kMaxLeafSize = 4;    // preferred leaf size
-constexpr uint32_t kForceLeafSize = 16; // larger nodes are always split
+constexpr int kBINS = 12;
+constexpr u32 kMAX_LEAF_SIZE = 4;    // preferred leaf size
+constexpr u32 kFORCE_LEAF_SIZE = 16; // larger nodes are always split
 
 struct Aabb
 {
-	glm::vec3 min{std::numeric_limits<float>::infinity()};
-	glm::vec3 max{-std::numeric_limits<float>::infinity()};
+	glm::vec3 Min{std::numeric_limits<float>::infinity()};
+	glm::vec3 Max{-std::numeric_limits<float>::infinity()};
 
-	void Grow(const glm::vec3& p)
+	void Grow(const glm::vec3& inP)
 	{
-		min = glm::min(min, p);
-		max = glm::max(max, p);
+		Min = glm::min(Min, inP);
+		Max = glm::max(Max, inP);
 	}
-	void Grow(const Aabb& b)
+	void Grow(const Aabb& inB)
 	{
-		min = glm::min(min, b.min);
-		max = glm::max(max, b.max);
+		Min = glm::min(Min, inB.Min);
+		Max = glm::max(Max, inB.Max);
 	}
 	float Area() const
 	{
-		glm::vec3 e = max - min;
+		glm::vec3 e = Max - Min;
 		return e.x < 0.0f ? 0.0f : e.x * e.y + e.y * e.z + e.z * e.x;
 	}
 };
 
 struct BuildTriangle
 {
-	Aabb bounds;
-	glm::vec3 centroid;
+	Aabb Bounds;
+	glm::vec3 Centroid;
 };
 
 struct Builder
 {
-	const std::vector<BuildTriangle>& tris;
-	std::vector<uint32_t>& order; // triangle indices, partitioned in place
+	const std::vector<BuildTriangle>& Tris;
+	std::vector<u32>& Order; // triangle indices, partitioned in place
 
 	struct Result
 	{
-		Aabb bounds;
-		bool leaf = true;
-		uint32_t mid = 0;
+		Aabb Bounds;
+		bool Leaf = true;
+		u32 Mid = 0;
 	};
 
 	// Decides how to split order[first, first + count).
-	Result Split(uint32_t first, uint32_t count) const
+	Result Split(u32 inFirst, u32 inCount) const
 	{
 		Result r;
 		Aabb centroids;
-		for (uint32_t i = first; i < first + count; ++i)
+		for (u32 i = inFirst; i < inFirst + inCount; ++i)
 		{
-			r.bounds.Grow(tris[order[i]].bounds);
-			centroids.Grow(tris[order[i]].centroid);
+			r.Bounds.Grow(Tris[Order[i]].Bounds);
+			centroids.Grow(Tris[Order[i]].Centroid);
 		}
-		if (count <= 2)
+		if (inCount <= 2)
 		{
 			return r;
 		}
@@ -78,27 +79,27 @@ struct Builder
 		int bestAxis = -1, bestBin = 0;
 		for (int axis = 0; axis < 3; ++axis)
 		{
-			float lo = centroids.min[axis], extent = centroids.max[axis] - lo;
+			float lo = centroids.Min[axis], extent = centroids.Max[axis] - lo;
 			if (extent <= 0.0f)
 			{
 				continue;
 			}
-			std::array<Aabb, kBins> bins;
-			std::array<uint32_t, kBins> counts{};
-			float scale = kBins / extent;
-			for (uint32_t i = first; i < first + count; ++i)
+			std::array<Aabb, kBINS> bins;
+			std::array<u32, kBINS> counts{};
+			float scale = kBINS / extent;
+			for (u32 i = inFirst; i < inFirst + inCount; ++i)
 			{
-				const BuildTriangle& t = tris[order[i]];
-				int b = std::min(kBins - 1, int((t.centroid[axis] - lo) * scale));
-				bins[b].Grow(t.bounds);
+				const BuildTriangle& t = Tris[Order[i]];
+				int b = std::min(kBINS - 1, int((t.Centroid[axis] - lo) * scale));
+				bins[b].Grow(t.Bounds);
 				counts[b]++;
 			}
 			// Sweep from the right to get the right-side areas, then from the left.
-			std::array<float, kBins - 1> rightArea;
-			std::array<uint32_t, kBins - 1> rightCount;
+			std::array<float, kBINS - 1> rightArea;
+			std::array<u32, kBINS - 1> rightCount;
 			Aabb acc;
-			uint32_t n = 0;
-			for (int b = kBins - 1; b > 0; --b)
+			u32 n = 0;
+			for (int b = kBINS - 1; b > 0; --b)
 			{
 				acc.Grow(bins[b]);
 				n += counts[b];
@@ -107,7 +108,7 @@ struct Builder
 			}
 			acc = {};
 			n = 0;
-			for (int b = 0; b < kBins - 1; ++b)
+			for (int b = 0; b < kBINS - 1; ++b)
 			{
 				acc.Grow(bins[b]);
 				n += counts[b];
@@ -121,123 +122,117 @@ struct Builder
 			}
 		}
 
-		float leafCost = r.bounds.Area() * float(count);
+		float leafCost = r.Bounds.Area() * float(inCount);
 		bool splitWorthIt = bestAxis >= 0 && bestCost < leafCost;
-		if (!splitWorthIt && count <= kMaxLeafSize)
+		if (!splitWorthIt && inCount <= kMAX_LEAF_SIZE)
 		{
 			return r;
 		}
-		if (!splitWorthIt && count <= kForceLeafSize && bestAxis < 0)
+		if (!splitWorthIt && inCount <= kFORCE_LEAF_SIZE && bestAxis < 0)
 		{
 			return r;
 		}
 
-		auto begin = order.begin() + first, end = begin + count;
+		auto begin = Order.begin() + inFirst, end = begin + inCount;
 		if (bestAxis >= 0)
 		{
-			float lo = centroids.min[bestAxis];
-			float scale = kBins / (centroids.max[bestAxis] - lo);
+			float lo = centroids.Min[bestAxis];
+			float scale = kBINS / (centroids.Max[bestAxis] - lo);
 			auto midIt = std::partition(begin,
 			                            end,
-			                            [&](uint32_t id)
+			                            [&](u32 inId)
 			                            {
-											return std::min(kBins - 1,
-											                int((tris[id].centroid[bestAxis] - lo)
-				                                                * scale))
+											return std::min(kBINS - 1, int((Tris[inId].Centroid[bestAxis] - lo) * scale))
 				                                   <= bestBin;
 										});
-			r.mid = uint32_t(midIt - order.begin());
+			r.Mid = u32(midIt - Order.begin());
 		}
 		else
 		{
 			// All centroids coincide: split the list in half.
-			r.mid = first + count / 2;
+			r.Mid = inFirst + inCount / 2;
 		}
-		r.leaf = false;
+		r.Leaf = false;
 		return r;
 	}
 };
 
 } // namespace
 
-void TriangleBvh::Build(const std::vector<glm::vec3>& positions)
+void TriangleBvh::Build(const std::vector<glm::vec3>& inPositions)
 {
-	const auto count = uint32_t(positions.size() / 3);
-	m_nodes.clear();
-	m_triangles.clear();
+	const auto count = u32(inPositions.size() / 3);
+	BvhNodes.clear();
+	BvhTriangles.clear();
 	if (count == 0)
 	{
 		return;
 	}
 
 	std::vector<BuildTriangle> tris(count);
-	std::vector<uint32_t> order(count);
-	for (uint32_t i = 0; i < count; ++i)
+	std::vector<u32> order(count);
+	for (u32 i = 0; i < count; ++i)
 	{
 		for (int k = 0; k < 3; ++k)
 		{
-			tris[i].bounds.Grow(positions[i * 3 + k]);
+			tris[i].Bounds.Grow(inPositions[i * 3 + k]);
 		}
-		tris[i].centroid = (tris[i].bounds.min + tris[i].bounds.max) * 0.5f;
+		tris[i].Centroid = (tris[i].Bounds.Min + tris[i].Bounds.Max) * 0.5f;
 		order[i] = i;
 	}
 
 	Builder builder{tris, order};
-	m_nodes.reserve(size_t(count) * 2);
-	m_nodes.push_back({});
+	BvhNodes.reserve(usize(count) * 2);
+	BvhNodes.push_back({});
 
 	// Iterative build with an explicit stack of (node index, first, count).
 	struct Task
 	{
-		uint32_t node, first, count;
+		u32 Node, First, Count;
 	};
 	std::vector<Task> stack{{0, 0, count}};
 	while (!stack.empty())
 	{
 		Task task = stack.back();
 		stack.pop_back();
-		Builder::Result split = builder.Split(task.first, task.count);
-		BvhNode& node = m_nodes[task.node];
-		node.boundsMin = split.bounds.min;
-		node.boundsMax = split.bounds.max;
-		if (split.leaf)
+		Builder::Result split = builder.Split(task.First, task.Count);
+		BvhNode& node = BvhNodes[task.Node];
+		node.BoundsMin = split.Bounds.Min;
+		node.BoundsMax = split.Bounds.Max;
+		if (split.Leaf)
 		{
-			node.leftOrFirst = task.first;
-			node.count = task.count;
+			node.LeftOrFirst = task.First;
+			node.Count = task.Count;
 			continue;
 		}
-		auto left = uint32_t(m_nodes.size());
-		node.leftOrFirst = left;
-		node.count = 0;
-		m_nodes.push_back({}); // `node` may dangle after this: not used below
-		m_nodes.push_back({});
-		stack.push_back({left + 1, split.mid, task.first + task.count - split.mid});
-		stack.push_back({left, task.first, split.mid - task.first});
+		auto left = u32(BvhNodes.size());
+		node.LeftOrFirst = left;
+		node.Count = 0;
+		BvhNodes.push_back({}); // `node` may dangle after this: not used below
+		BvhNodes.push_back({});
+		stack.push_back({left + 1, split.Mid, task.First + task.Count - split.Mid});
+		stack.push_back({left, task.First, split.Mid - task.First});
 	}
 
 	// Store triangles in leaf order, with precomputed edges.
-	m_triangles.resize(count);
-	for (uint32_t i = 0; i < count; ++i)
+	BvhTriangles.resize(count);
+	for (u32 i = 0; i < count; ++i)
 	{
-		uint32_t id = order[i];
-		const glm::vec3& v0 = positions[id * 3];
-		m_triangles[i] = {v0, positions[id * 3 + 1] - v0, positions[id * 3 + 2] - v0, id};
+		u32 id = order[i];
+		const glm::vec3& v0 = inPositions[id * 3];
+		BvhTriangles[i] = {v0, inPositions[id * 3 + 1] - v0, inPositions[id * 3 + 2] - v0, id};
 	}
 }
 
-bool TriangleBvh::Intersect(const Ray& ray, Hit& hit) const
+bool TriangleBvh::Intersect(const Ray& inRay, Hit& outHit) const
 {
-	return TraverseBvh<false>({m_nodes.data(), m_triangles.data(), uint32_t(m_nodes.size())},
-	                          ray,
-	                          hit);
+	return TraverseBvh<false>({BvhNodes.data(), BvhTriangles.data(), u32(BvhNodes.size())}, inRay, outHit);
 }
 
-bool TriangleBvh::Occluded(const Ray& ray) const
+bool TriangleBvh::Occluded(const Ray& inRay) const
 {
 	Hit unused;
-	return TraverseBvh<true>({m_nodes.data(), m_triangles.data(), uint32_t(m_nodes.size())},
-	                         ray,
-	                         unused);
+	return TraverseBvh<true>({BvhNodes.data(), BvhTriangles.data(), u32(BvhNodes.size())}, inRay, unused);
 }
 
 } // namespace cr

@@ -3,6 +3,7 @@
 #include <cr/PtScene.h>
 #include <cr/Renderer.h>
 #include <cr/RendererOnlyDevice.h>
+#include <cr/Types.h>
 #include <cr/Window.h>
 
 #include <d3d12.h>
@@ -14,8 +15,8 @@
 // What the renderer needs from the device (owned by Dx12PtDevice, which outlives the renderer).
 struct Dx12PtContext
 {
-	Microsoft::WRL::ComPtr<ID3D12Device5> device;
-	Microsoft::WRL::ComPtr<ID3D12CommandQueue> queue;
+	Microsoft::WRL::ComPtr<ID3D12Device5> Device;
+	Microsoft::WRL::ComPtr<ID3D12CommandQueue> Queue;
 };
 
 // Path tracer on DXR: the integrator is shaders/hlsl/pathtrace.hlsl, a port of shaders/glsl/pathtrace.rgen
@@ -23,16 +24,14 @@ struct Dx12PtContext
 class Dx12PathTracer final : public cr::IRenderer
 {
 public:
-	Dx12PathTracer(const Dx12PtContext& context,
-	               cr::IWindow& window,
-	               cr::CpuFramebuffer& framebuffer);
+	Dx12PathTracer(const Dx12PtContext& inContext, cr::IWindow& inWindow, cr::CpuFramebuffer& inFramebuffer);
 	~Dx12PathTracer() override;
 	Dx12PathTracer(const Dx12PathTracer&) = delete;
 	Dx12PathTracer& operator=(const Dx12PathTracer&) = delete;
 
 	bool Init() override;
-	void SetScene(const cr::Scene& scene) override;
-	void Render(const cr::Camera& camera) override;
+	void SetScene(const cr::Scene& inScene) override;
+	void Render(const cr::Camera& inCamera) override;
 	std::string Status() const override;
 
 private:
@@ -40,60 +39,57 @@ private:
 	using ComPtr = Microsoft::WRL::ComPtr<T>;
 
 	// Read-only buffers, in shader register order (t1...); the acceleration structure is t0.
-	enum Slot
-	{
-		kTriangles,
-		kEdges,
-		kMaterials,
-		kLights,
-		kImages,
-		kTexels,
-		kSrgb,
-		kEnvironment,
-		kEnvironmentCdf,
-		kSlotCount
-	};
+	static constexpr u32 kTRIANGLES = 0;
+	static constexpr u32 kEDGES = 1;
+	static constexpr u32 kMATERIALS = 2;
+	static constexpr u32 kLIGHTS = 3;
+	static constexpr u32 kIMAGES = 4;
+	static constexpr u32 kTEXELS = 5;
+	static constexpr u32 kSRGB = 6;
+	static constexpr u32 kENVIRONMENT = 7;
+	static constexpr u32 kENVIRONMENT_CDF = 8;
+	static constexpr u32 kSLOT_COUNT = 9;
 	enum class Heap
 	{
-		Default,
-		Upload,
-		Readback
+		eDEFAULT,
+		eUPLOAD,
+		eREADBACK
 	};
 
-	bool CreateBuffer(ComPtr<ID3D12Resource>& out,
-	                  UINT64 size,
-	                  Heap heap,
-	                  D3D12_RESOURCE_FLAGS flags = D3D12_RESOURCE_FLAG_NONE,
-	                  D3D12_RESOURCE_STATES state = D3D12_RESOURCE_STATE_COMMON);
+	bool CreateBuffer(ComPtr<ID3D12Resource>& outBuffer,
+	                  UINT64 inSize,
+	                  Heap inHeap,
+	                  D3D12_RESOURCE_FLAGS inFlags = D3D12_RESOURCE_FLAG_NONE,
+	                  D3D12_RESOURCE_STATES inState = D3D12_RESOURCE_STATE_COMMON);
 	// Default-heap buffer holding `data`, left in the shader-read state.
-	bool UploadBuffer(ComPtr<ID3D12Resource>& out, const void* data, UINT64 size);
+	bool UploadBuffer(ComPtr<ID3D12Resource>& outBuffer, const void* inData, UINT64 inSize);
 	template<typename Record>
-	bool Submit(Record&& record); // records, executes and waits
-	bool BuildAccel(ComPtr<ID3D12Resource>& out,
-	                const D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_INPUTS& inputs);
+	bool Submit(Record&& inRecord); // records, executes and waits
+	bool BuildAccel(ComPtr<ID3D12Resource>& outAccel,
+	                const D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_INPUTS& inInputs);
 	bool CreatePipeline();
 
-	const Dx12PtContext& m_context;
-	cr::IWindow& m_window;
-	cr::CpuFramebuffer& m_framebuffer;
+	const Dx12PtContext& Context;
+	cr::IWindow& Window;
+	cr::CpuFramebuffer& Framebuffer;
 
-	ComPtr<ID3D12CommandAllocator> m_allocator;
-	ComPtr<ID3D12GraphicsCommandList4> m_commands;
-	ComPtr<ID3D12Fence> m_fence;
-	HANDLE m_event = nullptr;
-	UINT64 m_fenceValue = 0;
-	ComPtr<ID3D12RootSignature> m_rootSignature;
-	ComPtr<ID3D12StateObject> m_pipeline;
-	ComPtr<ID3D12Resource> m_shaderTable;
+	ComPtr<ID3D12CommandAllocator> Allocator;
+	ComPtr<ID3D12GraphicsCommandList4> Commands;
+	ComPtr<ID3D12Fence> Fence;
+	HANDLE Event = nullptr;
+	UINT64 FenceValue = 0;
+	ComPtr<ID3D12RootSignature> RootSignature;
+	ComPtr<ID3D12StateObject> Pipeline;
+	ComPtr<ID3D12Resource> ShaderTable;
 
-	cr::PtScene m_scene;
-	std::array<ComPtr<ID3D12Resource>, kSlotCount> m_buffers;
-	ComPtr<ID3D12Resource> m_accum, m_pixels, m_readback; // accumulation, packed output, host copy
-	ComPtr<ID3D12Resource> m_blas, m_tlas;
-	UINT64 m_lightCapacity = 0;
-	bool m_sceneReady = false;
+	cr::PtScene Scene;
+	std::array<ComPtr<ID3D12Resource>, kSLOT_COUNT> Buffers;
+	ComPtr<ID3D12Resource> Accum, Pixels, Readback; // accumulation, packed output, host copy
+	ComPtr<ID3D12Resource> Blas, Tlas;
+	UINT64 LightCapacity = 0;
+	bool SceneReady = false;
 
-	cr::PtView m_view;
-	uint32_t m_sampleCount = 0;
-	double m_totalMs = 0.0;
+	cr::PtView View;
+	u32 SampleCount = 0;
+	double TotalMs = 0.0;
 };

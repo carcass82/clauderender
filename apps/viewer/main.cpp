@@ -30,70 +30,69 @@ protected:
 		cr::Scene& scene = GetScene();
 		// Bare model files often carry no lights: add a sun so there is something to see.
 		// Scenes that define a background (an environment light) are left as they are.
-		bool emissive = std::any_of(scene.materials.begin(),
-		                            scene.materials.end(),
-		                            [](const cr::Material& m)
-		                            { return m.emissive != glm::vec3(0.0f); });
-		if (scene.lights.empty() && !emissive && !scene.background && !scene.environment.IsValid())
+		bool emissive = std::any_of(scene.Materials.begin(),
+		                            scene.Materials.end(),
+		                            [](const cr::Material& inM) { return inM.Emissive != glm::vec3(0.0f); });
+		if (scene.Lights.empty() && !emissive && !scene.Background && !scene.Environment.IsValid())
 		{
 			cr::LogInfo("Scene has no lights: adding a default sun");
-			scene.lights.push_back(cr::Light{});
+			scene.Lights.push_back(cr::Light{});
 		}
-		m_renderer = cr::CreateRenderer(Device());
-		if (!m_renderer->Init())
+		Renderer = cr::CreateRenderer(Device());
+		if (!Renderer->Init())
 		{
 			return false;
 		}
-		m_renderer->SetScene(scene);
+		Renderer->SetScene(scene);
 
 		cr::Bounds bounds = scene.ComputeBounds();
 		float radius = bounds.IsValid() ? glm::length(bounds.Extent()) * 0.5f : 5.0f;
-		m_camera.farPlane = std::max(200.0f, radius * 4.0f);
-		m_controller.moveSpeed = std::max(1.0f, radius * 0.3f);
-		if (scene.camera)
+		Camera.FarPlane = std::max(200.0f, radius * 4.0f);
+		Controller.MoveSpeed = std::max(1.0f, radius * 0.3f);
+		if (scene.Camera)
 		{
 			// The scene's own viewpoint: identical in every render kernel.
-			m_camera.position = scene.camera->position;
-			m_camera.fovY = scene.camera->fovY;
-			m_camera.LookAt(scene.camera->target);
+			Camera.Position = scene.Camera->Position;
+			Camera.FovY = scene.Camera->FovY;
+			Camera.LookAt(scene.Camera->Target);
 		}
 		else if (bounds.IsValid())
 		{
-			m_camera.position = bounds.Center() + glm::vec3(0.0f, radius * 0.3f, radius * 1.2f);
-			m_camera.LookAt(bounds.Center());
+			Camera.Position = bounds.Center() + glm::vec3(0.0f, radius * 0.3f, radius * 1.2f);
+			Camera.LookAt(bounds.Center());
 		}
 		return true;
 	}
 
-	void OnResize(int width, int height) override
+	void OnResize(int inWidth, int inHeight) override
 	{
-		if (height > 0)
+		if (inHeight > 0)
 		{
-			m_camera.aspect = float(width) / float(height);
+			Camera.Aspect = float(inWidth) / float(inHeight);
 		}
 	}
 
-	void OnUpdate(float dt) override
+	void OnUpdate(float inDt) override
 	{
-		m_controller.Update(m_camera, Input(), dt);
-		auto* forward = dynamic_cast<cr::ForwardRenderer*>(m_renderer.get());
-		if (forward && Input().WasPressed(cr::Key::F1))
+		Controller.Update(Camera, Input(), inDt);
+		auto* forward = dynamic_cast<cr::ForwardRenderer*>(Renderer.get());
+		if (forward && Input().WasPressed(cr::Key::eF1))
 		{
-			forward->settings.shadows = !forward->settings.shadows;
-			cr::LogInfo("Shadows {}", forward->settings.shadows ? "on" : "off");
+			forward->Settings.Shadows = !forward->Settings.Shadows;
+			cr::LogInfo("Shadows {}", forward->Settings.Shadows ? "on" : "off");
 		}
 	}
 
-	void OnRender() override { m_renderer->Render(m_camera); }
+	void OnRender() override { Renderer->Render(Camera); }
 
-	std::string OnStatus() override { return m_renderer->Status(); }
+	std::string OnStatus() override { return Renderer->Status(); }
 
-	void OnShutdown() override { m_renderer.reset(); } // before the device goes away
+	void OnShutdown() override { Renderer.reset(); } // before the device goes away
 
 private:
-	cr::Camera m_camera;
-	cr::FlyCameraController m_controller;
-	std::unique_ptr<cr::IRenderer> m_renderer;
+	cr::Camera Camera;
+	cr::FlyCameraController Controller;
+	std::unique_ptr<cr::IRenderer> Renderer;
 };
 
 CR_APP_MAIN(ViewerApp)

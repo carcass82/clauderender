@@ -9,6 +9,7 @@
 // path and they meet again at the merge blocks. Quads give derivatives (texture mip selection).
 
 #include "SwTexture.h"
+#include <cr/Types.h>
 
 #include <cstdint>
 #include <memory>
@@ -18,14 +19,14 @@
 namespace sw
 {
 
-constexpr int kLanes = 4;
-constexpr uint32_t kMaxBindings = 8; // per resource kind, as in GlslCompiler.h
+constexpr int kLANES = 4;
+constexpr u32 kMAX_BINDINGS = 8; // per resource kind, as in GlslCompiler.h
 
 union Word
 {
-	float f;
-	int32_t i;
-	uint32_t u;
+	float F;
+	i32 I;
+	u32 U;
 };
 
 // Resources the shader reads, by GLSL binding (before the Vulkan binding shift).
@@ -33,24 +34,24 @@ struct Resources
 {
 	struct Buffer
 	{
-		const uint8_t* data = nullptr;
-		size_t size = 0;
+		const u8* Data = nullptr;
+		usize Size = 0;
 	};
-	Buffer uniforms[kMaxBindings];
-	Buffer storage[kMaxBindings]; // read only here
-	const SwTexture* textures[kMaxBindings] = {};
-	const SwSampler* samplers[kMaxBindings] = {};
+	Buffer Uniforms[kMAX_BINDINGS];
+	Buffer Storage[kMAX_BINDINGS]; // read only here
+	const SwTexture* Textures[kMAX_BINDINGS] = {};
+	const SwSampler* Samplers[kMAX_BINDINGS] = {};
 };
 
 // A stage input/output with a Location (or a builtin), stored in the invocation memory.
 struct Interface
 {
-	uint32_t location = 0;
-	uint32_t memOffset = 0; // first scalar in Invocation memory
-	uint32_t scalars = 0;   // flattened scalar count (vec4 = 4)
-	bool isInt = false;     // int/uint data (no conversion when interpolating)
-	bool flat = false;
-	bool noPerspective = false;
+	u32 Location = 0;
+	u32 MemOffset = 0;  // first scalar in Invocation memory
+	u32 Scalars = 0;    // flattened scalar count (vec4 = 4)
+	bool IsInt = false; // int/uint data (no conversion when interpolating)
+	bool Flat = false;
+	bool NoPerspective = false;
 };
 
 class Program
@@ -58,54 +59,54 @@ class Program
 public:
 	enum class Stage
 	{
-		Vertex,
-		Fragment
+		eVERTEX,
+		eFRAGMENT
 	};
 
 	// Decodes the module. Returns null and fills `error` on unsupported SPIR-V.
-	static std::shared_ptr<Program> Load(const std::vector<uint32_t>& spirv, std::string& error);
+	static std::shared_ptr<Program> Load(const std::vector<u32>& inSpirv, std::string& outError);
 
-	Stage stage = Stage::Vertex;
-	std::vector<Interface> inputs;  // by location
-	std::vector<Interface> outputs; // by location
+	Stage Stage = Stage::eVERTEX;
+	std::vector<Interface> Inputs;  // by location
+	std::vector<Interface> Outputs; // by location
 	// Builtins: memory offset or UINT32_MAX when unused.
-	uint32_t position = UINT32_MAX;    // gl_Position (vec4 out)
-	uint32_t fragCoord = UINT32_MAX;   // gl_FragCoord (vec4 in)
-	uint32_t frontFacing = UINT32_MAX; // gl_FrontFacing (bool in)
-	uint32_t vertexIndex = UINT32_MAX; // gl_VertexIndex (int in)
-	uint32_t instanceIndex = UINT32_MAX;
-	uint32_t fragDepth = UINT32_MAX; // gl_FragDepth (float out)
-	bool canDiscard = false;         // has discard / demote
-	bool isEmpty = false;            // no instruction but return: fragment work can be skipped
+	u32 Position = UINT32_MAX;    // gl_Position (vec4 out)
+	u32 FragCoord = UINT32_MAX;   // gl_FragCoord (vec4 in)
+	u32 FrontFacing = UINT32_MAX; // gl_FrontFacing (bool in)
+	u32 VertexIndex = UINT32_MAX; // gl_VertexIndex (int in)
+	u32 InstanceIndex = UINT32_MAX;
+	u32 FragDepth = UINT32_MAX; // gl_FragDepth (float out)
+	bool CanDiscard = false;    // has discard / demote
+	bool IsEmpty = false;       // no instruction but return: fragment work can be skipped
 
 	struct Impl;
-	std::shared_ptr<Impl> impl;
+	std::shared_ptr<Impl> Data;
 };
 
 // Per-thread execution state of one Program. Reused across runs (constants stay loaded).
 class Invocation
 {
 public:
-	explicit Invocation(std::shared_ptr<const Program> program);
+	explicit Invocation(std::shared_ptr<const Program> inProgram);
 	~Invocation();
 	Invocation(const Invocation&) = delete;
 	Invocation& operator=(const Invocation&) = delete;
 
-	const Program& GetProgram() const { return *m_program; }
+	const Program& GetProgram() const { return *Source; }
 
-	// Stage memory (inputs, outputs, builtins): scalar s of lane l is Memory()[s * kLanes + l].
-	Word* Memory() { return m_memory.data(); }
-	Word& At(uint32_t scalar, int lane) { return m_memory[size_t(scalar) * kLanes + lane]; }
+	// Stage memory (inputs, outputs, builtins): scalar s of lane l is Memory()[s * kLANES + l].
+	Word* Memory() { return MemoryWords.data(); }
+	Word& At(u32 inScalar, int inLane) { return MemoryWords[usize(inScalar) * kLANES + inLane]; }
 
 	// Runs main() for the lanes in `laneMask` (bit per lane). Returns the mask of lanes that
 	// discarded (demote/kill).
-	uint32_t Run(const Resources& resources, uint32_t laneMask);
+	u32 Run(const Resources& inResources, u32 inLaneMask);
 
 private:
-	std::shared_ptr<const Program> m_program;
-	std::vector<Word> m_regs;
-	std::vector<Word> m_memory;
-	std::vector<Word> m_phiTemp;
+	std::shared_ptr<const Program> Source;
+	std::vector<Word> Regs;
+	std::vector<Word> MemoryWords;
+	std::vector<Word> PhiTemp;
 };
 
 } // namespace sw

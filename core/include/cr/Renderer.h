@@ -22,13 +22,13 @@ public:
 
 	virtual bool Init() = 0;
 	// The scene must outlive the renderer (lights and transforms are read every frame).
-	virtual void SetScene(const Scene& scene) = 0;
-	virtual void Render(const Camera& camera) = 0;
+	virtual void SetScene(const Scene& inScene) = 0;
+	virtual void Render(const Camera& inCamera) = 0;
 	// Extra text for the window title (e.g. sample count); empty for none.
 	virtual std::string Status() const { return {}; }
 };
 
 // The kernel's own renderer if it has one, otherwise a ForwardRenderer.
-CR_API std::unique_ptr<IRenderer> CreateRenderer(IRenderDevice& device);
+CR_API std::unique_ptr<IRenderer> CreateRenderer(IRenderDevice& inDevice);
 
 } // namespace cr

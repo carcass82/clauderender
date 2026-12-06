@@ -4,6 +4,7 @@
 #include <cr/Log.h>
 #include <cr/Plugin.h>
 #include <cr/RenderDevice.h>
+#include <cr/Types.h>
 
 #include <GL/glew.h>
 
@@ -19,124 +20,123 @@ using namespace cr;
 
 struct GLBuffer
 {
-	GLuint id = 0;
-	size_t size = 0;
+	GLuint Id = 0;
+	usize Size = 0;
 };
 
 struct GLTexture
 {
-	GLuint id = 0;
-	GLenum target = GL_TEXTURE_2D;
-	TextureDesc desc; // data pointer is not kept
+	GLuint Id = 0;
+	GLenum Target = GL_TEXTURE_2D;
+	TextureDesc Desc; // data pointer is not kept
 };
 
 struct GLPipeline
 {
-	PipelineDesc desc;
-	GLuint program = 0;
-	GLuint vao = 0;
+	PipelineDesc Desc;
+	GLuint Program = 0;
+	GLuint Vao = 0;
 };
 
 struct GLFramebuffer
 {
-	GLuint id = 0;
-	int width = 0;
-	int height = 0;
+	GLuint Id = 0;
+	int Width = 0;
+	int Height = 0;
 };
 
 struct FormatInfo
 {
-	GLenum internal, format, type;
+	GLenum Internal, Format, Type;
 };
 
-FormatInfo ToGL(Format f)
+FormatInfo ToGL(Format inF)
 {
-	switch (f)
+	switch (inF)
 	{
-	case Format::R8:
+	case Format::eR8:
 		return {GL_R8, GL_RED, GL_UNSIGNED_BYTE};
-	case Format::RG8:
+	case Format::eR_G8:
 		return {GL_RG8, GL_RG, GL_UNSIGNED_BYTE};
-	case Format::RGBA8:
+	case Format::eRGB_A8:
 		return {GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE};
-	case Format::RGBA8_sRGB:
+	case Format::eRGB_A8_S_RGB:
 		return {GL_SRGB8_ALPHA8, GL_RGBA, GL_UNSIGNED_BYTE};
-	case Format::R16F:
+	case Format::eR16_F:
 		return {GL_R16F, GL_RED, GL_HALF_FLOAT};
-	case Format::RG16F:
+	case Format::eR_G16_F:
 		return {GL_RG16F, GL_RG, GL_HALF_FLOAT};
-	case Format::RGBA16F:
+	case Format::eRGB_A16_F:
 		return {GL_RGBA16F, GL_RGBA, GL_HALF_FLOAT};
-	case Format::R32F:
+	case Format::eR32_F:
 		return {GL_R32F, GL_RED, GL_FLOAT};
-	case Format::RG32F:
+	case Format::eR_G32_F:
 		return {GL_RG32F, GL_RG, GL_FLOAT};
-	case Format::RGBA32F:
+	case Format::eRGB_A32_F:
 		return {GL_RGBA32F, GL_RGBA, GL_FLOAT};
-	case Format::R32UI:
+	case Format::eR32_UI:
 		return {GL_R32UI, GL_RED_INTEGER, GL_UNSIGNED_INT};
-	case Format::Depth32F:
+	case Format::eDEPTH32_F:
 		return {GL_DEPTH_COMPONENT32F, GL_DEPTH_COMPONENT, GL_FLOAT};
-	case Format::Depth24Stencil8:
+	case Format::eDEPTH24_STENCIL8:
 		return {GL_DEPTH24_STENCIL8, GL_DEPTH_STENCIL, GL_UNSIGNED_INT_24_8};
 	default:
 		return {GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE};
 	}
 }
 
-GLenum ToGL(CompareOp op)
+GLenum ToGL(CompareOp inOp)
 {
-	constexpr GLenum table[]
-	    = {GL_NEVER, GL_LESS, GL_LEQUAL, GL_EQUAL, GL_GEQUAL, GL_GREATER, GL_NOTEQUAL, GL_ALWAYS};
-	return table[int(op)];
+	constexpr GLenum kTABLE[] = {GL_NEVER, GL_LESS, GL_LEQUAL, GL_EQUAL, GL_GEQUAL, GL_GREATER, GL_NOTEQUAL, GL_ALWAYS};
+	return kTABLE[int(inOp)];
 }
 
-GLenum ToGL(AddressMode mode)
+GLenum ToGL(AddressMode inMode)
 {
-	constexpr GLenum table[] = {GL_REPEAT, GL_CLAMP_TO_EDGE, GL_CLAMP_TO_BORDER, GL_MIRRORED_REPEAT};
-	return table[int(mode)];
+	constexpr GLenum kTABLE[] = {GL_REPEAT, GL_CLAMP_TO_EDGE, GL_CLAMP_TO_BORDER, GL_MIRRORED_REPEAT};
+	return kTABLE[int(inMode)];
 }
 
-GLenum ToGL(PrimitiveType p)
+GLenum ToGL(PrimitiveType inP)
 {
-	constexpr GLenum table[] = {GL_TRIANGLES, GL_LINES, GL_POINTS};
-	return table[int(p)];
+	constexpr GLenum kTABLE[] = {GL_TRIANGLES, GL_LINES, GL_POINTS};
+	return kTABLE[int(inP)];
 }
 
-void SetLabel(GLenum type, GLuint id, const std::string& name)
+void SetLabel(GLenum inType, GLuint inId, const std::string& inName)
 {
-	if (!name.empty())
+	if (!inName.empty())
 	{
-		glObjectLabel(type, id, GLsizei(name.size()), name.c_str());
+		glObjectLabel(inType, inId, GLsizei(inName.size()), inName.c_str());
 	}
 }
 
 void GLAPIENTRY DebugCallback(GLenum /*source*/,
-                              GLenum type,
-                              GLuint id,
-                              GLenum severity,
+                              GLenum inType,
+                              GLuint inId,
+                              GLenum inSeverity,
                               GLsizei /*length*/,
-                              const GLchar* message,
+                              const GLchar* inMessage,
                               const void* /*user*/)
 {
-	if (severity == GL_DEBUG_SEVERITY_NOTIFICATION)
+	if (inSeverity == GL_DEBUG_SEVERITY_NOTIFICATION)
 	{
 		return;
 	}
-	if (type == GL_DEBUG_TYPE_ERROR)
+	if (inType == GL_DEBUG_TYPE_ERROR)
 	{
-		LogError("GL [{}]: {}", id, message);
+		LogError("GL [{}]: {}", inId, inMessage);
 	}
 	else
 	{
-		LogWarning("GL [{}]: {}", id, message);
+		LogWarning("GL [{}]: {}", inId, inMessage);
 	}
 }
 
-GLuint CompileStage(GLenum stage, const std::string& source, const std::string& name)
+GLuint CompileStage(GLenum inStage, const std::string& inSource, const std::string& inName)
 {
-	GLuint shader = glCreateShader(stage);
-	const char* text = source.c_str();
+	GLuint shader = glCreateShader(inStage);
+	const char* text = inSource.c_str();
 	glShaderSource(shader, 1, &text, nullptr);
 	glCompileShader(shader);
 	GLint ok = 0;
@@ -145,10 +145,10 @@ GLuint CompileStage(GLenum stage, const std::string& source, const std::string& 
 	{
 		char log[4096];
 		glGetShaderInfoLog(shader, sizeof(log), nullptr, log);
-		const char* kind = stage == GL_VERTEX_SHADER     ? "vertex"
-		                   : stage == GL_FRAGMENT_SHADER ? "fragment"
-		                                                 : "compute";
-		LogError("Shader '{}' ({}) compile error:\n{}", name, kind, log);
+		const char* kind = inStage == GL_VERTEX_SHADER     ? "vertex"
+		                   : inStage == GL_FRAGMENT_SHADER ? "fragment"
+		                                                   : "compute";
+		LogError("Shader '{}' ({}) compile error:\n{}", inName, kind, log);
 		glDeleteShader(shader);
 		return 0;
 	}
@@ -158,12 +158,12 @@ GLuint CompileStage(GLenum stage, const std::string& source, const std::string& 
 class GLDevice final : public IRenderDevice
 {
 public:
-	GraphicsApi RequiredApi() const override { return GraphicsApi::OpenGL; }
+	GraphicsApi RequiredApi() const override { return GraphicsApi::eOPEN_GL; }
 
-	bool Init(IWindow& window, const DeviceOptions& options) override
+	bool Init(IWindow& inWindow, const DeviceOptions& inOptions) override
 	{
-		const bool debug = options.debug;
-		m_window = &window;
+		const bool debug = inOptions.Debug;
+		Window = &inWindow;
 		glewExperimental = GL_TRUE;
 		GLenum err = glewInit();
 		// A GLX-built GLEW reports "no GLX display" under Wayland/EGL, but the GL entry points are loaded.
@@ -179,8 +179,7 @@ public:
 		glGetIntegerv(GL_MINOR_VERSION, &minor);
 		if (major < 4 || (major == 4 && minor < 5))
 		{
-			LogError("OpenGL 4.5 is required, got {}",
-			         reinterpret_cast<const char*>(glGetString(GL_VERSION)));
+			LogError("OpenGL 4.5 is required, got {}", reinterpret_cast<const char*>(glGetString(GL_VERSION)));
 			return false;
 		}
 
@@ -191,13 +190,12 @@ public:
 			glDebugMessageCallback(DebugCallback, nullptr);
 		}
 
-		m_caps.apiName = std::string("OpenGL ")
-		                 + reinterpret_cast<const char*>(glGetString(GL_VERSION));
-		m_caps.deviceName = reinterpret_cast<const char*>(glGetString(GL_RENDERER));
-		m_caps.rasterization = true;
-		m_caps.computeShaders = true;
-		glGetIntegerv(GL_MAX_TEXTURE_SIZE, &m_caps.maxTextureSize);
-		m_anisotropy = GLEW_ARB_texture_filter_anisotropic || GLEW_EXT_texture_filter_anisotropic;
+		CapsInfo.ApiName = std::string("OpenGL ") + reinterpret_cast<const char*>(glGetString(GL_VERSION));
+		CapsInfo.DeviceName = reinterpret_cast<const char*>(glGetString(GL_RENDERER));
+		CapsInfo.Rasterization = true;
+		CapsInfo.ComputeShaders = true;
+		glGetIntegerv(GL_MAX_TEXTURE_SIZE, &CapsInfo.MaxTextureSize);
+		Anisotropy = GLEW_ARB_texture_filter_anisotropic || GLEW_EXT_texture_filter_anisotropic;
 
 		glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
 		glPixelStorei(GL_PACK_ALIGNMENT, 1);
@@ -207,185 +205,178 @@ public:
 
 	void Shutdown() override
 	{
-		m_buffers.ForEach([](GLBuffer& b) { glDeleteBuffers(1, &b.id); });
-		m_textures.ForEach([](GLTexture& t) { glDeleteTextures(1, &t.id); });
-		m_samplers.ForEach([](GLuint& s) { glDeleteSamplers(1, &s); });
-		m_shaders.ForEach([](GLuint& p) { glDeleteProgram(p); });
-		m_pipelines.ForEach([](GLPipeline& p) { glDeleteVertexArrays(1, &p.vao); });
-		m_framebuffers.ForEach([](GLFramebuffer& f) { glDeleteFramebuffers(1, &f.id); });
-		m_buffers = {};
-		m_textures = {};
-		m_samplers = {};
-		m_shaders = {};
-		m_pipelines = {};
-		m_framebuffers = {};
+		Buffers.ForEach([](GLBuffer& inB) { glDeleteBuffers(1, &inB.Id); });
+		Textures.ForEach([](GLTexture& inT) { glDeleteTextures(1, &inT.Id); });
+		Samplers.ForEach([](GLuint& inS) { glDeleteSamplers(1, &inS); });
+		Shaders.ForEach([](GLuint& inP) { glDeleteProgram(inP); });
+		Pipelines.ForEach([](GLPipeline& inP) { glDeleteVertexArrays(1, &inP.Vao); });
+		Framebuffers.ForEach([](GLFramebuffer& inF) { glDeleteFramebuffers(1, &inF.Id); });
+		Buffers = {};
+		Textures = {};
+		Samplers = {};
+		Shaders = {};
+		Pipelines = {};
+		Framebuffers = {};
 	}
 
-	const DeviceCaps& Caps() const override { return m_caps; }
+	const DeviceCaps& Caps() const override { return CapsInfo; }
 	std::string ShaderLanguage() const override { return "glsl"; }
 
 	// --- Buffers ---------------------------------------------------------------------------------
 
-	BufferHandle CreateBuffer(const BufferDesc& desc) override
+	BufferHandle CreateBuffer(const BufferDesc& inDesc) override
 	{
 		GLBuffer buffer;
-		buffer.size = desc.size;
-		glCreateBuffers(1, &buffer.id);
-		glNamedBufferStorage(buffer.id, GLsizeiptr(desc.size), desc.data, GL_DYNAMIC_STORAGE_BIT);
-		SetLabel(GL_BUFFER, buffer.id, desc.debugName);
-		return {m_buffers.Add(buffer)};
+		buffer.Size = inDesc.Size;
+		glCreateBuffers(1, &buffer.Id);
+		glNamedBufferStorage(buffer.Id, GLsizeiptr(inDesc.Size), inDesc.Data, GL_DYNAMIC_STORAGE_BIT);
+		SetLabel(GL_BUFFER, buffer.Id, inDesc.DebugName);
+		return {Buffers.Add(buffer)};
 	}
 
-	void UpdateBuffer(BufferHandle handle, const void* data, size_t size, size_t offset) override
+	void UpdateBuffer(BufferHandle inHandle, const void* inData, usize inSize, usize inOffset) override
 	{
-		if (GLBuffer* b = m_buffers.Get(handle.id))
+		if (GLBuffer* b = Buffers.Get(inHandle.Id))
 		{
-			glNamedBufferSubData(b->id, GLintptr(offset), GLsizeiptr(size), data);
+			glNamedBufferSubData(b->Id, GLintptr(inOffset), GLsizeiptr(inSize), inData);
 		}
 	}
 
-	void DestroyBuffer(BufferHandle handle) override
+	void DestroyBuffer(BufferHandle inHandle) override
 	{
-		if (GLBuffer* b = m_buffers.Get(handle.id))
+		if (GLBuffer* b = Buffers.Get(inHandle.Id))
 		{
-			glDeleteBuffers(1, &b->id);
+			glDeleteBuffers(1, &b->Id);
 		}
-		m_buffers.Remove(handle.id);
+		Buffers.Remove(inHandle.Id);
 	}
 
 	// --- Textures --------------------------------------------------------------------------------
 
-	TextureHandle CreateTexture(const TextureDesc& desc) override
+	TextureHandle CreateTexture(const TextureDesc& inDesc) override
 	{
 		GLTexture tex;
-		tex.desc = desc;
-		tex.desc.data = nullptr;
-		if (tex.desc.mipLevels <= 0)
+		tex.Desc = inDesc;
+		tex.Desc.Data = nullptr;
+		if (tex.Desc.MipLevels <= 0)
 		{
-			tex.desc.mipLevels = int(std::bit_width(unsigned(std::max(desc.width, desc.height))));
+			tex.Desc.MipLevels = int(std::bit_width(unsigned(std::max(inDesc.Width, inDesc.Height))));
 		}
-		tex.target = desc.type == TextureType::Cube         ? GL_TEXTURE_CUBE_MAP
-		             : desc.type == TextureType::Tex2DArray ? GL_TEXTURE_2D_ARRAY
-		                                                    : GL_TEXTURE_2D;
-		FormatInfo f = ToGL(desc.format);
-		glCreateTextures(tex.target, 1, &tex.id);
-		if (tex.target == GL_TEXTURE_2D_ARRAY)
+		tex.Target = inDesc.Type == TextureType::eCUBE           ? GL_TEXTURE_CUBE_MAP
+		             : inDesc.Type == TextureType::eTEX2_D_ARRAY ? GL_TEXTURE_2D_ARRAY
+		                                                         : GL_TEXTURE_2D;
+		FormatInfo f = ToGL(inDesc.Format);
+		glCreateTextures(tex.Target, 1, &tex.Id);
+		if (tex.Target == GL_TEXTURE_2D_ARRAY)
 		{
-			glTextureStorage3D(tex.id,
-			                   tex.desc.mipLevels,
-			                   f.internal,
-			                   desc.width,
-			                   desc.height,
-			                   desc.layers);
+			glTextureStorage3D(tex.Id, tex.Desc.MipLevels, f.Internal, inDesc.Width, inDesc.Height, inDesc.Layers);
 		}
 		else
 		{
-			glTextureStorage2D(tex.id, tex.desc.mipLevels, f.internal, desc.width, desc.height);
+			glTextureStorage2D(tex.Id, tex.Desc.MipLevels, f.Internal, inDesc.Width, inDesc.Height);
 		}
-		SetLabel(GL_TEXTURE, tex.id, desc.debugName);
+		SetLabel(GL_TEXTURE, tex.Id, inDesc.DebugName);
 
-		TextureHandle handle{m_textures.Add(tex)};
-		if (desc.data)
+		TextureHandle handle{Textures.Add(tex)};
+		if (inDesc.Data)
 		{
-			UpdateTexture(handle, desc.data, 0, 0);
+			UpdateTexture(handle, inDesc.Data, 0, 0);
 		}
 		return handle;
 	}
 
-	void UpdateTexture(TextureHandle handle, const void* data, int mip, int layer) override
+	void UpdateTexture(TextureHandle inHandle, const void* inData, int inMip, int inLayer) override
 	{
-		GLTexture* tex = m_textures.Get(handle.id);
+		GLTexture* tex = Textures.Get(inHandle.Id);
 		if (!tex)
 		{
 			return;
 		}
-		FormatInfo f = ToGL(tex->desc.format);
-		int w = std::max(1, tex->desc.width >> mip);
-		int h = std::max(1, tex->desc.height >> mip);
-		if (tex->target == GL_TEXTURE_2D)
+		FormatInfo f = ToGL(tex->Desc.Format);
+		int w = std::max(1, tex->Desc.Width >> inMip);
+		int h = std::max(1, tex->Desc.Height >> inMip);
+		if (tex->Target == GL_TEXTURE_2D)
 		{
-			glTextureSubImage2D(tex->id, mip, 0, 0, w, h, f.format, f.type, data);
+			glTextureSubImage2D(tex->Id, inMip, 0, 0, w, h, f.Format, f.Type, inData);
 		}
 		else // arrays and cube maps: layer / face is the z offset
 		{
-			glTextureSubImage3D(tex->id, mip, 0, 0, layer, w, h, 1, f.format, f.type, data);
+			glTextureSubImage3D(tex->Id, inMip, 0, 0, inLayer, w, h, 1, f.Format, f.Type, inData);
 		}
 	}
 
-	void GenerateMips(TextureHandle handle) override
+	void GenerateMips(TextureHandle inHandle) override
 	{
-		if (GLTexture* tex = m_textures.Get(handle.id); tex && tex->desc.mipLevels > 1)
+		if (GLTexture* tex = Textures.Get(inHandle.Id); tex && tex->Desc.MipLevels > 1)
 		{
-			glGenerateTextureMipmap(tex->id);
+			glGenerateTextureMipmap(tex->Id);
 		}
 	}
 
-	void DestroyTexture(TextureHandle handle) override
+	void DestroyTexture(TextureHandle inHandle) override
 	{
-		if (GLTexture* t = m_textures.Get(handle.id))
+		if (GLTexture* t = Textures.Get(inHandle.Id))
 		{
-			glDeleteTextures(1, &t->id);
+			glDeleteTextures(1, &t->Id);
 		}
-		m_textures.Remove(handle.id);
+		Textures.Remove(inHandle.Id);
 	}
 
-	SamplerHandle CreateSampler(const SamplerDesc& desc) override
+	SamplerHandle CreateSampler(const SamplerDesc& inDesc) override
 	{
 		GLuint s = 0;
 		glCreateSamplers(1, &s);
-		GLenum minFilter = desc.minFilter == Filter::Linear
-		                       ? (desc.mipmaps ? GL_LINEAR_MIPMAP_LINEAR : GL_LINEAR)
-		                       : (desc.mipmaps ? GL_NEAREST_MIPMAP_NEAREST : GL_NEAREST);
+		GLenum minFilter = inDesc.MinFilter == Filter::eLINEAR
+		                       ? (inDesc.Mipmaps ? GL_LINEAR_MIPMAP_LINEAR : GL_LINEAR)
+		                       : (inDesc.Mipmaps ? GL_NEAREST_MIPMAP_NEAREST : GL_NEAREST);
 		glSamplerParameteri(s, GL_TEXTURE_MIN_FILTER, GLint(minFilter));
-		glSamplerParameteri(s,
-		                    GL_TEXTURE_MAG_FILTER,
-		                    desc.magFilter == Filter::Linear ? GL_LINEAR : GL_NEAREST);
+		glSamplerParameteri(s, GL_TEXTURE_MAG_FILTER, inDesc.MagFilter == Filter::eLINEAR ? GL_LINEAR : GL_NEAREST);
 		for (GLenum axis : {GL_TEXTURE_WRAP_S, GL_TEXTURE_WRAP_T, GL_TEXTURE_WRAP_R})
 		{
-			glSamplerParameteri(s, axis, GLint(ToGL(desc.address)));
+			glSamplerParameteri(s, axis, GLint(ToGL(inDesc.Address)));
 		}
-		glSamplerParameterfv(s, GL_TEXTURE_BORDER_COLOR, &desc.borderColor.x);
-		if (m_anisotropy && desc.maxAnisotropy > 1.0f)
+		glSamplerParameterfv(s, GL_TEXTURE_BORDER_COLOR, &inDesc.BorderColor.x);
+		if (Anisotropy && inDesc.MaxAnisotropy > 1.0f)
 		{
-			glSamplerParameterf(s, GL_TEXTURE_MAX_ANISOTROPY_EXT, desc.maxAnisotropy);
+			glSamplerParameterf(s, GL_TEXTURE_MAX_ANISOTROPY_EXT, inDesc.MaxAnisotropy);
 		}
-		if (desc.compare)
+		if (inDesc.Compare)
 		{
 			glSamplerParameteri(s, GL_TEXTURE_COMPARE_MODE, GL_COMPARE_REF_TO_TEXTURE);
-			glSamplerParameteri(s, GL_TEXTURE_COMPARE_FUNC, GLint(ToGL(desc.compareOp)));
+			glSamplerParameteri(s, GL_TEXTURE_COMPARE_FUNC, GLint(ToGL(inDesc.CompareOp)));
 		}
-		return {m_samplers.Add(s)};
+		return {Samplers.Add(s)};
 	}
 
-	void DestroySampler(SamplerHandle handle) override
+	void DestroySampler(SamplerHandle inHandle) override
 	{
-		if (GLuint* s = m_samplers.Get(handle.id))
+		if (GLuint* s = Samplers.Get(inHandle.Id))
 		{
 			glDeleteSamplers(1, s);
 		}
-		m_samplers.Remove(handle.id);
+		Samplers.Remove(inHandle.Id);
 	}
 
 	// --- Shaders and pipelines ---------------------------------------------------------------------
 
-	ShaderHandle CreateShader(const ShaderDesc& desc) override
+	ShaderHandle CreateShader(const ShaderDesc& inDesc) override
 	{
 		std::vector<GLuint> stages;
-		auto add = [&](GLenum stage, const std::string& src)
+		auto add = [&](GLenum inStage, const std::string& inSrc)
 		{
-			if (src.empty())
+			if (inSrc.empty())
 			{
 				return true;
 			}
-			GLuint s = CompileStage(stage, src, desc.debugName);
+			GLuint s = CompileStage(inStage, inSrc, inDesc.DebugName);
 			if (s)
 			{
 				stages.push_back(s);
 			}
 			return s != 0;
 		};
-		bool ok = add(GL_VERTEX_SHADER, desc.vertex) && add(GL_FRAGMENT_SHADER, desc.fragment)
-		          && add(GL_COMPUTE_SHADER, desc.compute);
+		bool ok = add(GL_VERTEX_SHADER, inDesc.Vertex) && add(GL_FRAGMENT_SHADER, inDesc.Fragment)
+		          && add(GL_COMPUTE_SHADER, inDesc.Compute);
 
 		GLuint program = 0;
 		if (ok)
@@ -402,7 +393,7 @@ public:
 			{
 				char log[4096];
 				glGetProgramInfoLog(program, sizeof(log), nullptr, log);
-				LogError("Shader '{}' link error:\n{}", desc.debugName, log);
+				LogError("Shader '{}' link error:\n{}", inDesc.DebugName, log);
 				glDeleteProgram(program);
 				program = 0;
 			}
@@ -415,164 +406,153 @@ public:
 		{
 			return {};
 		}
-		SetLabel(GL_PROGRAM, program, desc.debugName);
-		return {m_shaders.Add(program)};
+		SetLabel(GL_PROGRAM, program, inDesc.DebugName);
+		return {Shaders.Add(program)};
 	}
 
-	void DestroyShader(ShaderHandle handle) override
+	void DestroyShader(ShaderHandle inHandle) override
 	{
-		if (GLuint* p = m_shaders.Get(handle.id))
+		if (GLuint* p = Shaders.Get(inHandle.Id))
 		{
 			glDeleteProgram(*p);
 		}
-		m_shaders.Remove(handle.id);
+		Shaders.Remove(inHandle.Id);
 	}
 
-	PipelineHandle CreatePipeline(const PipelineDesc& desc) override
+	PipelineHandle CreatePipeline(const PipelineDesc& inDesc) override
 	{
-		GLuint* program = m_shaders.Get(desc.shader.id);
+		GLuint* program = Shaders.Get(inDesc.Shader.Id);
 		if (!program)
 		{
-			LogError("Pipeline '{}': invalid shader", desc.debugName);
+			LogError("Pipeline '{}': invalid shader", inDesc.DebugName);
 			return {};
 		}
 		GLPipeline p;
-		p.desc = desc;
-		p.program = *program;
+		p.Desc = inDesc;
+		p.Program = *program;
 		// The VAO holds the vertex format; buffers are attached at draw time to binding 0.
-		glCreateVertexArrays(1, &p.vao);
-		for (const VertexAttribute& a : desc.vertexLayout.attributes)
+		glCreateVertexArrays(1, &p.Vao);
+		for (const VertexAttribute& a : inDesc.VertexLayout.Attributes)
 		{
-			glEnableVertexArrayAttrib(p.vao, a.location);
-			glVertexArrayAttribFormat(p.vao,
-			                          a.location,
-			                          int(a.format) + 1,
-			                          GL_FLOAT,
-			                          GL_FALSE,
-			                          a.offset);
-			glVertexArrayAttribBinding(p.vao, a.location, 0);
+			glEnableVertexArrayAttrib(p.Vao, a.Location);
+			glVertexArrayAttribFormat(p.Vao, a.Location, int(a.Format) + 1, GL_FLOAT, GL_FALSE, a.Offset);
+			glVertexArrayAttribBinding(p.Vao, a.Location, 0);
 		}
-		SetLabel(GL_VERTEX_ARRAY, p.vao, desc.debugName);
-		return {m_pipelines.Add(p)};
+		SetLabel(GL_VERTEX_ARRAY, p.Vao, inDesc.DebugName);
+		return {Pipelines.Add(p)};
 	}
 
-	void DestroyPipeline(PipelineHandle handle) override
+	void DestroyPipeline(PipelineHandle inHandle) override
 	{
-		if (GLPipeline* p = m_pipelines.Get(handle.id))
+		if (GLPipeline* p = Pipelines.Get(inHandle.Id))
 		{
-			glDeleteVertexArrays(1, &p->vao);
+			glDeleteVertexArrays(1, &p->Vao);
 		}
-		m_pipelines.Remove(handle.id);
+		Pipelines.Remove(inHandle.Id);
 	}
 
-	FramebufferHandle CreateFramebuffer(const FramebufferDesc& desc) override
+	FramebufferHandle CreateFramebuffer(const FramebufferDesc& inDesc) override
 	{
 		GLFramebuffer fb;
-		glCreateFramebuffers(1, &fb.id);
-		auto attach = [&](GLenum attachment, TextureHandle handle, int layer)
+		glCreateFramebuffers(1, &fb.Id);
+		auto attach = [&](GLenum inAttachment, TextureHandle inHandle, int inLayer)
 		{
-			GLTexture* tex = m_textures.Get(handle.id);
+			GLTexture* tex = Textures.Get(inHandle.Id);
 			if (!tex)
 			{
 				return;
 			}
-			if (layer >= 0)
+			if (inLayer >= 0)
 			{
-				glNamedFramebufferTextureLayer(fb.id, attachment, tex->id, 0, layer);
+				glNamedFramebufferTextureLayer(fb.Id, inAttachment, tex->Id, 0, inLayer);
 			}
 			else
 			{
-				glNamedFramebufferTexture(fb.id, attachment, tex->id, 0);
+				glNamedFramebufferTexture(fb.Id, inAttachment, tex->Id, 0);
 			}
-			fb.width = tex->desc.width;
-			fb.height = tex->desc.height;
+			fb.Width = tex->Desc.Width;
+			fb.Height = tex->Desc.Height;
 		};
 		std::vector<GLenum> drawBuffers;
-		for (size_t i = 0; i < desc.colors.size(); ++i)
+		for (usize i = 0; i < inDesc.Colors.size(); ++i)
 		{
-			attach(GLenum(GL_COLOR_ATTACHMENT0 + i), desc.colors[i], -1);
+			attach(GLenum(GL_COLOR_ATTACHMENT0 + i), inDesc.Colors[i], -1);
 			drawBuffers.push_back(GLenum(GL_COLOR_ATTACHMENT0 + i));
 		}
-		if (desc.depth)
+		if (inDesc.Depth)
 		{
-			GLTexture* tex = m_textures.Get(desc.depth.id);
-			bool stencil = tex && tex->desc.format == Format::Depth24Stencil8;
-			attach(stencil ? GL_DEPTH_STENCIL_ATTACHMENT : GL_DEPTH_ATTACHMENT,
-			       desc.depth,
-			       desc.depthLayer);
+			GLTexture* tex = Textures.Get(inDesc.Depth.Id);
+			bool stencil = tex && tex->Desc.Format == Format::eDEPTH24_STENCIL8;
+			attach(stencil ? GL_DEPTH_STENCIL_ATTACHMENT : GL_DEPTH_ATTACHMENT, inDesc.Depth, inDesc.DepthLayer);
 		}
 		if (drawBuffers.empty())
 		{
-			glNamedFramebufferDrawBuffer(fb.id, GL_NONE);
+			glNamedFramebufferDrawBuffer(fb.Id, GL_NONE);
 		}
 		else
 		{
-			glNamedFramebufferDrawBuffers(fb.id, GLsizei(drawBuffers.size()), drawBuffers.data());
+			glNamedFramebufferDrawBuffers(fb.Id, GLsizei(drawBuffers.size()), drawBuffers.data());
 		}
 
-		GLenum status = glCheckNamedFramebufferStatus(fb.id, GL_FRAMEBUFFER);
+		GLenum status = glCheckNamedFramebufferStatus(fb.Id, GL_FRAMEBUFFER);
 		if (status != GL_FRAMEBUFFER_COMPLETE)
 		{
-			LogError("Framebuffer '{}' incomplete (0x{:x})", desc.debugName, status);
-			glDeleteFramebuffers(1, &fb.id);
+			LogError("Framebuffer '{}' incomplete (0x{:x})", inDesc.DebugName, status);
+			glDeleteFramebuffers(1, &fb.Id);
 			return {};
 		}
-		SetLabel(GL_FRAMEBUFFER, fb.id, desc.debugName);
-		return {m_framebuffers.Add(fb)};
+		SetLabel(GL_FRAMEBUFFER, fb.Id, inDesc.DebugName);
+		return {Framebuffers.Add(fb)};
 	}
 
-	void DestroyFramebuffer(FramebufferHandle handle) override
+	void DestroyFramebuffer(FramebufferHandle inHandle) override
 	{
-		if (GLFramebuffer* f = m_framebuffers.Get(handle.id))
+		if (GLFramebuffer* f = Framebuffers.Get(inHandle.Id))
 		{
-			glDeleteFramebuffers(1, &f->id);
+			glDeleteFramebuffers(1, &f->Id);
 		}
-		m_framebuffers.Remove(handle.id);
+		Framebuffers.Remove(inHandle.Id);
 	}
 
 	// --- Frame -------------------------------------------------------------------------------------
 
 	void BeginFrame() override {}
 
-	void EndFrame() override { m_window->SwapBuffers(); }
+	void EndFrame() override { Window->SwapBuffers(); }
 
-	glm::ivec2 BackbufferSize() const override { return m_window->GetFramebufferSize(); }
+	glm::ivec2 BackbufferSize() const override { return Window->GetFramebufferSize(); }
 
-	void BeginPass(const PassDesc& pass) override
+	void BeginPass(const PassDesc& inPass) override
 	{
-		if (!pass.debugName.empty())
+		if (!inPass.DebugName.empty())
 		{
-			glPushDebugGroup(GL_DEBUG_SOURCE_APPLICATION,
-			                 0,
-			                 GLsizei(pass.debugName.size()),
-			                 pass.debugName.c_str());
+			glPushDebugGroup(GL_DEBUG_SOURCE_APPLICATION, 0, GLsizei(inPass.DebugName.size()), inPass.DebugName.c_str());
 		}
-		m_inDebugGroup = !pass.debugName.empty();
+		InDebugGroup = !inPass.DebugName.empty();
 
 		GLuint fbo = 0;
 		glm::ivec2 size = BackbufferSize();
-		if (GLFramebuffer* fb = m_framebuffers.Get(pass.framebuffer.id))
+		if (GLFramebuffer* fb = Framebuffers.Get(inPass.Framebuffer.Id))
 		{
-			fbo = fb->id;
-			size = {fb->width, fb->height};
+			fbo = fb->Id;
+			size = {fb->Width, fb->Height};
 		}
 		glBindFramebuffer(GL_FRAMEBUFFER, fbo);
-		const Viewport& vp = pass.viewport;
-		glViewport(vp.x, vp.y, vp.width > 0 ? vp.width : size.x, vp.height > 0 ? vp.height : size.y);
+		const Viewport& vp = inPass.Viewport;
+		glViewport(vp.X, vp.Y, vp.Width > 0 ? vp.Width : size.x, vp.Height > 0 ? vp.Height : size.y);
 
 		// Clears obey the write masks: open them first.
-		if (pass.clearColor)
+		if (inPass.ClearColor)
 		{
 			glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-			glClearColor(pass.color.r, pass.color.g, pass.color.b, pass.color.a);
+			glClearColor(inPass.Color.r, inPass.Color.g, inPass.Color.b, inPass.Color.a);
 		}
-		if (pass.clearDepth)
+		if (inPass.ClearDepth)
 		{
 			glDepthMask(GL_TRUE);
-			glClearDepth(pass.depth);
+			glClearDepth(inPass.Depth);
 		}
-		GLbitfield bits = (pass.clearColor ? GL_COLOR_BUFFER_BIT : 0)
-		                  | (pass.clearDepth ? GL_DEPTH_BUFFER_BIT : 0);
+		GLbitfield bits = (inPass.ClearColor ? GL_COLOR_BUFFER_BIT : 0) | (inPass.ClearDepth ? GL_DEPTH_BUFFER_BIT : 0);
 		if (bits)
 		{
 			glClear(bits);
@@ -581,37 +561,37 @@ public:
 
 	void EndPass() override
 	{
-		if (m_inDebugGroup)
+		if (InDebugGroup)
 		{
 			glPopDebugGroup();
 		}
-		m_inDebugGroup = false;
+		InDebugGroup = false;
 	}
 
 	// --- Commands ----------------------------------------------------------------------------------
 
-	void SetPipeline(PipelineHandle handle) override
+	void SetPipeline(PipelineHandle inHandle) override
 	{
-		GLPipeline* p = m_pipelines.Get(handle.id);
+		GLPipeline* p = Pipelines.Get(inHandle.Id);
 		if (!p)
 		{
 			return;
 		}
-		m_pipelineId = handle.id;
-		const PipelineDesc& d = p->desc;
-		glUseProgram(p->program);
-		glBindVertexArray(p->vao);
+		PipelineId = inHandle.Id;
+		const PipelineDesc& d = p->Desc;
+		glUseProgram(p->Program);
+		glBindVertexArray(p->Vao);
 
-		if (d.cull == CullMode::None)
+		if (d.Cull == CullMode::eNONE)
 		{
 			glDisable(GL_CULL_FACE);
 		}
 		else
 		{
 			glEnable(GL_CULL_FACE);
-			glCullFace(d.cull == CullMode::Back ? GL_BACK : GL_FRONT);
+			glCullFace(d.Cull == CullMode::eBACK ? GL_BACK : GL_FRONT);
 		}
-		if (d.depthTest)
+		if (d.DepthTest)
 		{
 			glEnable(GL_DEPTH_TEST);
 		}
@@ -619,30 +599,30 @@ public:
 		{
 			glDisable(GL_DEPTH_TEST);
 		}
-		glDepthFunc(ToGL(d.depthCompare));
-		glDepthMask(d.depthWrite ? GL_TRUE : GL_FALSE);
-		GLboolean c = d.colorWrite ? GL_TRUE : GL_FALSE;
+		glDepthFunc(ToGL(d.DepthCompare));
+		glDepthMask(d.DepthWrite ? GL_TRUE : GL_FALSE);
+		GLboolean c = d.ColorWrite ? GL_TRUE : GL_FALSE;
 		glColorMask(c, c, c, c);
 
-		switch (d.blend)
+		switch (d.Blend)
 		{
-		case BlendMode::Opaque:
+		case BlendMode::eOPAQUE:
 			glDisable(GL_BLEND);
 			break;
-		case BlendMode::Alpha:
+		case BlendMode::eALPHA:
 			glEnable(GL_BLEND);
 			glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 			break;
-		case BlendMode::Additive:
+		case BlendMode::eADDITIVE:
 			glEnable(GL_BLEND);
 			glBlendFunc(GL_ONE, GL_ONE);
 			break;
 		}
 
-		if (d.depthBiasConstant != 0.0f || d.depthBiasSlope != 0.0f)
+		if (d.DepthBiasConstant != 0.0f || d.DepthBiasSlope != 0.0f)
 		{
 			glEnable(GL_POLYGON_OFFSET_FILL);
-			glPolygonOffset(d.depthBiasSlope, d.depthBiasConstant);
+			glPolygonOffset(d.DepthBiasSlope, d.DepthBiasConstant);
 		}
 		else
 		{
@@ -650,126 +630,119 @@ public:
 		}
 	}
 
-	void SetVertexBuffer(BufferHandle handle, size_t offset) override
+	void SetVertexBuffer(BufferHandle inHandle, usize inOffset) override
 	{
-		GLBuffer* b = m_buffers.Get(handle.id);
+		GLBuffer* b = Buffers.Get(inHandle.Id);
 		if (GLPipeline* p = CurrentPipeline(); b && p)
 		{
-			glVertexArrayVertexBuffer(p->vao,
-			                          0,
-			                          b->id,
-			                          GLintptr(offset),
-			                          GLsizei(p->desc.vertexLayout.stride));
+			glVertexArrayVertexBuffer(p->Vao, 0, b->Id, GLintptr(inOffset), GLsizei(p->Desc.VertexLayout.Stride));
 		}
 	}
 
-	void SetIndexBuffer(BufferHandle handle, IndexType type, size_t offset) override
+	void SetIndexBuffer(BufferHandle inHandle, IndexType inType, usize inOffset) override
 	{
-		GLBuffer* b = m_buffers.Get(handle.id);
+		GLBuffer* b = Buffers.Get(inHandle.Id);
 		GLPipeline* p = CurrentPipeline();
 		if (!b || !p)
 		{
 			return;
 		}
-		glVertexArrayElementBuffer(p->vao, b->id);
-		m_indexType = type;
-		m_indexOffset = offset;
+		glVertexArrayElementBuffer(p->Vao, b->Id);
+		IndexType = inType;
+		IndexOffset = inOffset;
 	}
 
-	void BindUniformBuffer(uint32_t slot, BufferHandle handle, size_t offset, size_t size) override
+	void BindUniformBuffer(u32 inSlot, BufferHandle inHandle, usize inOffset, usize inSize) override
 	{
-		BindRange(GL_UNIFORM_BUFFER, slot, handle, offset, size);
+		BindRange(GL_UNIFORM_BUFFER, inSlot, inHandle, inOffset, inSize);
 	}
 
-	void BindStorageBuffer(uint32_t slot, BufferHandle handle, size_t offset, size_t size) override
+	void BindStorageBuffer(u32 inSlot, BufferHandle inHandle, usize inOffset, usize inSize) override
 	{
-		BindRange(GL_SHADER_STORAGE_BUFFER, slot, handle, offset, size);
+		BindRange(GL_SHADER_STORAGE_BUFFER, inSlot, inHandle, inOffset, inSize);
 	}
 
-	void BindTexture(uint32_t slot, TextureHandle texture, SamplerHandle sampler) override
+	void BindTexture(u32 inSlot, TextureHandle inTexture, SamplerHandle inSampler) override
 	{
-		GLTexture* t = m_textures.Get(texture.id);
-		GLuint* s = m_samplers.Get(sampler.id);
-		glBindTextureUnit(slot, t ? t->id : 0);
-		glBindSampler(slot, s ? *s : 0);
+		GLTexture* t = Textures.Get(inTexture.Id);
+		GLuint* s = Samplers.Get(inSampler.Id);
+		glBindTextureUnit(inSlot, t ? t->Id : 0);
+		glBindSampler(inSlot, s ? *s : 0);
 	}
 
-	void BindImage(uint32_t slot, TextureHandle texture, int mip, bool write) override
+	void BindImage(u32 inSlot, TextureHandle inTexture, int inMip, bool inWrite) override
 	{
-		if (GLTexture* t = m_textures.Get(texture.id))
+		if (GLTexture* t = Textures.Get(inTexture.Id))
 		{
-			glBindImageTexture(slot,
-			                   t->id,
-			                   mip,
+			glBindImageTexture(inSlot,
+			                   t->Id,
+			                   inMip,
 			                   GL_TRUE,
 			                   0,
-			                   write ? GL_READ_WRITE : GL_READ_ONLY,
-			                   ToGL(t->desc.format).internal);
+			                   inWrite ? GL_READ_WRITE : GL_READ_ONLY,
+			                   ToGL(t->Desc.Format).Internal);
 		}
 	}
 
-	void Draw(uint32_t vertexCount, uint32_t firstVertex, uint32_t instanceCount) override
+	void Draw(u32 inVertexCount, u32 inFirstVertex, u32 inInstanceCount) override
 	{
 		GLPipeline* p = CurrentPipeline();
 		if (!p)
 		{
 			return;
 		}
-		glDrawArraysInstanced(ToGL(p->desc.primitive),
-		                      GLint(firstVertex),
-		                      GLsizei(vertexCount),
-		                      GLsizei(instanceCount));
+		glDrawArraysInstanced(ToGL(p->Desc.Primitive),
+		                      GLint(inFirstVertex),
+		                      GLsizei(inVertexCount),
+		                      GLsizei(inInstanceCount));
 	}
 
-	void DrawIndexed(uint32_t indexCount,
-	                 uint32_t firstIndex,
-	                 int32_t baseVertex,
-	                 uint32_t instanceCount) override
+	void DrawIndexed(u32 inIndexCount, u32 inFirstIndex, i32 inBaseVertex, u32 inInstanceCount) override
 	{
 		GLPipeline* p = CurrentPipeline();
 		if (!p)
 		{
 			return;
 		}
-		size_t indexSize = m_indexType == IndexType::UInt32 ? 4 : 2;
-		GLenum type = m_indexType == IndexType::UInt32 ? GL_UNSIGNED_INT : GL_UNSIGNED_SHORT;
-		auto* offset = reinterpret_cast<const void*>(m_indexOffset + firstIndex * indexSize);
-		glDrawElementsInstancedBaseVertex(ToGL(p->desc.primitive),
-		                                  GLsizei(indexCount),
+		usize indexSize = IndexType == IndexType::eU_INT32 ? 4 : 2;
+		GLenum type = IndexType == IndexType::eU_INT32 ? GL_UNSIGNED_INT : GL_UNSIGNED_SHORT;
+		auto* offset = reinterpret_cast<const void*>(IndexOffset + inFirstIndex * indexSize);
+		glDrawElementsInstancedBaseVertex(ToGL(p->Desc.Primitive),
+		                                  GLsizei(inIndexCount),
 		                                  type,
 		                                  offset,
-		                                  GLsizei(instanceCount),
-		                                  baseVertex);
+		                                  GLsizei(inInstanceCount),
+		                                  inBaseVertex);
 	}
 
-	void SetComputePipeline(ShaderHandle shader) override
+	void SetComputePipeline(ShaderHandle inShader) override
 	{
-		if (GLuint* p = m_shaders.Get(shader.id))
+		if (GLuint* p = Shaders.Get(inShader.Id))
 		{
 			glUseProgram(*p);
 		}
-		m_pipelineId = 0;
+		PipelineId = 0;
 	}
 
-	void Dispatch(uint32_t x, uint32_t y, uint32_t z) override { glDispatchCompute(x, y, z); }
+	void Dispatch(u32 inX, u32 inY, u32 inZ) override { glDispatchCompute(inX, inY, inZ); }
 
 	void Barrier() override { glMemoryBarrier(GL_ALL_BARRIER_BITS); }
 
-	bool ReadBackbuffer(std::vector<uint8_t>& rgba, int& width, int& height) override
+	bool ReadBackbuffer(std::vector<u8>& outRgba, int& outWidth, int& outHeight) override
 	{
 		glm::ivec2 size = BackbufferSize();
-		width = size.x;
-		height = size.y;
-		rgba.resize(size_t(width) * height * 4);
+		outWidth = size.x;
+		outHeight = size.y;
+		outRgba.resize(usize(outWidth) * outHeight * 4);
 		glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
 		glReadBuffer(GL_BACK);
-		glReadPixels(0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, rgba.data());
+		glReadPixels(0, 0, outWidth, outHeight, GL_RGBA, GL_UNSIGNED_BYTE, outRgba.data());
 		// GL rows start at the bottom: flip to top-first.
-		std::vector<uint8_t> row(size_t(width) * 4);
-		for (int y = 0; y < height / 2; ++y)
+		std::vector<u8> row(usize(outWidth) * 4);
+		for (int y = 0; y < outHeight / 2; ++y)
 		{
-			uint8_t* a = &rgba[size_t(y) * width * 4];
-			uint8_t* b = &rgba[size_t(height - 1 - y) * width * 4];
+			u8* a = &outRgba[usize(y) * outWidth * 4];
+			u8* b = &outRgba[usize(outHeight - 1 - y) * outWidth * 4];
 			std::memcpy(row.data(), a, row.size());
 			std::memcpy(a, b, row.size());
 			std::memcpy(b, row.data(), row.size());
@@ -778,46 +751,46 @@ public:
 	}
 
 private:
-	GLPipeline* CurrentPipeline() { return m_pipelines.Get(m_pipelineId); }
+	GLPipeline* CurrentPipeline() { return Pipelines.Get(PipelineId); }
 
-	void BindRange(GLenum target, uint32_t slot, BufferHandle handle, size_t offset, size_t size)
+	void BindRange(GLenum inTarget, u32 inSlot, BufferHandle inHandle, usize inOffset, usize inSize)
 	{
-		GLBuffer* b = m_buffers.Get(handle.id);
+		GLBuffer* b = Buffers.Get(inHandle.Id);
 		if (!b)
 		{
 			return;
 		}
-		if (offset == 0 && size == 0)
+		if (inOffset == 0 && inSize == 0)
 		{
-			glBindBufferBase(target, slot, b->id);
+			glBindBufferBase(inTarget, inSlot, b->Id);
 		}
 		else
 		{
-			glBindBufferRange(target,
-			                  slot,
-			                  b->id,
-			                  GLintptr(offset),
-			                  GLsizeiptr(size ? size : b->size - offset));
+			glBindBufferRange(inTarget,
+			                  inSlot,
+			                  b->Id,
+			                  GLintptr(inOffset),
+			                  GLsizeiptr(inSize ? inSize : b->Size - inOffset));
 		}
 	}
 
-	IWindow* m_window = nullptr;
-	DeviceCaps m_caps;
-	bool m_anisotropy = false;
-	bool m_inDebugGroup = false;
+	IWindow* Window = nullptr;
+	DeviceCaps CapsInfo;
+	bool Anisotropy = false;
+	bool InDebugGroup = false;
 
-	HandlePool<GLBuffer> m_buffers;
-	HandlePool<GLTexture> m_textures;
-	HandlePool<GLuint> m_samplers;
-	HandlePool<GLuint> m_shaders;
-	HandlePool<GLPipeline> m_pipelines;
-	HandlePool<GLFramebuffer> m_framebuffers;
+	HandlePool<GLBuffer> Buffers;
+	HandlePool<GLTexture> Textures;
+	HandlePool<GLuint> Samplers;
+	HandlePool<GLuint> Shaders;
+	HandlePool<GLPipeline> Pipelines;
+	HandlePool<GLFramebuffer> Framebuffers;
 
-	uint32_t m_pipelineId = 0; // current graphics pipeline
-	IndexType m_indexType = IndexType::UInt32;
-	size_t m_indexOffset = 0;
+	u32 PipelineId = 0; // current graphics pipeline
+	IndexType IndexType = IndexType::eU_INT32;
+	usize IndexOffset = 0;
 };
 
 } // namespace
 
-CR_DECLARE_PLUGIN(Render, "gl", GLDevice)
+CR_DECLARE_PLUGIN(eRENDER, "gl", GLDevice)

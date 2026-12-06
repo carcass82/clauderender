@@ -18,17 +18,16 @@ namespace fs = std::filesystem;
 namespace
 {
 
-int g_failures = 0;
+int GFailures = 0;
 
-bool CompileHlsl(const std::string& hlsl, ShaderStage stage, const std::string& name, int model)
+bool CompileHlsl(const std::string& inHlsl, ShaderStage inStage, const std::string& inName, int inModel)
 {
 	Microsoft::WRL::ComPtr<ID3DBlob> code, errors;
-	const bool vertex = stage == ShaderStage::Vertex;
-	const char* target = model == 51 ? (vertex ? "vs_5_1" : "ps_5_1")
-	                                 : (vertex ? "vs_5_0" : "ps_5_0");
-	const HRESULT hr = D3DCompile(hlsl.data(),
-	                              hlsl.size(),
-	                              name.c_str(),
+	const bool vertex = inStage == ShaderStage::eVERTEX;
+	const char* target = inModel == 51 ? (vertex ? "vs_5_1" : "ps_5_1") : (vertex ? "vs_5_0" : "ps_5_0");
+	const HRESULT hr = D3DCompile(inHlsl.data(),
+	                              inHlsl.size(),
+	                              inName.c_str(),
 	                              nullptr,
 	                              nullptr,
 	                              "main",
@@ -40,37 +39,32 @@ bool CompileHlsl(const std::string& hlsl, ShaderStage stage, const std::string& 
 	if (FAILED(hr))
 	{
 		std::printf("FAIL %s: D3DCompile: %s\n",
-		            name.c_str(),
+		            inName.c_str(),
 		            errors ? static_cast<const char*>(errors->GetBufferPointer()) : "no message");
 		return false;
 	}
 	return true;
 }
 
-void Test(const fs::path& file, ShaderStage stage)
+void Test(const fs::path& inFile, ShaderStage inStage)
 {
-	const std::string source = cr::LoadShaderSource(file.string(),
-	                                                (fs::path(CR_SHADER_DIR) / "glsl").string());
+	const std::string source = cr::LoadShaderSource(inFile.string(), (fs::path(CR_SHADER_DIR) / "glsl").string());
 	for (int model : {50, 51})
 	{
 		for (bool flip : {false, true})
 		{
-			if (flip && stage != ShaderStage::Vertex)
+			if (flip && inStage != ShaderStage::eVERTEX)
 			{
 				continue;
 			}
 			std::string hlsl;
-			const std::string name = file.filename().string() + (flip ? " (flipY)" : "") + " sm"
+			const std::string name = inFile.filename().string() + (flip ? " (flipY)" : "") + " sm"
 			                         + std::to_string(model);
 			if (source.empty()
-			    || !TranslateGlslToHlsl(source,
-			                            stage,
-			                            name,
-			                            {.shaderModel = model, .flipY = flip},
-			                            hlsl)
-			    || !CompileHlsl(hlsl, stage, name, model))
+			    || !TranslateGlslToHlsl(source, inStage, name, {.ShaderModel = model, .FlipY = flip}, hlsl)
+			    || !CompileHlsl(hlsl, inStage, name, model))
 			{
-				++g_failures;
+				++GFailures;
 			}
 		}
 	}
@@ -86,10 +80,10 @@ int main()
 		const std::string ext = entry.path().extension().string();
 		if (ext == ".vert" || ext == ".frag")
 		{
-			Test(entry.path(), ext == ".vert" ? ShaderStage::Vertex : ShaderStage::Fragment);
+			Test(entry.path(), ext == ".vert" ? ShaderStage::eVERTEX : ShaderStage::eFRAGMENT);
 			++count;
 		}
 	}
-	std::printf("%d shaders, %d failures\n", count, g_failures);
-	return g_failures == 0 && count > 0 ? 0 : 1;
+	std::printf("%d shaders, %d failures\n", count, GFailures);
+	return GFailures == 0 && count > 0 ? 0 : 1;
 }

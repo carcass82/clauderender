@@ -5,6 +5,7 @@
 #include <cr/PtScene.h>
 #include <cr/Renderer.h>
 #include <cr/RendererOnlyDevice.h>
+#include <cr/Types.h>
 #include <cr/Window.h>
 
 #include <array>
@@ -13,26 +14,26 @@
 // What the renderer needs from the device (owned by VkPtDevice, which outlives the renderer).
 struct VkPtContext
 {
-	VkPhysicalDevice physicalDevice = VK_NULL_HANDLE;
-	VkDevice device = VK_NULL_HANDLE;
-	VkQueue queue = VK_NULL_HANDLE;
-	uint32_t queueFamily = 0;
-	VmaAllocator allocator = VK_NULL_HANDLE;
+	VkPhysicalDevice PhysicalDevice = VK_NULL_HANDLE;
+	VkDevice Device = VK_NULL_HANDLE;
+	VkQueue Queue = VK_NULL_HANDLE;
+	u32 QueueFamily = 0;
+	VmaAllocator Allocator = VK_NULL_HANDLE;
 };
 
 struct VkPtBuffer
 {
-	VkBuffer buffer = VK_NULL_HANDLE;
-	VmaAllocation allocation = VK_NULL_HANDLE;
-	void* mapped = nullptr; // host-visible buffers only
-	VkDeviceSize size = 0;
-	VkDeviceAddress address = 0;
+	VkBuffer Buffer = VK_NULL_HANDLE;
+	VmaAllocation Allocation = VK_NULL_HANDLE;
+	void* Mapped = nullptr; // host-visible buffers only
+	VkDeviceSize Size = 0;
+	VkDeviceAddress Address = 0;
 };
 
 struct VkPtAccel
 {
-	VkAccelerationStructureKHR handle = VK_NULL_HANDLE;
-	VkPtBuffer storage;
+	VkAccelerationStructureKHR Handle = VK_NULL_HANDLE;
+	VkPtBuffer Storage;
 };
 
 // Path tracer on VK_KHR_ray_tracing_pipeline: the integrator is shaders/glsl/pathtrace.rgen, a port of
@@ -40,83 +41,76 @@ struct VkPtAccel
 class VkPathTracer final : public cr::IRenderer
 {
 public:
-	VkPathTracer(const VkPtContext& context, cr::IWindow& window, cr::CpuFramebuffer& framebuffer);
+	VkPathTracer(const VkPtContext& inContext, cr::IWindow& inWindow, cr::CpuFramebuffer& inFramebuffer);
 	~VkPathTracer() override;
 	VkPathTracer(const VkPathTracer&) = delete;
 	VkPathTracer& operator=(const VkPathTracer&) = delete;
 
 	bool Init() override;
-	void SetScene(const cr::Scene& scene) override;
-	void Render(const cr::Camera& camera) override;
+	void SetScene(const cr::Scene& inScene) override;
+	void Render(const cr::Camera& inCamera) override;
 	std::string Status() const override;
 
 private:
 	// Storage buffers, in shader binding order (binding 0 is the acceleration structure).
-	enum Slot
-	{
-		kTriangles,
-		kEdges,
-		kMaterials,
-		kLights,
-		kTextures,
-		kTexels,
-		kSrgb,
-		kAccum,
-		kPixels,
-		kEnvironment,
-		kEnvironmentCdf,
-		kSlotCount
-	};
+	static constexpr u32 kTRIANGLES = 0;
+	static constexpr u32 kEDGES = 1;
+	static constexpr u32 kMATERIALS = 2;
+	static constexpr u32 kLIGHTS = 3;
+	static constexpr u32 kTEXTURES = 4;
+	static constexpr u32 kTEXELS = 5;
+	static constexpr u32 kSRGB = 6;
+	static constexpr u32 kACCUM = 7;
+	static constexpr u32 kPIXELS = 8;
+	static constexpr u32 kENVIRONMENT = 9;
+	static constexpr u32 kENVIRONMENT_CDF = 10;
+	static constexpr u32 kSLOT_COUNT = 11;
 	enum class Memory
 	{
-		Device,
-		Upload,
-		Readback
+		eDEVICE,
+		eUPLOAD,
+		eREADBACK
 	};
 
-	bool CreateBuffer(VkPtBuffer& out,
-	                  VkDeviceSize size,
-	                  VkBufferUsageFlags usage,
-	                  Memory memory,
-	                  VkDeviceSize alignment = 0);
-	void DestroyBuffer(VkPtBuffer& buffer);
-	bool UploadBuffer(VkPtBuffer& out,
-	                  const void* data,
-	                  VkDeviceSize size,
-	                  VkBufferUsageFlags usage);
+	bool CreateBuffer(VkPtBuffer& outBuffer,
+	                  VkDeviceSize inSize,
+	                  VkBufferUsageFlags inUsage,
+	                  Memory inMemory,
+	                  VkDeviceSize inAlignment = 0);
+	void DestroyBuffer(VkPtBuffer& inoutBuffer);
+	bool UploadBuffer(VkPtBuffer& outBuffer, const void* inData, VkDeviceSize inSize, VkBufferUsageFlags inUsage);
 	template<typename Record>
-	bool Submit(Record&& record); // records, submits and waits
-	bool BuildAccel(VkPtAccel& out,
-	                VkAccelerationStructureTypeKHR type,
-	                const VkAccelerationStructureGeometryKHR& geometry,
-	                uint32_t primitiveCount);
-	void DestroyAccel(VkPtAccel& accel);
-	void WriteBufferDescriptor(Slot slot);
+	bool Submit(Record&& inRecord); // records, submits and waits
+	bool BuildAccel(VkPtAccel& outAccel,
+	                VkAccelerationStructureTypeKHR inType,
+	                const VkAccelerationStructureGeometryKHR& inGeometry,
+	                u32 inPrimitiveCount);
+	void DestroyAccel(VkPtAccel& inoutAccel);
+	void WriteBufferDescriptor(u32 inSlot);
 
-	const VkPtContext& m_context;
-	cr::IWindow& m_window;
-	cr::CpuFramebuffer& m_framebuffer;
+	const VkPtContext& Context;
+	cr::IWindow& Window;
+	cr::CpuFramebuffer& Framebuffer;
 
-	VkCommandPool m_commandPool = VK_NULL_HANDLE;
-	VkCommandBuffer m_commands = VK_NULL_HANDLE;
-	VkFence m_fence = VK_NULL_HANDLE;
-	VkDescriptorSetLayout m_setLayout = VK_NULL_HANDLE;
-	VkPipelineLayout m_pipelineLayout = VK_NULL_HANDLE;
-	VkPipeline m_pipeline = VK_NULL_HANDLE;
-	VkDescriptorPool m_descriptorPool = VK_NULL_HANDLE;
-	VkDescriptorSet m_set = VK_NULL_HANDLE;
-	VkPtBuffer m_shaderTable;
-	VkStridedDeviceAddressRegionKHR m_raygenRegion{}, m_missRegion{}, m_hitRegion{},
-		m_callableRegion{};
-	uint32_t m_scratchAlignment = 1;
+	VkCommandPool CommandPool = VK_NULL_HANDLE;
+	VkCommandBuffer Commands = VK_NULL_HANDLE;
+	VkFence Fence = VK_NULL_HANDLE;
+	VkDescriptorSetLayout SetLayout = VK_NULL_HANDLE;
+	VkPipelineLayout PipelineLayout = VK_NULL_HANDLE;
+	VkPipeline Pipeline = VK_NULL_HANDLE;
+	VkDescriptorPool DescriptorPool = VK_NULL_HANDLE;
+	VkDescriptorSet Set = VK_NULL_HANDLE;
+	VkPtBuffer ShaderTable;
+	VkStridedDeviceAddressRegionKHR RaygenRegion{}, MissRegion{}, HitRegion{}, CallableRegion{};
+	u32 ScratchAlignment = 1;
 
-	cr::PtScene m_scene;
-	std::array<VkPtBuffer, kSlotCount> m_buffers;
-	VkPtBuffer m_readback;
-	VkPtAccel m_blas, m_tlas;
-	bool m_sceneReady = false;
+	cr::PtScene Scene;
+	std::array<VkPtBuffer, kSLOT_COUNT> Buffers;
+	VkPtBuffer Readback;
+	VkPtAccel Blas, Tlas;
+	bool SceneReady = false;
 
-	cr::PtView m_view;
-	uint32_t m_sampleCount = 0;
-	double m_totalMs = 0.0;
+	cr::PtView View;
+	u32 SampleCount = 0;
+	double TotalMs = 0.0;
 };

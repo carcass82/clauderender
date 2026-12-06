@@ -5,6 +5,7 @@
 #include "cr/Plugin.h"
 #include "cr/RenderDevice.h"
 #include "cr/Scene.h"
+#include "cr/Types.h"
 #include "cr/Window.h"
 
 #include <string>
@@ -30,10 +31,10 @@ namespace cr
 class CR_API Application
 {
 public:
-	explicit Application(std::string title = "clauderender");
+	explicit Application(std::string inTitle = "clauderender");
 	virtual ~Application();
 
-	int Run(int argc, char** argv);
+	int Run(int inArgc, char** inArgv);
 
 protected:
 	virtual bool OnInit() { return true; }
@@ -44,28 +45,28 @@ protected:
 	// Appended to the window title after the fps counter.
 	virtual std::string OnStatus() { return {}; }
 
-	IWindow& Window() { return *m_window; }
-	IRenderDevice& Device() { return *m_device; }
-	const InputState& Input() const { return m_input; }
-	const CommandLine& Args() const { return m_args; }
+	IWindow& Window() { return *WindowPlugin; }
+	IRenderDevice& Device() { return *DevicePlugin; }
+	const InputState& Input() const { return InputData; }
+	const CommandLine& Args() const { return ParsedArgs; }
 	// The scene from --scene (or the demo scene). Loaded before OnInit(), shared by every render kernel.
-	Scene& GetScene() { return m_scene; }
-	uint64_t FrameIndex() const { return m_frameIndex; }
-	void RequestQuit() { m_quit = true; }
+	Scene& GetScene() { return SceneData; }
+	u64 FrameIndex() const { return CurrentFrame; }
+	void RequestQuit() { Quit = true; }
 
 private:
 	bool Startup();
 	void Shutdown();
-	void SaveScreenshot(const std::string& path);
+	void SaveScreenshot(const std::string& inPath);
 
-	std::string m_title;
-	CommandLine m_args;
-	InputState m_input;
-	Scene m_scene;
-	PluginObject<IWindow> m_window; // declared first: must outlive the device
-	PluginObject<IRenderDevice> m_device;
-	uint64_t m_frameIndex = 0;
-	bool m_quit = false;
+	std::string Title;
+	CommandLine ParsedArgs;
+	InputState InputData;
+	Scene SceneData;
+	PluginObject<IWindow> WindowPlugin; // declared first: must outlive the device
+	PluginObject<IRenderDevice> DevicePlugin;
+	u64 CurrentFrame = 0;
+	bool Quit = false;
 };
 
 } // namespace cr

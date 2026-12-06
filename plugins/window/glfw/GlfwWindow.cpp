@@ -3,6 +3,7 @@
 
 #include <cr/Log.h>
 #include <cr/Plugin.h>
+#include <cr/Types.h>
 #include <cr/Window.h>
 
 #define GLFW_INCLUDE_NONE
@@ -21,54 +22,54 @@ namespace
 
 using cr::Key;
 
-Key TranslateKey(int key)
+Key TranslateKey(int inKey)
 {
-	if (key >= GLFW_KEY_A && key <= GLFW_KEY_Z)
+	if (inKey >= GLFW_KEY_A && inKey <= GLFW_KEY_Z)
 	{
-		return Key(int(Key::A) + (key - GLFW_KEY_A));
+		return Key(int(Key::eA) + (inKey - GLFW_KEY_A));
 	}
-	if (key >= GLFW_KEY_0 && key <= GLFW_KEY_9)
+	if (inKey >= GLFW_KEY_0 && inKey <= GLFW_KEY_9)
 	{
-		return Key(int(Key::Num0) + (key - GLFW_KEY_0));
+		return Key(int(Key::eNUM0) + (inKey - GLFW_KEY_0));
 	}
-	if (key >= GLFW_KEY_F1 && key <= GLFW_KEY_F12)
+	if (inKey >= GLFW_KEY_F1 && inKey <= GLFW_KEY_F12)
 	{
-		return Key(int(Key::F1) + (key - GLFW_KEY_F1));
+		return Key(int(Key::eF1) + (inKey - GLFW_KEY_F1));
 	}
-	switch (key)
+	switch (inKey)
 	{
 	case GLFW_KEY_ESCAPE:
-		return Key::Escape;
+		return Key::eESCAPE;
 	case GLFW_KEY_ENTER:
-		return Key::Enter;
+		return Key::eENTER;
 	case GLFW_KEY_SPACE:
-		return Key::Space;
+		return Key::eSPACE;
 	case GLFW_KEY_TAB:
-		return Key::Tab;
+		return Key::eTAB;
 	case GLFW_KEY_BACKSPACE:
-		return Key::Backspace;
+		return Key::eBACKSPACE;
 	case GLFW_KEY_LEFT:
-		return Key::Left;
+		return Key::eLEFT;
 	case GLFW_KEY_RIGHT:
-		return Key::Right;
+		return Key::eRIGHT;
 	case GLFW_KEY_UP:
-		return Key::Up;
+		return Key::eUP;
 	case GLFW_KEY_DOWN:
-		return Key::Down;
+		return Key::eDOWN;
 	case GLFW_KEY_LEFT_SHIFT:
-		return Key::LeftShift;
+		return Key::eLEFT_SHIFT;
 	case GLFW_KEY_RIGHT_SHIFT:
-		return Key::RightShift;
+		return Key::eRIGHT_SHIFT;
 	case GLFW_KEY_LEFT_CONTROL:
-		return Key::LeftCtrl;
+		return Key::eLEFT_CTRL;
 	case GLFW_KEY_RIGHT_CONTROL:
-		return Key::RightCtrl;
+		return Key::eRIGHT_CTRL;
 	case GLFW_KEY_LEFT_ALT:
-		return Key::LeftAlt;
+		return Key::eLEFT_ALT;
 	case GLFW_KEY_RIGHT_ALT:
-		return Key::RightAlt;
+		return Key::eRIGHT_ALT;
 	default:
-		return Key::Unknown;
+		return Key::eUNKNOWN;
 	}
 }
 
@@ -94,67 +95,66 @@ class GlfwWindow final : public cr::IWindow
 public:
 	~GlfwWindow() override
 	{
-		if (m_window && m_present.texture)
+		if (Window && PresentGl.Texture)
 		{
-			glfwMakeContextCurrent(m_window);
-			m_present.DeleteFramebuffers(1, &m_present.framebuffer);
-			m_present.DeleteTextures(1, &m_present.texture);
+			glfwMakeContextCurrent(Window);
+			PresentGl.DeleteFramebuffers(1, &PresentGl.Framebuffer);
+			PresentGl.DeleteTextures(1, &PresentGl.Texture);
 		}
-		if (m_window)
+		if (Window)
 		{
-			glfwDestroyWindow(m_window);
+			glfwDestroyWindow(Window);
 		}
-		if (m_initialized)
+		if (Initialized)
 		{
 			glfwTerminate();
 		}
 	}
 
-	bool Create(const cr::WindowDesc& desc) override
+	bool Create(const cr::WindowDesc& inDesc) override
 	{
-		glfwSetErrorCallback([](int code, const char* message)
-		                     { cr::LogError("GLFW error {}: {}", code, message); });
+		glfwSetErrorCallback([](int inCode, const char* inMessage)
+		                     { cr::LogError("GLFW error {}: {}", inCode, inMessage); });
 		if (!glfwInit())
 		{
 			return false;
 		}
-		m_initialized = true;
+		Initialized = true;
 
 		glfwWindowHint(GLFW_RESIZABLE, GLFW_TRUE);
 		glfwWindowHint(GLFW_SCALE_FRAMEBUFFER, GLFW_TRUE); // HiDPI: framebuffer in pixels, like SDL
-		if (desc.api == cr::GraphicsApi::Vulkan || desc.api == cr::GraphicsApi::Direct3D)
+		if (inDesc.Api == cr::GraphicsApi::eVULKAN || inDesc.Api == cr::GraphicsApi::eDIRECT3_D)
 		{
 			glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
 		}
 		else
 		{
 			// Software kernels (GraphicsApi::None) also get a small GL context: PresentPixels blits with it.
-			const bool gl = desc.api == cr::GraphicsApi::OpenGL;
+			const bool gl = inDesc.Api == cr::GraphicsApi::eOPEN_GL;
 			glfwWindowHint(GLFW_CLIENT_API, GLFW_OPENGL_API);
 			glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, gl ? 4 : 3);
 			glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, gl ? 5 : 3);
 			glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
 			glfwWindowHint(GLFW_DEPTH_BITS, gl ? 24 : 0);
 			glfwWindowHint(GLFW_STENCIL_BITS, gl ? 8 : 0);
-			glfwWindowHint(GLFW_OPENGL_DEBUG_CONTEXT,
-			               gl && desc.debugContext ? GLFW_TRUE : GLFW_FALSE);
+			glfwWindowHint(GLFW_OPENGL_DEBUG_CONTEXT, gl && inDesc.DebugContext ? GLFW_TRUE : GLFW_FALSE);
 		}
 
-		m_window = glfwCreateWindow(desc.width, desc.height, desc.title.c_str(), nullptr, nullptr);
-		if (!m_window)
+		Window = glfwCreateWindow(inDesc.Width, inDesc.Height, inDesc.Title.c_str(), nullptr, nullptr);
+		if (!Window)
 		{
 			return false; // the error callback logged why
 		}
-		glfwSetWindowUserPointer(m_window, this);
+		glfwSetWindowUserPointer(Window, this);
 		InstallCallbacks();
 
-		if (desc.api != cr::GraphicsApi::Vulkan && desc.api != cr::GraphicsApi::Direct3D)
+		if (inDesc.Api != cr::GraphicsApi::eVULKAN && inDesc.Api != cr::GraphicsApi::eDIRECT3_D)
 		{
-			glfwMakeContextCurrent(m_window);
+			glfwMakeContextCurrent(Window);
 			// SDL's software surface is not synchronized to the display either.
-			glfwSwapInterval(desc.api == cr::GraphicsApi::OpenGL && desc.vsync ? 1 : 0);
+			glfwSwapInterval(inDesc.Api == cr::GraphicsApi::eOPEN_GL && inDesc.Vsync ? 1 : 0);
 		}
-		if (desc.api == cr::GraphicsApi::None && !m_present.Load())
+		if (inDesc.Api == cr::GraphicsApi::eNONE && !PresentGl.Load())
 		{
 			cr::LogError("GLFW: OpenGL functions for PresentPixels are missing");
 			return false;
@@ -163,86 +163,72 @@ public:
 		return true;
 	}
 
-	void PollEvents(cr::InputState& input) override
+	void PollEvents(cr::InputState& inoutInput) override
 	{
-		input.BeginFrame();
-		m_input = &input;
+		inoutInput.BeginFrame();
+		Input = &inoutInput;
 		glfwPollEvents();
-		if (glfwWindowShouldClose(m_window))
+		if (glfwWindowShouldClose(Window))
 		{
-			input.quitRequested = true;
+			inoutInput.QuitRequested = true;
 		}
-		m_input = nullptr;
+		Input = nullptr;
 	}
 
 	glm::ivec2 GetFramebufferSize() const override
 	{
 		int w = 0, h = 0;
-		glfwGetFramebufferSize(m_window, &w, &h);
+		glfwGetFramebufferSize(Window, &w, &h);
 		return {w, h};
 	}
 
-	void SetTitle(const std::string& title) override
-	{
-		glfwSetWindowTitle(m_window, title.c_str());
-	}
+	void SetTitle(const std::string& inTitle) override { glfwSetWindowTitle(Window, inTitle.c_str()); }
 
-	void SetRelativeMouse(bool enabled) override
+	void SetRelativeMouse(bool inEnabled) override
 	{
-		glfwSetInputMode(m_window, GLFW_CURSOR, enabled ? GLFW_CURSOR_DISABLED : GLFW_CURSOR_NORMAL);
+		glfwSetInputMode(Window, GLFW_CURSOR, inEnabled ? GLFW_CURSOR_DISABLED : GLFW_CURSOR_NORMAL);
 		if (glfwRawMouseMotionSupported())
 		{
-			glfwSetInputMode(m_window, GLFW_RAW_MOUSE_MOTION, enabled ? GLFW_TRUE : GLFW_FALSE);
+			glfwSetInputMode(Window, GLFW_RAW_MOUSE_MOTION, inEnabled ? GLFW_TRUE : GLFW_FALSE);
 		}
 	}
 
-	void* GetGLProcAddress(const char* name) override
-	{
-		return reinterpret_cast<void*>(glfwGetProcAddress(name));
-	}
+	void* GetGLProcAddress(const char* inName) override { return reinterpret_cast<void*>(glfwGetProcAddress(inName)); }
 
-	void SwapBuffers() override { glfwSwapBuffers(m_window); }
+	void SwapBuffers() override { glfwSwapBuffers(Window); }
 
 	// Software kernels: copy an RGBA8 image (top row first) to the window, scaled to fit
 	// (nearest filtering, as the SDL plugin's SDL_BlitSurfaceScaled).
-	void PresentPixels(const uint32_t* rgba, int width, int height) override
+	void PresentPixels(const u32* inRgba, int inWidth, int inHeight) override
 	{
-		if (!m_present.texture)
+		if (!PresentGl.Texture)
 		{
 			return;
 		}
-		Present& p = m_present;
-		p.BindTexture(GL_TEXTURE_2D, p.texture);
-		if (width != p.width || height != p.height)
+		Present& p = PresentGl;
+		p.BindTexture(GL_TEXTURE_2D, p.Texture);
+		if (inWidth != p.Width || inHeight != p.Height)
 		{
-			p.TexImage2D(GL_TEXTURE_2D,
-			             0,
-			             GL_RGBA8,
-			             width,
-			             height,
-			             0,
-			             GL_RGBA,
-			             GL_UNSIGNED_BYTE,
-			             rgba);
-			p.width = width;
-			p.height = height;
+			p.TexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, inWidth, inHeight, 0, GL_RGBA, GL_UNSIGNED_BYTE, inRgba);
+			p.Width = inWidth;
+			p.Height = inHeight;
 		}
 		else
 		{
-			p.TexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
+			p.TexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, inWidth, inHeight, GL_RGBA, GL_UNSIGNED_BYTE, inRgba);
 		}
 		const glm::ivec2 size = GetFramebufferSize();
-		p.BindFramebuffer(GL_READ_FRAMEBUFFER, p.framebuffer);
+		p.BindFramebuffer(GL_READ_FRAMEBUFFER, p.Framebuffer);
 		p.BindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
 		// Source rows go bottom-up in GL, so swapping the source y range flips the image upright.
-		p.BlitFramebuffer(0, height, width, 0, 0, 0, size.x, size.y, GL_COLOR_BUFFER_BIT, GL_NEAREST);
-		glfwSwapBuffers(m_window);
+		p.BlitFramebuffer(0, inHeight, inWidth, 0, 0, 0, size.x, size.y, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+		glfwSwapBuffers(Window);
 	}
 
 	void* GetNativeWindowHandle() const override
 	{
 #ifdef _WIN32
-		return glfwGetWin32Window(m_window);
+		return glfwGetWin32Window(Window);
 #else
 		return nullptr;
 #endif
@@ -251,87 +237,87 @@ public:
 #ifdef CR_GLFW_VULKAN
 	std::vector<const char*> GetVulkanInstanceExtensions() const override
 	{
-		uint32_t count = 0;
+		u32 count = 0;
 		const char** names = glfwGetRequiredInstanceExtensions(&count);
 		return names ? std::vector<const char*>(names, names + count) : std::vector<const char*>{};
 	}
 
-	bool CreateVulkanSurface(void* instance, void* surface) override
+	bool CreateVulkanSurface(void* inInstance, void* inSurface) override
 	{
-		return glfwCreateWindowSurface(static_cast<VkInstance>(instance),
-		                               m_window,
+		return glfwCreateWindowSurface(static_cast<VkInstance>(inInstance),
+		                               Window,
 		                               nullptr,
-		                               static_cast<VkSurfaceKHR*>(surface))
+		                               static_cast<VkSurfaceKHR*>(inSurface))
 		       == VK_SUCCESS;
 	}
 #endif
 
 private:
-	static GlfwWindow& Self(GLFWwindow* window)
+	static GlfwWindow& Self(GLFWwindow* inWindow)
 	{
-		return *static_cast<GlfwWindow*>(glfwGetWindowUserPointer(window));
+		return *static_cast<GlfwWindow*>(glfwGetWindowUserPointer(inWindow));
 	}
 
 	void InstallCallbacks()
 	{
-		glfwSetKeyCallback(m_window,
-		                   [](GLFWwindow* w, int key, int, int action, int)
+		glfwSetKeyCallback(Window,
+		                   [](GLFWwindow* inW, int inKey, int, int inAction, int)
 		                   {
-							   if (cr::InputState* in = Self(w).m_input; in && action != GLFW_REPEAT)
+							   if (cr::InputState* in = Self(inW).Input; in && inAction != GLFW_REPEAT)
 							   {
-								   in->SetKey(TranslateKey(key), action == GLFW_PRESS);
+								   in->SetKey(TranslateKey(inKey), inAction == GLFW_PRESS);
 							   }
 						   });
-		glfwSetMouseButtonCallback(m_window,
-		                           [](GLFWwindow* w, int button, int action, int)
+		glfwSetMouseButtonCallback(Window,
+		                           [](GLFWwindow* inW, int inButton, int inAction, int)
 		                           {
-									   const int index = button == GLFW_MOUSE_BUTTON_LEFT     ? 0
-									                     : button == GLFW_MOUSE_BUTTON_RIGHT  ? 1
-									                     : button == GLFW_MOUSE_BUTTON_MIDDLE ? 2
-									                                                          : -1;
-									   if (cr::InputState* in = Self(w).m_input; in && index >= 0)
+									   const int index = inButton == GLFW_MOUSE_BUTTON_LEFT     ? 0
+									                     : inButton == GLFW_MOUSE_BUTTON_RIGHT  ? 1
+									                     : inButton == GLFW_MOUSE_BUTTON_MIDDLE ? 2
+									                                                            : -1;
+									   if (cr::InputState* in = Self(inW).Input; in && index >= 0)
 									   {
-										   in->mouseDown[size_t(index)] = action == GLFW_PRESS;
+										   in->MouseDown[usize(index)] = inAction == GLFW_PRESS;
 									   }
 								   });
-		glfwSetCursorPosCallback(m_window,
-		                         [](GLFWwindow* w, double x, double y)
+		glfwSetCursorPosCallback(Window,
+		                         [](GLFWwindow* inW, double inX, double inY)
 		                         {
-									 GlfwWindow& self = Self(w);
-									 const glm::vec2 position{float(x), float(y)};
-									 if (cr::InputState* in = self.m_input)
+									 GlfwWindow& self = Self(inW);
+									 const glm::vec2 position{float(inX), float(inY)};
+									 if (cr::InputState* in = self.Input)
 									 {
-										 in->mousePosition = position;
-										 if (self.m_hasCursor)
+										 in->MousePosition = position;
+										 if (self.HasCursor)
 										 {
-											 in->mouseDelta += position - self.m_cursor;
+											 in->MouseDelta += position - self.Cursor;
 										 }
 									 }
-									 self.m_cursor = position;
-									 self.m_hasCursor = true;
+									 self.Cursor = position;
+									 self.HasCursor = true;
 								 });
-		glfwSetScrollCallback(m_window,
-		                      [](GLFWwindow* w, double, double y)
+		glfwSetScrollCallback(Window,
+		                      [](GLFWwindow* inW, double, double inY)
 		                      {
-								  if (cr::InputState* in = Self(w).m_input)
+								  if (cr::InputState* in = Self(inW).Input)
 								  {
-									  in->wheelDelta += float(y);
+									  in->WheelDelta += float(inY);
 								  }
 							  });
-		glfwSetFramebufferSizeCallback(m_window,
-		                               [](GLFWwindow* w, int, int)
+		glfwSetFramebufferSizeCallback(Window,
+		                               [](GLFWwindow* inW, int, int)
 		                               {
-										   if (cr::InputState* in = Self(w).m_input)
+										   if (cr::InputState* in = Self(inW).Input)
 										   {
-											   in->resized = true;
+											   in->Resized = true;
 										   }
 									   });
-		glfwSetWindowCloseCallback(m_window,
-		                           [](GLFWwindow* w)
+		glfwSetWindowCloseCallback(Window,
+		                           [](GLFWwindow* inW)
 		                           {
-									   if (cr::InputState* in = Self(w).m_input)
+									   if (cr::InputState* in = Self(inW).Input)
 									   {
-										   in->quitRequested = true;
+										   in->QuitRequested = true;
 									   }
 								   });
 	}
@@ -350,14 +336,14 @@ private:
 		PFNGLBINDFRAMEBUFFERPROC BindFramebuffer = nullptr;
 		PFNGLFRAMEBUFFERTEXTURE2DPROC FramebufferTexture2D = nullptr;
 		PFNGLBLITFRAMEBUFFERPROC BlitFramebuffer = nullptr;
-		GLuint texture = 0, framebuffer = 0;
-		int width = 0, height = 0;
+		GLuint Texture = 0, Framebuffer = 0;
+		int Width = 0, Height = 0;
 
 		template<typename F>
-		static bool Get(F& f, const char* name)
+		static bool Get(F& inF, const char* inName)
 		{
-			f = reinterpret_cast<F>(glfwGetProcAddress(name));
-			return f != nullptr;
+			inF = reinterpret_cast<F>(glfwGetProcAddress(inName));
+			return inF != nullptr;
 		}
 
 		bool Load()
@@ -365,39 +351,33 @@ private:
 			if (!(Get(GenTextures, "glGenTextures") && Get(DeleteTextures, "glDeleteTextures")
 			      && Get(BindTexture, "glBindTexture") && Get(TexImage2D, "glTexImage2D")
 			      && Get(TexSubImage2D, "glTexSubImage2D") && Get(TexParameteri, "glTexParameteri")
-			      && Get(GenFramebuffers, "glGenFramebuffers")
-			      && Get(DeleteFramebuffers, "glDeleteFramebuffers")
-			      && Get(BindFramebuffer, "glBindFramebuffer")
-			      && Get(FramebufferTexture2D, "glFramebufferTexture2D")
+			      && Get(GenFramebuffers, "glGenFramebuffers") && Get(DeleteFramebuffers, "glDeleteFramebuffers")
+			      && Get(BindFramebuffer, "glBindFramebuffer") && Get(FramebufferTexture2D, "glFramebufferTexture2D")
 			      && Get(BlitFramebuffer, "glBlitFramebuffer")))
 			{
 				return false;
 			}
-			GenTextures(1, &texture);
-			BindTexture(GL_TEXTURE_2D, texture);
+			GenTextures(1, &Texture);
+			BindTexture(GL_TEXTURE_2D, Texture);
 			TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
 			TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
 			TexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
-			width = height = 1;
-			GenFramebuffers(1, &framebuffer);
-			BindFramebuffer(GL_READ_FRAMEBUFFER, framebuffer);
-			FramebufferTexture2D(GL_READ_FRAMEBUFFER,
-			                     GL_COLOR_ATTACHMENT0,
-			                     GL_TEXTURE_2D,
-			                     texture,
-			                     0);
+			Width = Height = 1;
+			GenFramebuffers(1, &Framebuffer);
+			BindFramebuffer(GL_READ_FRAMEBUFFER, Framebuffer);
+			FramebufferTexture2D(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, Texture, 0);
 			return true;
 		}
 	};
 
-	GLFWwindow* m_window = nullptr;
-	bool m_initialized = false;
-	cr::InputState* m_input = nullptr; // valid during PollEvents()
-	glm::vec2 m_cursor{0.0f};
-	bool m_hasCursor = false;
-	Present m_present;
+	GLFWwindow* Window = nullptr;
+	bool Initialized = false;
+	cr::InputState* Input = nullptr; // valid during PollEvents()
+	glm::vec2 Cursor{0.0f};
+	bool HasCursor = false;
+	Present PresentGl;
 };
 
 } // namespace
 
-CR_DECLARE_PLUGIN(Window, "glfw", GlfwWindow)
+CR_DECLARE_PLUGIN(eWINDOW, "glfw", GlfwWindow)

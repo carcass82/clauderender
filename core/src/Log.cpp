@@ -6,18 +6,17 @@
 namespace cr
 {
 
-void LogMessage(LogLevel level, std::string_view message)
+void LogMessage(LogLevel inLevel, std::string_view inMessage)
 {
 	static std::mutex mutex;
-	static const char* const prefixes[] = {"[debug] ", "[info] ", "[warn] ", "[error] "};
-	while (!message.empty()
-	       && (message.back() == '\n' || message.back() == '\r' || message.back() == ' '))
+	static const char* const kPREFIXES[] = {"[debug] ", "[info] ", "[warn] ", "[error] "};
+	while (!inMessage.empty() && (inMessage.back() == '\n' || inMessage.back() == '\r' || inMessage.back() == ' '))
 	{
-		message.remove_suffix(1);
+		inMessage.remove_suffix(1);
 	}
 	std::lock_guard lock(mutex);
-	FILE* out = level >= LogLevel::Warning ? stderr : stdout;
-	std::fprintf(out, "%s%.*s\n", prefixes[int(level)], int(message.size()), message.data());
+	FILE* out = inLevel >= LogLevel::eWARNING ? stderr : stdout;
+	std::fprintf(out, "%s%.*s\n", kPREFIXES[int(inLevel)], int(inMessage.size()), inMessage.data());
 	std::fflush(out);
 }
 

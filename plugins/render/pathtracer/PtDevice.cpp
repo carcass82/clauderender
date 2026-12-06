@@ -14,19 +14,19 @@ using namespace cr;
 class PtDevice final : public RendererOnlyDevice
 {
 public:
-	bool Init(IWindow& window, const DeviceOptions& options) override
+	bool Init(IWindow& inWindow, const DeviceOptions& inOptions) override
 	{
-		m_caps.apiName = "Software path tracer";
-		m_caps.deviceName = "CPU";
-		return RendererOnlyDevice::Init(window, options);
+		CapsInfo.ApiName = "Software path tracer";
+		CapsInfo.DeviceName = "CPU";
+		return RendererOnlyDevice::Init(inWindow, inOptions);
 	}
 
 	std::unique_ptr<IRenderer> CreateRenderer() override
 	{
-		return std::make_unique<PathTracer>(*m_window, Framebuffer());
+		return std::make_unique<PathTracer>(*Window, Framebuffer());
 	}
 };
 
 } // namespace
 
-CR_DECLARE_PLUGIN(Render, "pt", PtDevice)
+CR_DECLARE_PLUGIN(eRENDER, "pt", PtDevice)

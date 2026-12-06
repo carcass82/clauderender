@@ -3,6 +3,7 @@
 #include <GlslCompiler.h>
 #include <cr/Log.h>
 #include <cr/ShaderLibrary.h>
+#include <cr/Types.h>
 
 #include <algorithm>
 #include <chrono>
@@ -19,48 +20,48 @@ static_assert(sizeof(cr::PtTriangle) == 19 * 4 && sizeof(cr::BvhTriangle) == 10 
 
 struct GpuMaterial
 {
-	glm::vec3 diffuse, specular, emissive;
-	float shininess, diffuseProbability;
-	int diffuseTexture;
-	float opacity;
-	int blend;
-	float transmission, ior;
-	glm::vec3 tint;
+	glm::vec3 Diffuse, Specular, Emissive;
+	float Shininess, DiffuseProbability;
+	int DiffuseTexture;
+	float Opacity;
+	int Blend;
+	float Transmission, Ior;
+	glm::vec3 Tint;
 };
 struct GpuLight
 {
-	int type;
-	glm::vec3 color;
-	float intensity;
-	glm::vec3 position, direction;
-	float range;
-	int castShadows;
+	int Type;
+	glm::vec3 Color;
+	float Intensity;
+	glm::vec3 Position, Direction;
+	float Range;
+	int CastShadows;
 };
 struct GpuTexture
 {
-	int width, height;
-	uint32_t offset; // first texel
+	int Width, Height;
+	u32 Offset; // first texel
 };
 struct PushConstants
 {
-	glm::vec3 position, forward, right, up;
-	int width, height;
-	uint32_t sampleIndex, lightCount;
-	glm::vec3 background;
-	float epsilon;
-	int hasTranslucent;
-	int environmentSize;
-	float exposure;
-	int environmentRes; // 0 = no importance sampling
+	glm::vec3 Position, Forward, Right, Up;
+	int Width, Height;
+	u32 SampleIndex, LightCount;
+	glm::vec3 Background;
+	float Epsilon;
+	int HasTranslucent;
+	int EnvironmentSize;
+	float Exposure;
+	int EnvironmentRes; // 0 = no importance sampling
 };
 static_assert(sizeof(PushConstants) <= 128); // guaranteed push constant size
 
-VkDeviceSize AlignUp(VkDeviceSize value, VkDeviceSize alignment)
+VkDeviceSize AlignUp(VkDeviceSize inValue, VkDeviceSize inAlignment)
 {
-	return (value + alignment - 1) / alignment * alignment;
+	return (inValue + inAlignment - 1) / inAlignment * inAlignment;
 }
 
-void FullBarrier(VkCommandBuffer commands)
+void FullBarrier(VkCommandBuffer inCommands)
 {
 	VkMemoryBarrier2 barrier{VK_STRUCTURE_TYPE_MEMORY_BARRIER_2};
 	barrier.srcStageMask = barrier.dstStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
@@ -69,79 +70,76 @@ void FullBarrier(VkCommandBuffer commands)
 	VkDependencyInfo dependency{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
 	dependency.memoryBarrierCount = 1;
 	dependency.pMemoryBarriers = &barrier;
-	vkCmdPipelineBarrier2(commands, &dependency);
+	vkCmdPipelineBarrier2(inCommands, &dependency);
 }
 
 } // namespace
 
-VkPathTracer::VkPathTracer(const VkPtContext& context,
-                           cr::IWindow& window,
-                           cr::CpuFramebuffer& framebuffer)
-	: m_context(context)
-	, m_window(window)
-	, m_framebuffer(framebuffer)
+VkPathTracer::VkPathTracer(const VkPtContext& inContext, cr::IWindow& inWindow, cr::CpuFramebuffer& inFramebuffer)
+	: Context(inContext)
+	, Window(inWindow)
+	, Framebuffer(inFramebuffer)
 {
 }
 
 VkPathTracer::~VkPathTracer()
 {
 	// Every submit waits for completion, so nothing is in flight.
-	const VkDevice device = m_context.device;
-	DestroyAccel(m_tlas);
-	DestroyAccel(m_blas);
-	for (VkPtBuffer& buffer : m_buffers)
+	const VkDevice device = Context.Device;
+	DestroyAccel(Tlas);
+	DestroyAccel(Blas);
+	for (VkPtBuffer& buffer : Buffers)
 	{
 		DestroyBuffer(buffer);
 	}
-	DestroyBuffer(m_readback);
-	DestroyBuffer(m_shaderTable);
-	vkDestroyDescriptorPool(device, m_descriptorPool, nullptr);
-	vkDestroyPipeline(device, m_pipeline, nullptr);
-	vkDestroyPipelineLayout(device, m_pipelineLayout, nullptr);
-	vkDestroyDescriptorSetLayout(device, m_setLayout, nullptr);
-	vkDestroyFence(device, m_fence, nullptr);
-	vkDestroyCommandPool(device, m_commandPool, nullptr);
+	DestroyBuffer(Readback);
+	DestroyBuffer(ShaderTable);
+	vkDestroyDescriptorPool(device, DescriptorPool, nullptr);
+	vkDestroyPipeline(device, Pipeline, nullptr);
+	vkDestroyPipelineLayout(device, PipelineLayout, nullptr);
+	vkDestroyDescriptorSetLayout(device, SetLayout, nullptr);
+	vkDestroyFence(device, Fence, nullptr);
+	vkDestroyCommandPool(device, CommandPool, nullptr);
 }
 
 bool VkPathTracer::Init()
 {
-	const VkDevice device = m_context.device;
+	const VkDevice device = Context.Device;
 
 	VkCommandPoolCreateInfo poolInfo{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
 	poolInfo.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
-	poolInfo.queueFamilyIndex = m_context.queueFamily;
-	if (!VK_CHECK(vkCreateCommandPool(device, &poolInfo, nullptr, &m_commandPool)))
+	poolInfo.queueFamilyIndex = Context.QueueFamily;
+	if (!VK_CHECK(vkCreateCommandPool(device, &poolInfo, nullptr, &CommandPool)))
 	{
 		return false;
 	}
 	VkCommandBufferAllocateInfo commandInfo{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
-	commandInfo.commandPool = m_commandPool;
+	commandInfo.commandPool = CommandPool;
 	commandInfo.commandBufferCount = 1;
-	if (!VK_CHECK(vkAllocateCommandBuffers(device, &commandInfo, &m_commands)))
+	if (!VK_CHECK(vkAllocateCommandBuffers(device, &commandInfo, &Commands)))
 	{
 		return false;
 	}
 	VkFenceCreateInfo fenceInfo{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
-	if (!VK_CHECK(vkCreateFence(device, &fenceInfo, nullptr, &m_fence)))
+	if (!VK_CHECK(vkCreateFence(device, &fenceInfo, nullptr, &Fence)))
 	{
 		return false;
 	}
 
 	// --- Layout ---
-	std::array<VkDescriptorSetLayoutBinding, kSlotCount + 1> bindings{};
-	for (uint32_t i = 0; i < bindings.size(); ++i)
+	std::array<VkDescriptorSetLayoutBinding, kSLOT_COUNT + 1> bindings{};
+	for (u32 i = 0; i < bindings.size(); ++i)
 	{
 		bindings[i] = {i,
-		               i == 0 ? VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR
-		                      : VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+		               i == 0 ? VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR : VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
 		               1,
 		               VK_SHADER_STAGE_RAYGEN_BIT_KHR,
 		               nullptr};
 	}
 	VkDescriptorSetLayoutCreateInfo setInfo{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
-	setInfo.bindingCount = uint32_t(bindings.size());
+	setInfo.bindingCount = u32(bindings.size());
 	setInfo.pBindings = bindings.data();
-	if (!VK_CHECK(vkCreateDescriptorSetLayout(device, &setInfo, nullptr, &m_setLayout)))
+	if (!VK_CHECK(vkCreateDescriptorSetLayout(device, &setInfo, nullptr, &SetLayout)))
 	{
 		return false;
 	}
@@ -149,29 +147,29 @@ bool VkPathTracer::Init()
 	VkPushConstantRange range{VK_SHADER_STAGE_RAYGEN_BIT_KHR, 0, sizeof(PushConstants)};
 	VkPipelineLayoutCreateInfo layoutInfo{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
 	layoutInfo.setLayoutCount = 1;
-	layoutInfo.pSetLayouts = &m_setLayout;
+	layoutInfo.pSetLayouts = &SetLayout;
 	layoutInfo.pushConstantRangeCount = 1;
 	layoutInfo.pPushConstantRanges = &range;
-	if (!VK_CHECK(vkCreatePipelineLayout(device, &layoutInfo, nullptr, &m_pipelineLayout)))
+	if (!VK_CHECK(vkCreatePipelineLayout(device, &layoutInfo, nullptr, &PipelineLayout)))
 	{
 		return false;
 	}
 
 	const VkDescriptorPoolSize sizes[] = {{VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, 1},
-	                                      {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, kSlotCount}};
+	                                      {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, kSLOT_COUNT}};
 	VkDescriptorPoolCreateInfo descriptorPoolInfo{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
 	descriptorPoolInfo.maxSets = 1;
 	descriptorPoolInfo.poolSizeCount = 2;
 	descriptorPoolInfo.pPoolSizes = sizes;
-	if (!VK_CHECK(vkCreateDescriptorPool(device, &descriptorPoolInfo, nullptr, &m_descriptorPool)))
+	if (!VK_CHECK(vkCreateDescriptorPool(device, &descriptorPoolInfo, nullptr, &DescriptorPool)))
 	{
 		return false;
 	}
 	VkDescriptorSetAllocateInfo allocateInfo{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
-	allocateInfo.descriptorPool = m_descriptorPool;
+	allocateInfo.descriptorPool = DescriptorPool;
 	allocateInfo.descriptorSetCount = 1;
-	allocateInfo.pSetLayouts = &m_setLayout;
-	if (!VK_CHECK(vkAllocateDescriptorSets(device, &allocateInfo, &m_set)))
+	allocateInfo.pSetLayouts = &SetLayout;
+	if (!VK_CHECK(vkAllocateDescriptorSets(device, &allocateInfo, &Set)))
 	{
 		return false;
 	}
@@ -179,39 +177,35 @@ bool VkPathTracer::Init()
 	// --- Pipeline: group 0 ray generation, 1 miss, 2 closest hit ---
 	struct Stage
 	{
-		const char* file;
-		ShaderStage stage;
-		VkShaderStageFlagBits vkStage;
+		const char* File;
+		ShaderStage Stage;
+		VkShaderStageFlagBits VkStage;
 	};
-	const Stage stages[] = {{"pathtrace.rgen", ShaderStage::RayGen, VK_SHADER_STAGE_RAYGEN_BIT_KHR},
-	                        {"pathtrace.rmiss", ShaderStage::Miss, VK_SHADER_STAGE_MISS_BIT_KHR},
-	                        {"pathtrace.rchit",
-	                         ShaderStage::ClosestHit,
-	                         VK_SHADER_STAGE_CLOSEST_HIT_BIT_KHR}};
-	constexpr uint32_t kGroups = 3;
-	VkPipelineShaderStageCreateInfo stageInfos[kGroups]{};
-	VkRayTracingShaderGroupCreateInfoKHR groups[kGroups]{};
+	const Stage stages[] = {{"pathtrace.rgen", ShaderStage::eRAY_GEN, VK_SHADER_STAGE_RAYGEN_BIT_KHR},
+	                        {"pathtrace.rmiss", ShaderStage::eMISS, VK_SHADER_STAGE_MISS_BIT_KHR},
+	                        {"pathtrace.rchit", ShaderStage::eCLOSEST_HIT, VK_SHADER_STAGE_CLOSEST_HIT_BIT_KHR}};
+	constexpr u32 kGROUPS = 3;
+	VkPipelineShaderStageCreateInfo stageInfos[kGROUPS]{};
+	VkRayTracingShaderGroupCreateInfoKHR groups[kGROUPS]{};
 	bool ok = true;
 	const std::string dir = std::string(CR_SHADER_DIR) + "/glsl";
-	for (uint32_t i = 0; i < kGroups; ++i)
+	for (u32 i = 0; i < kGROUPS; ++i)
 	{
-		const std::string source = cr::LoadShaderSource(dir + "/" + stages[i].file, dir);
-		const std::vector<uint32_t> spirv = source.empty() ? std::vector<uint32_t>{}
-		                                                   : CompileGlsl(source,
-		                                                                 stages[i].stage,
-		                                                                 stages[i].file);
+		const std::string source = cr::LoadShaderSource(dir + "/" + stages[i].File, dir);
+		const std::vector<u32> spirv = source.empty() ? std::vector<u32>{}
+		                                              : CompileGlsl(source, stages[i].Stage, stages[i].File);
 		stageInfos[i].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
-		stageInfos[i].stage = stages[i].vkStage;
+		stageInfos[i].stage = stages[i].VkStage;
 		stageInfos[i].pName = "main";
 		VkShaderModuleCreateInfo moduleInfo{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
-		moduleInfo.codeSize = spirv.size() * sizeof(uint32_t);
+		moduleInfo.codeSize = spirv.size() * sizeof(u32);
 		moduleInfo.pCode = spirv.data();
 		ok = ok && !spirv.empty()
 		     && VK_CHECK(vkCreateShaderModule(device, &moduleInfo, nullptr, &stageInfos[i].module));
 
 		VkRayTracingShaderGroupCreateInfoKHR& group = groups[i];
 		group.sType = VK_STRUCTURE_TYPE_RAY_TRACING_SHADER_GROUP_CREATE_INFO_KHR;
-		const bool hit = stages[i].stage == ShaderStage::ClosestHit;
+		const bool hit = stages[i].Stage == ShaderStage::eCLOSEST_HIT;
 		group.type = hit ? VK_RAY_TRACING_SHADER_GROUP_TYPE_TRIANGLES_HIT_GROUP_KHR
 		                 : VK_RAY_TRACING_SHADER_GROUP_TYPE_GENERAL_KHR;
 		group.generalShader = hit ? VK_SHADER_UNUSED_KHR : i;
@@ -220,15 +214,14 @@ bool VkPathTracer::Init()
 	}
 	if (ok)
 	{
-		VkRayTracingPipelineCreateInfoKHR info{
-			VK_STRUCTURE_TYPE_RAY_TRACING_PIPELINE_CREATE_INFO_KHR};
-		info.stageCount = info.groupCount = kGroups;
+		VkRayTracingPipelineCreateInfoKHR info{VK_STRUCTURE_TYPE_RAY_TRACING_PIPELINE_CREATE_INFO_KHR};
+		info.stageCount = info.groupCount = kGROUPS;
 		info.pStages = stageInfos;
 		info.pGroups = groups;
 		info.maxPipelineRayRecursionDepth = 1; // the path loop is in the ray generation shader
-		info.layout = m_pipelineLayout;
-		ok = VK_CHECK(vkCreateRayTracingPipelinesKHR(
-			device, VK_NULL_HANDLE, VK_NULL_HANDLE, 1, &info, nullptr, &m_pipeline));
+		info.layout = PipelineLayout;
+		ok = VK_CHECK(
+			vkCreateRayTracingPipelinesKHR(device, VK_NULL_HANDLE, VK_NULL_HANDLE, 1, &info, nullptr, &Pipeline));
 	}
 	for (const VkPipelineShaderStageCreateInfo& stage : stageInfos)
 	{
@@ -245,177 +238,165 @@ bool VkPathTracer::Init()
 	VkPhysicalDeviceRayTracingPipelinePropertiesKHR
 		rtProps{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_TRACING_PIPELINE_PROPERTIES_KHR, &accelProps};
 	VkPhysicalDeviceProperties2 props{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, &rtProps};
-	vkGetPhysicalDeviceProperties2(m_context.physicalDevice, &props);
-	m_scratchAlignment = std::max(accelProps.minAccelerationStructureScratchOffsetAlignment, 1u);
+	vkGetPhysicalDeviceProperties2(Context.PhysicalDevice, &props);
+	ScratchAlignment = std::max(accelProps.minAccelerationStructureScratchOffsetAlignment, 1u);
 
-	const uint32_t handleSize = rtProps.shaderGroupHandleSize;
+	const u32 handleSize = rtProps.shaderGroupHandleSize;
 	const VkDeviceSize stride = AlignUp(handleSize, rtProps.shaderGroupBaseAlignment);
-	std::vector<uint8_t> handles(size_t(handleSize) * kGroups);
-	if (!VK_CHECK(vkGetRayTracingShaderGroupHandlesKHR(
-			device, m_pipeline, 0, kGroups, handles.size(), handles.data()))
-	    || !CreateBuffer(m_shaderTable,
-	                     stride * kGroups,
+	std::vector<u8> handles(usize(handleSize) * kGROUPS);
+	if (!VK_CHECK(vkGetRayTracingShaderGroupHandlesKHR(device, Pipeline, 0, kGROUPS, handles.size(), handles.data()))
+	    || !CreateBuffer(ShaderTable,
+	                     stride * kGROUPS,
 	                     VK_BUFFER_USAGE_SHADER_BINDING_TABLE_BIT_KHR,
-	                     Memory::Upload,
+	                     Memory::eUPLOAD,
 	                     rtProps.shaderGroupBaseAlignment))
 	{
 		return false;
 	}
-	for (uint32_t i = 0; i < kGroups; ++i)
+	for (u32 i = 0; i < kGROUPS; ++i)
 	{
-		std::memcpy(static_cast<uint8_t*>(m_shaderTable.mapped) + i * stride,
-		            &handles[size_t(i) * handleSize],
-		            handleSize);
+		std::memcpy(static_cast<u8*>(ShaderTable.Mapped) + i * stride, &handles[usize(i) * handleSize], handleSize);
 	}
-	if (!VK_CHECK(
-			vmaFlushAllocation(m_context.allocator, m_shaderTable.allocation, 0, VK_WHOLE_SIZE)))
+	if (!VK_CHECK(vmaFlushAllocation(Context.Allocator, ShaderTable.Allocation, 0, VK_WHOLE_SIZE)))
 	{
 		return false;
 	}
-	m_raygenRegion = {m_shaderTable.address, stride, stride};
-	m_missRegion = {m_shaderTable.address + stride, stride, stride};
-	m_hitRegion = {m_shaderTable.address + 2 * stride, stride, stride};
+	RaygenRegion = {ShaderTable.Address, stride, stride};
+	MissRegion = {ShaderTable.Address + stride, stride, stride};
+	HitRegion = {ShaderTable.Address + 2 * stride, stride, stride};
 	return true;
 }
 
-bool VkPathTracer::CreateBuffer(VkPtBuffer& out,
-                                VkDeviceSize size,
-                                VkBufferUsageFlags usage,
-                                Memory memory,
-                                VkDeviceSize alignment)
+bool VkPathTracer::CreateBuffer(
+	VkPtBuffer& outBuffer, VkDeviceSize inSize, VkBufferUsageFlags inUsage, Memory inMemory, VkDeviceSize inAlignment)
 {
-	DestroyBuffer(out);
+	DestroyBuffer(outBuffer);
 	VkBufferCreateInfo info{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
-	info.size = std::max<VkDeviceSize>(size, 256); // empty arrays still need a bindable buffer
-	info.usage = usage | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT;
+	info.size = std::max<VkDeviceSize>(inSize, 256); // empty arrays still need a bindable buffer
+	info.usage = inUsage | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT;
 	VmaAllocationCreateInfo allocation{};
 	allocation.usage = VMA_MEMORY_USAGE_AUTO;
-	if (memory == Memory::Upload)
+	if (inMemory == Memory::eUPLOAD)
 	{
-		allocation.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT
-		                   | VMA_ALLOCATION_CREATE_MAPPED_BIT;
+		allocation.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
 	}
-	else if (memory == Memory::Readback)
+	else if (inMemory == Memory::eREADBACK)
 	{
-		allocation.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_RANDOM_BIT
-		                   | VMA_ALLOCATION_CREATE_MAPPED_BIT;
+		allocation.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_RANDOM_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
 	}
 	VmaAllocationInfo result{};
-	if (!VK_CHECK(vmaCreateBufferWithAlignment(m_context.allocator,
+	if (!VK_CHECK(vmaCreateBufferWithAlignment(Context.Allocator,
 	                                           &info,
 	                                           &allocation,
-	                                           std::max<VkDeviceSize>(alignment, 1),
-	                                           &out.buffer,
-	                                           &out.allocation,
+	                                           std::max<VkDeviceSize>(inAlignment, 1),
+	                                           &outBuffer.Buffer,
+	                                           &outBuffer.Allocation,
 	                                           &result)))
 	{
 		return false;
 	}
-	out.mapped = result.pMappedData;
-	out.size = info.size;
+	outBuffer.Mapped = result.pMappedData;
+	outBuffer.Size = info.size;
 	VkBufferDeviceAddressInfo addressInfo{VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO};
-	addressInfo.buffer = out.buffer;
-	out.address = vkGetBufferDeviceAddress(m_context.device, &addressInfo);
+	addressInfo.buffer = outBuffer.Buffer;
+	outBuffer.Address = vkGetBufferDeviceAddress(Context.Device, &addressInfo);
 	return true;
 }
 
-void VkPathTracer::DestroyBuffer(VkPtBuffer& buffer)
+void VkPathTracer::DestroyBuffer(VkPtBuffer& inoutBuffer)
 {
-	if (buffer.buffer)
+	if (inoutBuffer.Buffer)
 	{
-		vmaDestroyBuffer(m_context.allocator, buffer.buffer, buffer.allocation);
+		vmaDestroyBuffer(Context.Allocator, inoutBuffer.Buffer, inoutBuffer.Allocation);
 	}
-	buffer = {};
+	inoutBuffer = {};
 }
 
 template<typename Record>
-bool VkPathTracer::Submit(Record&& record)
+bool VkPathTracer::Submit(Record&& inRecord)
 {
 	VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
 	begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
-	if (!VK_CHECK(vkBeginCommandBuffer(m_commands, &begin)))
+	if (!VK_CHECK(vkBeginCommandBuffer(Commands, &begin)))
 	{
 		return false;
 	}
-	record(m_commands);
-	if (!VK_CHECK(vkEndCommandBuffer(m_commands)))
+	inRecord(Commands);
+	if (!VK_CHECK(vkEndCommandBuffer(Commands)))
 	{
 		return false;
 	}
 	VkCommandBufferSubmitInfo commandInfo{VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO};
-	commandInfo.commandBuffer = m_commands;
+	commandInfo.commandBuffer = Commands;
 	VkSubmitInfo2 submit{VK_STRUCTURE_TYPE_SUBMIT_INFO_2};
 	submit.commandBufferInfoCount = 1;
 	submit.pCommandBufferInfos = &commandInfo;
-	return VK_CHECK(vkResetFences(m_context.device, 1, &m_fence))
-	       && VK_CHECK(vkQueueSubmit2(m_context.queue, 1, &submit, m_fence))
-	       && VK_CHECK(vkWaitForFences(m_context.device, 1, &m_fence, VK_TRUE, UINT64_MAX));
+	return VK_CHECK(vkResetFences(Context.Device, 1, &Fence))
+	       && VK_CHECK(vkQueueSubmit2(Context.Queue, 1, &submit, Fence))
+	       && VK_CHECK(vkWaitForFences(Context.Device, 1, &Fence, VK_TRUE, UINT64_MAX));
 }
 
-bool VkPathTracer::UploadBuffer(VkPtBuffer& out,
-                                const void* data,
-                                VkDeviceSize size,
-                                VkBufferUsageFlags usage)
+bool VkPathTracer::UploadBuffer(VkPtBuffer& outBuffer,
+                                const void* inData,
+                                VkDeviceSize inSize,
+                                VkBufferUsageFlags inUsage)
 {
-	if (!CreateBuffer(out, size, usage | VK_BUFFER_USAGE_TRANSFER_DST_BIT, Memory::Device))
+	if (!CreateBuffer(outBuffer, inSize, inUsage | VK_BUFFER_USAGE_TRANSFER_DST_BIT, Memory::eDEVICE))
 	{
 		return false;
 	}
-	if (size == 0)
+	if (inSize == 0)
 	{
 		return true;
 	}
 	VkPtBuffer staging;
-	bool ok = CreateBuffer(staging, size, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, Memory::Upload);
+	bool ok = CreateBuffer(staging, inSize, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, Memory::eUPLOAD);
 	if (ok)
 	{
-		std::memcpy(staging.mapped, data, size);
-		ok = VK_CHECK(vmaFlushAllocation(m_context.allocator, staging.allocation, 0, VK_WHOLE_SIZE))
+		std::memcpy(staging.Mapped, inData, inSize);
+		ok = VK_CHECK(vmaFlushAllocation(Context.Allocator, staging.Allocation, 0, VK_WHOLE_SIZE))
 		     && Submit(
-				 [&](VkCommandBuffer commands)
+				 [&](VkCommandBuffer inCommands)
 				 {
-					 const VkBufferCopy copy{0, 0, size};
-					 vkCmdCopyBuffer(commands, staging.buffer, out.buffer, 1, &copy);
-					 FullBarrier(commands);
+					 const VkBufferCopy copy{0, 0, inSize};
+					 vkCmdCopyBuffer(inCommands, staging.Buffer, outBuffer.Buffer, 1, &copy);
+					 FullBarrier(inCommands);
 				 });
 	}
 	DestroyBuffer(staging);
 	return ok;
 }
 
-bool VkPathTracer::BuildAccel(VkPtAccel& out,
-                              VkAccelerationStructureTypeKHR type,
-                              const VkAccelerationStructureGeometryKHR& geometry,
-                              uint32_t primitiveCount)
+bool VkPathTracer::BuildAccel(VkPtAccel& outAccel,
+                              VkAccelerationStructureTypeKHR inType,
+                              const VkAccelerationStructureGeometryKHR& inGeometry,
+                              u32 inPrimitiveCount)
 {
-	DestroyAccel(out);
-	VkAccelerationStructureBuildGeometryInfoKHR build{
-		VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR};
-	build.type = type;
+	DestroyAccel(outAccel);
+	VkAccelerationStructureBuildGeometryInfoKHR build{VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR};
+	build.type = inType;
 	build.flags = VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR;
 	build.geometryCount = 1;
-	build.pGeometries = &geometry;
-	VkAccelerationStructureBuildSizesInfoKHR sizes{
-		VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_SIZES_INFO_KHR};
-	vkGetAccelerationStructureBuildSizesKHR(m_context.device,
+	build.pGeometries = &inGeometry;
+	VkAccelerationStructureBuildSizesInfoKHR sizes{VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_SIZES_INFO_KHR};
+	vkGetAccelerationStructureBuildSizesKHR(Context.Device,
 	                                        VK_ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR,
 	                                        &build,
-	                                        &primitiveCount,
+	                                        &inPrimitiveCount,
 	                                        &sizes);
 
-	if (!CreateBuffer(out.storage,
+	if (!CreateBuffer(outAccel.Storage,
 	                  sizes.accelerationStructureSize,
 	                  VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR,
-	                  Memory::Device))
+	                  Memory::eDEVICE))
 	{
 		return false;
 	}
-	VkAccelerationStructureCreateInfoKHR info{
-		VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_CREATE_INFO_KHR};
-	info.buffer = out.storage.buffer;
+	VkAccelerationStructureCreateInfoKHR info{VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_CREATE_INFO_KHR};
+	info.buffer = outAccel.Storage.Buffer;
 	info.size = sizes.accelerationStructureSize;
-	info.type = type;
-	if (!VK_CHECK(vkCreateAccelerationStructureKHR(m_context.device, &info, nullptr, &out.handle)))
+	info.type = inType;
+	if (!VK_CHECK(vkCreateAccelerationStructureKHR(Context.Device, &info, nullptr, &outAccel.Handle)))
 	{
 		return false;
 	}
@@ -424,166 +405,153 @@ bool VkPathTracer::BuildAccel(VkPtAccel& out,
 	if (!CreateBuffer(scratch,
 	                  sizes.buildScratchSize,
 	                  VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
-	                  Memory::Device,
-	                  m_scratchAlignment))
+	                  Memory::eDEVICE,
+	                  ScratchAlignment))
 	{
 		return false;
 	}
 	build.mode = VK_BUILD_ACCELERATION_STRUCTURE_MODE_BUILD_KHR;
-	build.dstAccelerationStructure = out.handle;
-	build.scratchData.deviceAddress = scratch.address;
-	const VkAccelerationStructureBuildRangeInfoKHR range{primitiveCount, 0, 0, 0};
+	build.dstAccelerationStructure = outAccel.Handle;
+	build.scratchData.deviceAddress = scratch.Address;
+	const VkAccelerationStructureBuildRangeInfoKHR range{inPrimitiveCount, 0, 0, 0};
 	const VkAccelerationStructureBuildRangeInfoKHR* ranges = &range;
 	const bool ok = Submit(
-		[&](VkCommandBuffer commands)
+		[&](VkCommandBuffer inCommands)
 		{
-			vkCmdBuildAccelerationStructuresKHR(commands, 1, &build, &ranges);
-			FullBarrier(commands);
+			vkCmdBuildAccelerationStructuresKHR(inCommands, 1, &build, &ranges);
+			FullBarrier(inCommands);
 		});
 	DestroyBuffer(scratch);
 	return ok;
 }
 
-void VkPathTracer::DestroyAccel(VkPtAccel& accel)
+void VkPathTracer::DestroyAccel(VkPtAccel& inoutAccel)
 {
-	if (accel.handle)
+	if (inoutAccel.Handle)
 	{
-		vkDestroyAccelerationStructureKHR(m_context.device, accel.handle, nullptr);
+		vkDestroyAccelerationStructureKHR(Context.Device, inoutAccel.Handle, nullptr);
 	}
-	accel.handle = VK_NULL_HANDLE;
-	DestroyBuffer(accel.storage);
+	inoutAccel.Handle = VK_NULL_HANDLE;
+	DestroyBuffer(inoutAccel.Storage);
 }
 
-void VkPathTracer::WriteBufferDescriptor(Slot slot)
+void VkPathTracer::WriteBufferDescriptor(u32 inSlot)
 {
-	const VkDescriptorBufferInfo info{m_buffers[slot].buffer, 0, VK_WHOLE_SIZE};
+	const VkDescriptorBufferInfo info{Buffers[inSlot].Buffer, 0, VK_WHOLE_SIZE};
 	VkWriteDescriptorSet write{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
-	write.dstSet = m_set;
-	write.dstBinding = uint32_t(slot) + 1;
+	write.dstSet = Set;
+	write.dstBinding = u32(inSlot) + 1;
 	write.descriptorCount = 1;
 	write.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
 	write.pBufferInfo = &info;
-	vkUpdateDescriptorSets(m_context.device, 1, &write, 0, nullptr);
+	vkUpdateDescriptorSets(Context.Device, 1, &write, 0, nullptr);
 }
 
-void VkPathTracer::SetScene(const cr::Scene& scene)
+void VkPathTracer::SetScene(const cr::Scene& inScene)
 {
-	m_scene.Build(scene);
-	m_view = {}; // restart accumulation
-	m_sceneReady = false;
+	Scene.Build(inScene);
+	View = {}; // restart accumulation
+	SceneReady = false;
 
 	// Triangle edges in the order of PtScene::triangles, which is the primitive order of the BLAS.
-	std::vector<cr::BvhTriangle> edges(m_scene.bvh.TriangleCount());
-	for (const cr::BvhTriangle& tri : m_scene.bvh.Triangles())
+	std::vector<cr::BvhTriangle> edges(Scene.Bvh.TriangleCount());
+	for (const cr::BvhTriangle& tri : Scene.Bvh.Triangles())
 	{
-		edges[tri.id] = tri;
+		edges[tri.Id] = tri;
 	}
 	std::vector<glm::vec3> positions;
 	positions.reserve(edges.size() * 3);
 	for (const cr::BvhTriangle& tri : edges)
 	{
-		positions.insert(positions.end(), {tri.v0, tri.v0 + tri.edge1, tri.v0 + tri.edge2});
+		positions.insert(positions.end(), {tri.V0, tri.V0 + tri.Edge1, tri.V0 + tri.Edge2});
 	}
 
 	std::vector<GpuMaterial> materials;
-	for (const cr::PtMaterial& m : m_scene.materials)
+	for (const cr::PtMaterial& m : Scene.Materials)
 	{
-		materials.push_back({m.diffuse,
-		                     m.specular,
-		                     m.emissive,
-		                     m.shininess,
-		                     m.diffuseProbability,
-		                     m.diffuseTexture,
-		                     m.opacity,
-		                     m.blend ? 1 : 0,
-		                     m.transmission,
-		                     m.ior,
-		                     m.tint});
+		materials.push_back({m.Diffuse,
+		                     m.Specular,
+		                     m.Emissive,
+		                     m.Shininess,
+		                     m.DiffuseProbability,
+		                     m.DiffuseTexture,
+		                     m.Opacity,
+		                     m.Blend ? 1 : 0,
+		                     m.Transmission,
+		                     m.Ior,
+		                     m.Tint});
 	}
 
 	std::vector<GpuTexture> textures;
-	std::vector<uint32_t> texels;
-	for (const cr::PtTexture& t : m_scene.textures)
+	std::vector<u32> texels;
+	for (const cr::PtTexture& t : Scene.Textures)
 	{
-		textures.push_back({t.width, t.height, uint32_t(texels.size())});
-		const size_t count = size_t(t.width) * t.height;
+		textures.push_back({t.Width, t.Height, u32(texels.size())});
+		const usize count = usize(t.Width) * t.Height;
 		texels.resize(texels.size() + count);
 		if (count)
 		{
-			std::memcpy(texels.data() + texels.size() - count, t.rgba, count * 4);
+			std::memcpy(texels.data() + texels.size() - count, t.Rgba, count * 4);
 		}
 	}
 
-	auto upload = [&](Slot slot, const auto& data)
+	auto upload = [&](u32 inSlot, const auto& inData)
 	{
-		if (!UploadBuffer(m_buffers[slot],
-		                  data.data(),
-		                  data.size() * sizeof(data[0]),
+		if (!UploadBuffer(Buffers[inSlot],
+		                  inData.data(),
+		                  inData.size() * sizeof(inData[0]),
 		                  VK_BUFFER_USAGE_STORAGE_BUFFER_BIT))
 		{
 			return false;
 		}
-		WriteBufferDescriptor(slot);
+		WriteBufferDescriptor(inSlot);
 		return true;
 	};
-	if (!upload(kTriangles, m_scene.triangles) || !upload(kEdges, edges)
-	    || !upload(kMaterials, materials) || !upload(kTextures, textures)
-	    || !upload(kTexels, texels) || !upload(kSrgb, m_scene.srgbToLinear)
-	    || !upload(kEnvironment, scene.environment.texels)
-	    || !upload(kEnvironmentCdf, m_scene.environmentCdf))
+	if (!upload(kTRIANGLES, Scene.Triangles) || !upload(kEDGES, edges) || !upload(kMATERIALS, materials)
+	    || !upload(kTEXTURES, textures) || !upload(kTEXELS, texels) || !upload(kSRGB, Scene.SrgbToLinear)
+	    || !upload(kENVIRONMENT, inScene.Environment.Texels) || !upload(kENVIRONMENT_CDF, Scene.EnvironmentCdf))
 	{
 		return;
 	}
 
 	// --- Acceleration structures: one BLAS with every world-space triangle, one instance of it ---
 	VkPtBuffer vertices, instances;
-	const VkBufferUsageFlags buildInput
-	    = VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR;
-	bool ok = UploadBuffer(vertices,
-	                       positions.data(),
-	                       positions.size() * sizeof(glm::vec3),
-	                       buildInput);
+	const VkBufferUsageFlags buildInput = VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR;
+	bool ok = UploadBuffer(vertices, positions.data(), positions.size() * sizeof(glm::vec3), buildInput);
 	if (ok)
 	{
-		VkAccelerationStructureGeometryKHR geometry{
-			VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR};
+		VkAccelerationStructureGeometryKHR geometry{VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR};
 		geometry.geometryType = VK_GEOMETRY_TYPE_TRIANGLES_KHR;
 		geometry.flags = VK_GEOMETRY_OPAQUE_BIT_KHR; // transparency is handled by the integrator
 		VkAccelerationStructureGeometryTrianglesDataKHR& triangles = geometry.geometry.triangles;
 		triangles.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_TRIANGLES_DATA_KHR;
 		triangles.vertexFormat = VK_FORMAT_R32G32B32_SFLOAT;
-		triangles.vertexData.deviceAddress = vertices.address;
+		triangles.vertexData.deviceAddress = vertices.Address;
 		triangles.vertexStride = sizeof(glm::vec3);
-		triangles.maxVertex = positions.empty() ? 0 : uint32_t(positions.size() - 1);
+		triangles.maxVertex = positions.empty() ? 0 : u32(positions.size() - 1);
 		triangles.indexType = VK_INDEX_TYPE_NONE_KHR;
-		ok = BuildAccel(m_blas,
-		                VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR,
-		                geometry,
-		                uint32_t(edges.size()));
+		ok = BuildAccel(Blas, VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR, geometry, u32(edges.size()));
 	}
 	if (ok)
 	{
 		VkAccelerationStructureDeviceAddressInfoKHR addressInfo{
 			VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_DEVICE_ADDRESS_INFO_KHR};
-		addressInfo.accelerationStructure = m_blas.handle;
+		addressInfo.accelerationStructure = Blas.Handle;
 		VkAccelerationStructureInstanceKHR instance{};
-		instance.transform.matrix[0][0] = instance.transform.matrix[1][1]
-		    = instance.transform.matrix[2][2] = 1.0f;
+		instance.transform.matrix[0][0] = instance.transform.matrix[1][1] = instance.transform.matrix[2][2] = 1.0f;
 		instance.mask = 0xff;
 		instance.flags = VK_GEOMETRY_INSTANCE_TRIANGLE_FACING_CULL_DISABLE_BIT_KHR;
-		instance.accelerationStructureReference
-		    = vkGetAccelerationStructureDeviceAddressKHR(m_context.device, &addressInfo);
+		instance.accelerationStructureReference = vkGetAccelerationStructureDeviceAddressKHR(Context.Device,
+		                                                                                     &addressInfo);
 		ok = UploadBuffer(instances, &instance, sizeof(instance), buildInput);
 	}
 	if (ok)
 	{
-		VkAccelerationStructureGeometryKHR geometry{
-			VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR};
+		VkAccelerationStructureGeometryKHR geometry{VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR};
 		geometry.geometryType = VK_GEOMETRY_TYPE_INSTANCES_KHR;
-		geometry.geometry.instances.sType
-		    = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_INSTANCES_DATA_KHR;
-		geometry.geometry.instances.data.deviceAddress = instances.address;
-		ok = BuildAccel(m_tlas, VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR, geometry, 1);
+		geometry.geometry.instances.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_INSTANCES_DATA_KHR;
+		geometry.geometry.instances.data.deviceAddress = instances.Address;
+		ok = BuildAccel(Tlas, VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR, geometry, 1);
 	}
 	DestroyBuffer(vertices);
 	DestroyBuffer(instances);
@@ -595,161 +563,146 @@ void VkPathTracer::SetScene(const cr::Scene& scene)
 	VkWriteDescriptorSetAccelerationStructureKHR accelInfo{
 		VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET_ACCELERATION_STRUCTURE_KHR};
 	accelInfo.accelerationStructureCount = 1;
-	accelInfo.pAccelerationStructures = &m_tlas.handle;
+	accelInfo.pAccelerationStructures = &Tlas.Handle;
 	VkWriteDescriptorSet write{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, &accelInfo};
-	write.dstSet = m_set;
+	write.dstSet = Set;
 	write.descriptorCount = 1;
 	write.descriptorType = VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR;
-	vkUpdateDescriptorSets(m_context.device, 1, &write, 0, nullptr);
-	m_sceneReady = true;
+	vkUpdateDescriptorSets(Context.Device, 1, &write, 0, nullptr);
+	SceneReady = true;
 }
 
-void VkPathTracer::Render(const cr::Camera& camera)
+void VkPathTracer::Render(const cr::Camera& inCamera)
 {
-	glm::ivec2 size = m_window.GetFramebufferSize();
-	if (!m_sceneReady || size.x <= 0 || size.y <= 0)
+	glm::ivec2 size = Window.GetFramebufferSize();
+	if (!SceneReady || size.x <= 0 || size.y <= 0)
 	{
 		return;
 	}
 
 	cr::PtView view;
-	view.position = camera.position;
-	camera.RayBasis(view.forward, view.right, view.up);
-	view.width = size.x;
-	view.height = size.y;
-	const size_t pixelCount = size_t(size.x) * size.y;
-	const bool restart = !(view == m_view); // camera moved or window resized
+	view.Position = inCamera.Position;
+	inCamera.RayBasis(view.Forward, view.Right, view.Up);
+	view.Width = size.x;
+	view.Height = size.y;
+	const usize pixelCount = usize(size.x) * size.y;
+	const bool restart = !(view == View); // camera moved or window resized
 	if (restart)
 	{
-		m_view = {};
-		if (!CreateBuffer(m_buffers[kAccum],
+		View = {};
+		if (!CreateBuffer(Buffers[kACCUM],
 		                  pixelCount * sizeof(glm::vec3),
 		                  VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
-		                  Memory::Device)
-		    || !CreateBuffer(m_buffers[kPixels],
-		                     pixelCount * sizeof(uint32_t),
+		                  Memory::eDEVICE)
+		    || !CreateBuffer(Buffers[kPIXELS],
+		                     pixelCount * sizeof(u32),
 		                     VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
-		                     Memory::Device)
-		    || !CreateBuffer(m_readback,
-		                     pixelCount * sizeof(uint32_t),
-		                     VK_BUFFER_USAGE_TRANSFER_DST_BIT,
-		                     Memory::Readback))
+		                     Memory::eDEVICE)
+		    || !CreateBuffer(Readback, pixelCount * sizeof(u32), VK_BUFFER_USAGE_TRANSFER_DST_BIT, Memory::eREADBACK))
 		{
 			return;
 		}
-		WriteBufferDescriptor(kAccum);
-		WriteBufferDescriptor(kPixels);
-		m_view = view;
-		m_framebuffer.width = size.x;
-		m_framebuffer.height = size.y;
-		m_framebuffer.pixels.assign(pixelCount, 0xff000000u);
-		m_sampleCount = 0;
-		m_totalMs = 0.0;
+		WriteBufferDescriptor(kACCUM);
+		WriteBufferDescriptor(kPIXELS);
+		View = view;
+		Framebuffer.Width = size.x;
+		Framebuffer.Height = size.y;
+		Framebuffer.Pixels.assign(pixelCount, 0xff000000u);
+		SampleCount = 0;
+		TotalMs = 0.0;
 	}
 
 	auto start = std::chrono::steady_clock::now();
 	std::vector<GpuLight> lights; // re-uploaded every frame: lights may change
-	for (const cr::Light& l : m_scene.scene->lights)
+	for (const cr::Light& l : Scene.Source->Lights)
 	{
-		lights.push_back({l.type == cr::LightType::Directional ? 0 : 1,
-		                  l.color,
-		                  l.intensity,
-		                  l.position,
-		                  l.direction,
-		                  l.range,
-		                  l.castShadows ? 1 : 0});
+		lights.push_back({l.Type == cr::LightType::eDIRECTIONAL ? 0 : 1,
+		                  l.Color,
+		                  l.Intensity,
+		                  l.Position,
+		                  l.Direction,
+		                  l.Range,
+		                  l.CastShadows ? 1 : 0});
 	}
 	const VkDeviceSize lightBytes = lights.size() * sizeof(GpuLight);
-	VkPtBuffer& lightBuffer = m_buffers[kLights];
-	if (!lightBuffer.buffer || lightBuffer.size < lightBytes)
+	VkPtBuffer& lightBuffer = Buffers[kLIGHTS];
+	if (!lightBuffer.Buffer || lightBuffer.Size < lightBytes)
 	{
-		if (!CreateBuffer(lightBuffer,
-		                  lightBytes,
-		                  VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
-		                  Memory::Upload))
+		if (!CreateBuffer(lightBuffer, lightBytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, Memory::eUPLOAD))
 		{
 			return;
 		}
-		WriteBufferDescriptor(kLights);
+		WriteBufferDescriptor(kLIGHTS);
 	}
 	if (lightBytes)
 	{
-		std::memcpy(lightBuffer.mapped, lights.data(), lightBytes);
+		std::memcpy(lightBuffer.Mapped, lights.data(), lightBytes);
 	}
-	if (!VK_CHECK(vmaFlushAllocation(m_context.allocator, lightBuffer.allocation, 0, VK_WHOLE_SIZE)))
+	if (!VK_CHECK(vmaFlushAllocation(Context.Allocator, lightBuffer.Allocation, 0, VK_WHOLE_SIZE)))
 	{
 		return;
 	}
 
-	const PushConstants push{m_view.position,
-	                         m_view.forward,
-	                         m_view.right,
-	                         m_view.up,
-	                         m_view.width,
-	                         m_view.height,
-	                         m_sampleCount,
-	                         uint32_t(lights.size()),
-	                         m_scene.background,
-	                         m_scene.epsilon,
-	                         m_scene.hasTranslucent ? 1 : 0,
-	                         m_scene.scene->environment.IsValid() ? m_scene.scene->environment.size
-	                                                              : 0,
-	                         m_scene.scene->exposure,
-	                         m_scene.HostView().environmentRes};
+	const PushConstants push{View.Position,
+	                         View.Forward,
+	                         View.Right,
+	                         View.Up,
+	                         View.Width,
+	                         View.Height,
+	                         SampleCount,
+	                         u32(lights.size()),
+	                         Scene.Background,
+	                         Scene.Epsilon,
+	                         Scene.HasTranslucent ? 1 : 0,
+	                         Scene.Source->Environment.IsValid() ? Scene.Source->Environment.Size : 0,
+	                         Scene.Source->Exposure,
+	                         Scene.HostView().EnvironmentRes};
 	const bool ok = Submit(
-		[&](VkCommandBuffer commands)
+		[&](VkCommandBuffer inCommands)
 		{
-			if (m_sampleCount == 0)
+			if (SampleCount == 0)
 			{
-				vkCmdFillBuffer(commands, m_buffers[kAccum].buffer, 0, VK_WHOLE_SIZE, 0);
-				FullBarrier(commands);
+				vkCmdFillBuffer(inCommands, Buffers[kACCUM].Buffer, 0, VK_WHOLE_SIZE, 0);
+				FullBarrier(inCommands);
 			}
-			vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR, m_pipeline);
-			vkCmdBindDescriptorSets(commands,
+			vkCmdBindPipeline(inCommands, VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR, Pipeline);
+			vkCmdBindDescriptorSets(inCommands,
 			                        VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR,
-			                        m_pipelineLayout,
+			                        PipelineLayout,
 			                        0,
 			                        1,
-			                        &m_set,
+			                        &Set,
 			                        0,
 			                        nullptr);
-			vkCmdPushConstants(commands,
-			                   m_pipelineLayout,
-			                   VK_SHADER_STAGE_RAYGEN_BIT_KHR,
-			                   0,
-			                   sizeof(push),
-			                   &push);
-			vkCmdTraceRaysKHR(commands,
-			                  &m_raygenRegion,
-			                  &m_missRegion,
-			                  &m_hitRegion,
-			                  &m_callableRegion,
-			                  uint32_t(m_view.width),
-			                  uint32_t(m_view.height),
+			vkCmdPushConstants(inCommands, PipelineLayout, VK_SHADER_STAGE_RAYGEN_BIT_KHR, 0, sizeof(push), &push);
+			vkCmdTraceRaysKHR(inCommands,
+			                  &RaygenRegion,
+			                  &MissRegion,
+			                  &HitRegion,
+			                  &CallableRegion,
+			                  u32(View.Width),
+			                  u32(View.Height),
 			                  1);
-			FullBarrier(commands);
-			const VkBufferCopy copy{0, 0, pixelCount * sizeof(uint32_t)};
-			vkCmdCopyBuffer(commands, m_buffers[kPixels].buffer, m_readback.buffer, 1, &copy);
-			FullBarrier(commands);
+			FullBarrier(inCommands);
+			const VkBufferCopy copy{0, 0, pixelCount * sizeof(u32)};
+			vkCmdCopyBuffer(inCommands, Buffers[kPIXELS].Buffer, Readback.Buffer, 1, &copy);
+			FullBarrier(inCommands);
 		});
-	if (!ok
-	    || !VK_CHECK(
-			vmaInvalidateAllocation(m_context.allocator, m_readback.allocation, 0, VK_WHOLE_SIZE)))
+	if (!ok || !VK_CHECK(vmaInvalidateAllocation(Context.Allocator, Readback.Allocation, 0, VK_WHOLE_SIZE)))
 	{
 		return;
 	}
-	std::memcpy(m_framebuffer.pixels.data(), m_readback.mapped, pixelCount * sizeof(uint32_t));
-	++m_sampleCount;
+	std::memcpy(Framebuffer.Pixels.data(), Readback.Mapped, pixelCount * sizeof(u32));
+	++SampleCount;
 
-	m_totalMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start)
-	                 .count();
+	TotalMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
 }
 
 std::string VkPathTracer::Status() const
 {
-	if (m_sampleCount == 0)
+	if (SampleCount == 0)
 	{
 		return {};
 	}
-	return std::format("{} spp - {:.2f} ms/spp", m_sampleCount, m_totalMs / m_sampleCount);
+	return std::format("{} spp - {:.2f} ms/spp", SampleCount, TotalMs / SampleCount);
 }

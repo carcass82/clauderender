@@ -1,82 +1,83 @@
 #include "cr/ThreadPool.h"
+#include "cr/Types.h"
 
 #include <algorithm>
 
 namespace cr
 {
 
-ThreadPool::ThreadPool(unsigned threadCount)
+ThreadPool::ThreadPool(unsigned inThreadCount)
 {
-	if (threadCount == 0)
+	if (inThreadCount == 0)
 	{
-		threadCount = std::max(1u, std::thread::hardware_concurrency());
+		inThreadCount = std::max(1u, std::thread::hardware_concurrency());
 	}
-	for (unsigned i = 1; i < threadCount; ++i) // the caller is the last thread
+	for (unsigned i = 1; i < inThreadCount; ++i) // the caller is the last thread
 	{
-		m_workers.emplace_back([this](std::stop_token stop) { WorkerLoop(stop); });
+		Workers.emplace_back([this](std::stop_token inStop) { WorkerLoop(inStop); });
 	}
 }
 
 ThreadPool::~ThreadPool()
 {
-	for (auto& worker : m_workers)
+	for (auto& worker : Workers)
 	{
 		worker.request_stop();
 	}
-	m_wake.notify_all();
-	m_workers.clear(); // joins
+	Wake.notify_all();
+	Workers.clear(); // joins
 }
 
-void ThreadPool::RunItems(const std::function<void(int)>& fn)
+void ThreadPool::RunItems(const std::function<void(int)>& inFn)
 {
-	for (int i = m_next.fetch_add(1); i < m_count; i = m_next.fetch_add(1))
+	for (int i = Next.fetch_add(1); i < Count; i = Next.fetch_add(1))
 	{
-		fn(i);
+		inFn(i);
 	}
 }
 
-void ThreadPool::ParallelFor(int count, const std::function<void(int)>& fn)
+void ThreadPool::ParallelFor(int inCount, const std::function<void(int)>& inFn)
 {
-	if (count <= 0)
+	if (inCount <= 0)
 	{
 		return;
 	}
 	{
-		std::lock_guard lock(m_mutex);
-		m_job = &fn;
-		m_count = count;
-		m_next = 0;
-		m_busy = unsigned(m_workers.size());
-		++m_generation;
+		std::lock_guard lock(Mutex);
+		Job = &inFn;
+		Count = inCount;
+		Next = 0;
+		Busy = unsigned(Workers.size());
+		++Generation;
 	}
-	m_wake.notify_all();
-	RunItems(fn);
+	Wake.notify_all();
+	RunItems(inFn);
 
-	std::unique_lock lock(m_mutex);
-	m_done.wait(lock, [this] { return m_busy == 0; });
-	m_job = nullptr;
+	std::unique_lock lock(Mutex);
+	Done.wait(lock, [this] { return Busy == 0; });
+	Job = nullptr;
 }
 
-void ThreadPool::WorkerLoop(std::stop_token stop)
+void ThreadPool::WorkerLoop(std::stop_token inStop)
 {
-	uint64_t seen = 0;
+	u64 seen = 0;
 	while (true)
 	{
 		const std::function<void(int)>* job = nullptr;
 		{
-			std::unique_lock lock(m_mutex);
-			if (!m_wake.wait(lock, stop, [&] { return m_generation != seen; }))
+			std::unique_lock lock(Mutex);
+			if (!Wake.wait(lock, inStop, [&] { return Generation != seen; }))
 			{
 				return; // stop requested
 			}
-			seen = m_generation;
-			job = m_job;
+			seen = Generation;
+			job = Job;
 		}
 		RunItems(*job);
-		std::lock_guard lock(m_mutex);
-		if (--m_busy == 0)
+		std::lock_guard lock(Mutex);
+		if (--Busy == 0)
 		{
-			m_done.notify_one();
+			Done.notify_one();
 		}
 	}
 }

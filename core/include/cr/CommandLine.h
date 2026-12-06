@@ -13,15 +13,15 @@ class CR_API CommandLine
 {
 public:
 	CommandLine() = default;
-	CommandLine(int argc, char** argv);
+	CommandLine(int inArgc, char** inArgv);
 
-	bool Has(const std::string& key) const;
-	std::string Get(const std::string& key, const std::string& fallback = {}) const;
-	int GetInt(const std::string& key, int fallback) const;
-	float GetFloat(const std::string& key, float fallback) const;
+	bool Has(const std::string& inKey) const;
+	std::string Get(const std::string& inKey, const std::string& inFallback = {}) const;
+	int GetInt(const std::string& inKey, int inFallback) const;
+	float GetFloat(const std::string& inKey, float inFallback) const;
 
 private:
-	std::unordered_map<std::string, std::string> m_values;
+	std::unordered_map<std::string, std::string> Values;
 };
 
 } // namespace cr

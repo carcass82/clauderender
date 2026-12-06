@@ -25,7 +25,7 @@ ctest --preset windows-release
 ## Architecture
 
 - **`core/` (`crcore`)**: scene data, loaders (JSON/OBJ/glTF, DDS/KTX), `Camera`, the `IRenderDevice` RHI (immediate-mode: set state, bind, draw), the scene-level `IRenderer` interface, `ForwardRenderer`, `Application` base class, IBL (`core/src/Ibl.cpp`), utilities (`ThreadPool`, `Pcg32`, `TriangleBvh`).
-- **Plugins** (`plugins/<kind>/<name>/`, loaded at runtime from `<exe dir>/plugins` by `PluginLoader`): `window_*` implement `IWindow`; `render_*` implement `IRenderDevice` ("render kernels"). Each plugin has one `CR_DECLARE_PLUGIN(...)`. Plugins and apps must use the same compiler (C++ class ABI). **Bump `kPluginAbiVersion` in `core/include/cr/Plugin.h` when changing `IWindow`, `IRenderDevice` or `PluginInfo`.**
+- **Plugins** (`plugins/<kind>/<name>/`, loaded at runtime from `<exe dir>/plugins` by `PluginLoader`): `window_*` implement `IWindow`; `render_*` implement `IRenderDevice` ("render kernels"). Each plugin has one `CR_DECLARE_PLUGIN(...)`. Plugins and apps must use the same compiler (C++ class ABI). **Bump `kPLUGIN_ABI_VERSION` in `core/include/cr/Plugin.h` when changing `IWindow`, `IRenderDevice` or `PluginInfo`.**
 - **Apps** (`apps/<name>/`): built with `cr_add_app`; `CR_APP_MAIN(Class)` on an `Application` subclass. The app asks `cr::CreateRenderer(Device())`, which returns the kernel's own renderer if it provides one, otherwise a `ForwardRenderer`.
 - **Two renderer families**, all rendering the same `cr::Scene`/`cr::Camera` so screenshots are comparable across kernels:
   - Raster (`gl`, `vk`, `sw`, `dx11`, `dx12`): `ForwardRenderer` over the RHI, running the *same GLSL* in `shaders/glsl/`. `vk` compiles it to SPIR-V via `plugins/common/GlslCompiler` (binding ranges remapped); `sw` interprets that SPIR-V on the CPU (`plugins/render/sw/Spirv.cpp`); `dx11`/`dx12` (Windows) translate it to HLSL with SPIRV-Cross (`plugins/common_d3d/HlslTranslator`, tested by `cr_hlsl_test`) and flip clip y for offscreen targets to keep GL row order.
@@ -35,15 +35,17 @@ ctest --preset windows-release
 
 Applies to all new and edited code. `.clang-tidy` enforces the naming rules (`readability-identifier-naming`, `cppcoreguidelines-use-enum-class`); `.clang-format` enforces layout. Existing code that still follows the old style (`m_` members, `kMaxBounces`, `Triangle`-style enum values) is converted as it is touched, or in a dedicated rename commit, never mixed into a functional change.
 
-- **PascalCase** for types, functions, methods, member variables (no `m_` prefix), parameters, global variables, template parameters: `Camera`, `LoadScene`, `FrameCount`, `int ALongFunction(int Param1, int Param2)`. Namespaces stay lowercase (`cr`). Macros stay `UPPER_SNAKE`.
+- **PascalCase** for types, functions, methods, member variables (no `m_` prefix), global variables, template parameters: `Camera`, `LoadScene`, `FrameCount`. Namespaces stay lowercase (`cr`). Macros stay `UPPER_SNAKE`.
+- **Parameters** are PascalCase with a direction prefix: `in` for values and `const` references read by the function, `out` for parameters it only writes, `inout` for parameters it reads and writes: `void Resize(u32 inWidth, Image& outResult)`. This way a member `Width` never clashes with its parameter. `.clang-tidy` enforces `in`; `out`/`inout` (non-const reference or pointer parameters that are written through) are chosen by hand. A pointer or reference used only as a handle to call methods on (`IWindow& inWindow`) is `in`.
 - **camelCase** for local variables only, so a local is recognisable at a glance: `int pixelCount = 0;`.
-- **Constants**: `k` prefix and fully uppercase name, no underscores: `constexpr int kMAXBOUNCES = 64;`. Applies to `constexpr`, `static const`, global and class constants; a plain `const` local or parameter is not a named constant and stays camelCase/PascalCase.
-- **Enums**: always `enum class`, never plain `enum`. Values have an `e` prefix and an uppercase name: `enum class LightType { eDIRECTIONAL, ePOINT };`.
+- **Constants**: `k` prefix and fully uppercase name, words separated by underscores: `constexpr int kMAX_BOUNCES = 64;`. Applies to `constexpr`, `static const`, global and class constants; a plain `const` local or parameter is not a named constant and stays camelCase/PascalCase.
+- **Enums**: always `enum class`, never plain `enum`. Values have an `e` prefix and an uppercase name: `enum class LightType { eDIRECTIONAL, ePOINT };`. Bit flags are an `enum class` with `operator|` and a `Has...` helper (`TextureUsage`, `HasUsage`); plain index/slot numbers are `static constexpr u32 kFRAME_SLOT = 0;`.
+- **Name clashes**: a data member never shares a name with a method, a nested type or a type it uses (`Present Present;`, `u32 Width` next to `Width()` do not compile). Rename the *data member* to a distinct noun (`PresentGl`, `BaseWidth`, `SceneRef`) and keep the public accessor name stable.
 - **Short types**: use `u8 u16 u32 u64`, `i8 i16 i32 i64`, `f32 f64`, `usize isize` (`core/include/cr/Types.h`) instead of `uint8_t`, `int32_t`, `size_t`, ... in new code. Plain `int`/`float`/`bool` stay fine where the width does not matter. External API structs (Vulkan, D3D, SDL) keep their own types.
 - **Layout**: tabs for indentation (width 4), spaces to align the continuation of a split statement:
   ```cpp
-  	int ALongFunctionNameWithALotOfParameters(int Param1,
-  	                                          int Param2)
+  	int ALongFunctionNameWithALotOfParameters(int inParam1,
+  	                                          int inParam2)
   ```
 - **Line length**: 120 columns is the hard limit in `.clang-format`; 80 is a guideline only. If a statement fits in 120, do not split it just to stay near 80.
 - Braces on their own line (Allman), always braced `if`/`for`/`while` bodies.

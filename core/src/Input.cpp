@@ -1,28 +1,29 @@
 #include "cr/Input.h"
+#include "cr/Types.h"
 
 namespace cr
 {
 
 void InputState::BeginFrame()
 {
-	keyPressed.fill(false);
-	mouseDelta = glm::vec2(0.0f);
-	wheelDelta = 0.0f;
-	resized = false;
+	KeyPressed.fill(false);
+	MouseDelta = glm::vec2(0.0f);
+	WheelDelta = 0.0f;
+	Resized = false;
 }
 
-void InputState::SetKey(Key key, bool down)
+void InputState::SetKey(Key inKey, bool inDown)
 {
-	if (key == Key::Unknown)
+	if (inKey == Key::eUNKNOWN)
 	{
 		return;
 	}
-	size_t i = size_t(key);
-	if (down && !keyDown[i])
+	usize i = usize(inKey);
+	if (inDown && !KeyDown[i])
 	{
-		keyPressed[i] = true;
+		KeyPressed[i] = true;
 	}
-	keyDown[i] = down;
+	KeyDown[i] = inDown;
 }
 
 } // namespace cr

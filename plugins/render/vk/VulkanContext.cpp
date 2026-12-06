@@ -1,61 +1,61 @@
 #include "VulkanContext.h"
 
+#include <cr/Types.h>
 #include <cr/Window.h>
 
 #include <algorithm>
 #include <cstring>
 #include <vector>
 
-int VulkanContext::s_validationMessages = 0;
+int VulkanContext::SValidationMessages = 0;
 
 namespace
 {
 
-constexpr const char* kValidationLayer = "VK_LAYER_KHRONOS_validation";
+constexpr const char* kVALIDATION_LAYER = "VK_LAYER_KHRONOS_validation";
 
-const char* const kDeviceExtensions[] = {
+const char* const kDEVICE_EXTENSIONS[] = {
 	VK_KHR_SWAPCHAIN_EXTENSION_NAME,
 	VK_KHR_PUSH_DESCRIPTOR_EXTENSION_NAME,    // bind-by-slot without descriptor pools
 	VK_EXT_DEPTH_CLIP_CONTROL_EXTENSION_NAME, // GL-style [-1, 1] clip-space depth
 };
 
-VKAPI_ATTR VkBool32 VKAPI_CALL DebugCallback(VkDebugUtilsMessageSeverityFlagBitsEXT severity,
+VKAPI_ATTR VkBool32 VKAPI_CALL DebugCallback(VkDebugUtilsMessageSeverityFlagBitsEXT inSeverity,
                                              VkDebugUtilsMessageTypeFlagsEXT /*types*/,
-                                             const VkDebugUtilsMessengerCallbackDataEXT* data,
+                                             const VkDebugUtilsMessengerCallbackDataEXT* inData,
                                              void* /*user*/)
 {
-	if (severity >= VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT)
+	if (inSeverity >= VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT)
 	{
-		cr::LogError("Vulkan validation: {}", data->pMessage);
-		++VulkanContext::s_validationMessages;
+		cr::LogError("Vulkan validation: {}", inData->pMessage);
+		++VulkanContext::SValidationMessages;
 	}
-	else if (severity >= VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT)
+	else if (inSeverity >= VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT)
 	{
-		cr::LogWarning("Vulkan validation: {}", data->pMessage);
-		++VulkanContext::s_validationMessages;
+		cr::LogWarning("Vulkan validation: {}", inData->pMessage);
+		++VulkanContext::SValidationMessages;
 	}
 	return VK_FALSE;
 }
 
-bool HasExtension(const std::vector<VkExtensionProperties>& list, const char* name)
+bool HasExtension(const std::vector<VkExtensionProperties>& inList, const char* inName)
 {
-	return std::any_of(list.begin(),
-	                   list.end(),
-	                   [&](const VkExtensionProperties& e)
-	                   { return std::strcmp(e.extensionName, name) == 0; });
+	return std::any_of(inList.begin(),
+	                   inList.end(),
+	                   [&](const VkExtensionProperties& inE) { return std::strcmp(inE.extensionName, inName) == 0; });
 }
 
 // Returns the queue family usable for graphics + compute + present, or -1.
-int FindQueueFamily(VkPhysicalDevice gpu, VkSurfaceKHR surface)
+int FindQueueFamily(VkPhysicalDevice inGpu, VkSurfaceKHR inSurface)
 {
-	uint32_t count = 0;
-	vkGetPhysicalDeviceQueueFamilyProperties(gpu, &count, nullptr);
+	u32 count = 0;
+	vkGetPhysicalDeviceQueueFamilyProperties(inGpu, &count, nullptr);
 	std::vector<VkQueueFamilyProperties> families(count);
-	vkGetPhysicalDeviceQueueFamilyProperties(gpu, &count, families.data());
-	for (uint32_t i = 0; i < count; ++i)
+	vkGetPhysicalDeviceQueueFamilyProperties(inGpu, &count, families.data());
+	for (u32 i = 0; i < count; ++i)
 	{
 		VkBool32 present = VK_FALSE;
-		vkGetPhysicalDeviceSurfaceSupportKHR(gpu, i, surface, &present);
+		vkGetPhysicalDeviceSurfaceSupportKHR(inGpu, i, inSurface, &present);
 		VkQueueFlags need = VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT;
 		if ((families[i].queueFlags & need) == need && present)
 		{
@@ -66,26 +66,26 @@ int FindQueueFamily(VkPhysicalDevice gpu, VkSurfaceKHR surface)
 }
 
 // Empty string if the GPU can run this kernel, otherwise the reason it cannot.
-std::string CheckGpu(VkPhysicalDevice gpu, VkSurfaceKHR surface)
+std::string CheckGpu(VkPhysicalDevice inGpu, VkSurfaceKHR inSurface)
 {
 	VkPhysicalDeviceProperties props;
-	vkGetPhysicalDeviceProperties(gpu, &props);
+	vkGetPhysicalDeviceProperties(inGpu, &props);
 	if (props.apiVersion < VK_API_VERSION_1_3)
 	{
 		return "needs Vulkan 1.3";
 	}
-	uint32_t count = 0;
-	vkEnumerateDeviceExtensionProperties(gpu, nullptr, &count, nullptr);
+	u32 count = 0;
+	vkEnumerateDeviceExtensionProperties(inGpu, nullptr, &count, nullptr);
 	std::vector<VkExtensionProperties> extensions(count);
-	vkEnumerateDeviceExtensionProperties(gpu, nullptr, &count, extensions.data());
-	for (const char* ext : kDeviceExtensions)
+	vkEnumerateDeviceExtensionProperties(inGpu, nullptr, &count, extensions.data());
+	for (const char* ext : kDEVICE_EXTENSIONS)
 	{
 		if (!HasExtension(extensions, ext))
 		{
 			return std::string("missing ") + ext;
 		}
 	}
-	if (FindQueueFamily(gpu, surface) < 0)
+	if (FindQueueFamily(inGpu, inSurface) < 0)
 	{
 		return "no graphics queue that can present to the window";
 	}
@@ -94,7 +94,7 @@ std::string CheckGpu(VkPhysicalDevice gpu, VkSurfaceKHR surface)
 
 } // namespace
 
-bool VulkanContext::Create(cr::IWindow& window, const cr::DeviceOptions& options)
+bool VulkanContext::Create(cr::IWindow& inWindow, const cr::DeviceOptions& inOptions)
 {
 	if (!VK_CHECK(volkInitialize()))
 	{
@@ -103,31 +103,31 @@ bool VulkanContext::Create(cr::IWindow& window, const cr::DeviceOptions& options
 	}
 
 	// --- Instance ---
-	std::vector<const char*> extensions = window.GetVulkanInstanceExtensions();
+	std::vector<const char*> extensions = inWindow.GetVulkanInstanceExtensions();
 	if (extensions.empty())
 	{
 		cr::LogError("Vulkan: the window plugin reports no Vulkan surface extensions");
 		return false;
 	}
 	std::vector<const char*> layers;
-	if (options.debug)
+	if (inOptions.Debug)
 	{
-		uint32_t count = 0;
+		u32 count = 0;
 		vkEnumerateInstanceLayerProperties(&count, nullptr);
 		std::vector<VkLayerProperties> available(count);
 		vkEnumerateInstanceLayerProperties(&count, available.data());
 		bool found = std::any_of(available.begin(),
 		                         available.end(),
-		                         [](const VkLayerProperties& l)
-		                         { return std::strcmp(l.layerName, kValidationLayer) == 0; });
+		                         [](const VkLayerProperties& inL)
+		                         { return std::strcmp(inL.layerName, kVALIDATION_LAYER) == 0; });
 		if (found)
 		{
-			layers.push_back(kValidationLayer);
+			layers.push_back(kVALIDATION_LAYER);
 			extensions.push_back(VK_EXT_DEBUG_UTILS_EXTENSION_NAME);
 		}
 		else
 		{
-			cr::LogWarning("Vulkan: --debug requested but {} is not installed", kValidationLayer);
+			cr::LogWarning("Vulkan: --debug requested but {} is not installed", kVALIDATION_LAYER);
 		}
 	}
 
@@ -137,103 +137,96 @@ bool VulkanContext::Create(cr::IWindow& window, const cr::DeviceOptions& options
 	app.apiVersion = VK_API_VERSION_1_3;
 	VkInstanceCreateInfo instanceInfo{VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO};
 	instanceInfo.pApplicationInfo = &app;
-	instanceInfo.enabledLayerCount = uint32_t(layers.size());
+	instanceInfo.enabledLayerCount = u32(layers.size());
 	instanceInfo.ppEnabledLayerNames = layers.data();
-	instanceInfo.enabledExtensionCount = uint32_t(extensions.size());
+	instanceInfo.enabledExtensionCount = u32(extensions.size());
 	instanceInfo.ppEnabledExtensionNames = extensions.data();
-	if (!VK_CHECK(vkCreateInstance(&instanceInfo, nullptr, &instance)))
+	if (!VK_CHECK(vkCreateInstance(&instanceInfo, nullptr, &Instance)))
 	{
 		return false;
 	}
-	volkLoadInstanceOnly(instance);
+	volkLoadInstanceOnly(Instance);
 
 	if (!layers.empty())
 	{
-		VkDebugUtilsMessengerCreateInfoEXT info{
-			VK_STRUCTURE_TYPE_DEBUG_UTILS_MESSENGER_CREATE_INFO_EXT};
+		VkDebugUtilsMessengerCreateInfoEXT info{VK_STRUCTURE_TYPE_DEBUG_UTILS_MESSENGER_CREATE_INFO_EXT};
 		info.messageSeverity = VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT
 		                       | VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT;
-		info.messageType = VK_DEBUG_UTILS_MESSAGE_TYPE_GENERAL_BIT_EXT
-		                   | VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT
+		info.messageType = VK_DEBUG_UTILS_MESSAGE_TYPE_GENERAL_BIT_EXT | VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT
 		                   | VK_DEBUG_UTILS_MESSAGE_TYPE_PERFORMANCE_BIT_EXT;
 		info.pfnUserCallback = DebugCallback;
-		VK_CHECK(vkCreateDebugUtilsMessengerEXT(instance, &info, nullptr, &messenger));
+		VK_CHECK(vkCreateDebugUtilsMessengerEXT(Instance, &info, nullptr, &Messenger));
 	}
 
-	if (!window.CreateVulkanSurface(instance, &surface))
+	if (!inWindow.CreateVulkanSurface(Instance, &Surface))
 	{
 		cr::LogError("Vulkan: the window plugin could not create a surface");
 		return false;
 	}
 
 	// --- Physical device: --gpu <n>, else the first suitable discrete GPU, else the first suitable one ---
-	uint32_t gpuCount = 0;
-	vkEnumeratePhysicalDevices(instance, &gpuCount, nullptr);
+	u32 gpuCount = 0;
+	vkEnumeratePhysicalDevices(Instance, &gpuCount, nullptr);
 	std::vector<VkPhysicalDevice> gpus(gpuCount);
-	vkEnumeratePhysicalDevices(instance, &gpuCount, gpus.data());
+	vkEnumeratePhysicalDevices(Instance, &gpuCount, gpus.data());
 	int chosen = -1;
-	for (uint32_t i = 0; i < gpuCount; ++i)
+	for (u32 i = 0; i < gpuCount; ++i)
 	{
 		VkPhysicalDeviceProperties props;
 		vkGetPhysicalDeviceProperties(gpus[i], &props);
-		std::string problem = CheckGpu(gpus[i], surface);
-		cr::LogInfo("Vulkan GPU {}: {}{}",
-		            i,
-		            props.deviceName,
-		            problem.empty() ? "" : " (unusable: " + problem + ")");
+		std::string problem = CheckGpu(gpus[i], Surface);
+		cr::LogInfo("Vulkan GPU {}: {}{}", i, props.deviceName, problem.empty() ? "" : " (unusable: " + problem + ")");
 		if (!problem.empty())
 		{
 			continue;
 		}
 		bool discrete = props.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU;
-		if (chosen < 0
-		    || (discrete && properties.deviceType != VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU))
+		if (chosen < 0 || (discrete && Properties.deviceType != VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU))
 		{
 			chosen = int(i);
-			properties = props;
+			Properties = props;
 		}
 	}
-	if (options.gpuIndex >= 0)
+	if (inOptions.GpuIndex >= 0)
 	{
-		if (options.gpuIndex >= int(gpuCount) || !CheckGpu(gpus[options.gpuIndex], surface).empty())
+		if (inOptions.GpuIndex >= int(gpuCount) || !CheckGpu(gpus[inOptions.GpuIndex], Surface).empty())
 		{
-			cr::LogError("Vulkan: --gpu {} is not a usable GPU", options.gpuIndex);
+			cr::LogError("Vulkan: --gpu {} is not a usable GPU", inOptions.GpuIndex);
 			return false;
 		}
-		chosen = options.gpuIndex;
-		vkGetPhysicalDeviceProperties(gpus[chosen], &properties);
+		chosen = inOptions.GpuIndex;
+		vkGetPhysicalDeviceProperties(gpus[chosen], &Properties);
 	}
 	if (chosen < 0)
 	{
 		cr::LogError("Vulkan: no usable GPU found");
 		return false;
 	}
-	physicalDevice = gpus[chosen];
-	queueFamily = uint32_t(FindQueueFamily(physicalDevice, surface));
+	PhysicalDevice = gpus[chosen];
+	QueueFamily = u32(FindQueueFamily(PhysicalDevice, Surface));
 
 	VkPhysicalDeviceFeatures supported;
-	vkGetPhysicalDeviceFeatures(physicalDevice, &supported);
-	anisotropy = supported.samplerAnisotropy;
+	vkGetPhysicalDeviceFeatures(PhysicalDevice, &supported);
+	Anisotropy = supported.samplerAnisotropy;
 
 	VkFormatProperties d24;
-	vkGetPhysicalDeviceFormatProperties(physicalDevice, VK_FORMAT_D24_UNORM_S8_UINT, &d24);
+	vkGetPhysicalDeviceFormatProperties(PhysicalDevice, VK_FORMAT_D24_UNORM_S8_UINT, &d24);
 	if (d24.optimalTilingFeatures & VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT)
 	{
-		depthStencilFormat = VK_FORMAT_D24_UNORM_S8_UINT;
+		DepthStencilFormat = VK_FORMAT_D24_UNORM_S8_UINT;
 	}
 
 	// --- Logical device ---
 	float priority = 1.0f;
 	VkDeviceQueueCreateInfo queueInfo{VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO};
-	queueInfo.queueFamilyIndex = queueFamily;
+	queueInfo.queueFamilyIndex = QueueFamily;
 	queueInfo.queueCount = 1;
 	queueInfo.pQueuePriorities = &priority;
 
 	VkPhysicalDeviceDepthClipControlFeaturesEXT clipControl{
 		VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DEPTH_CLIP_CONTROL_FEATURES_EXT};
 	clipControl.depthClipControl = VK_TRUE;
-	VkPhysicalDeviceVulkan13Features features13{
-		VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES};
+	VkPhysicalDeviceVulkan13Features features13{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES};
 	features13.pNext = &clipControl;
 	features13.dynamicRendering = VK_TRUE;
 	features13.synchronization2 = VK_TRUE;
@@ -247,20 +240,20 @@ bool VulkanContext::Create(cr::IWindow& window, const cr::DeviceOptions& options
 	deviceInfo.pNext = &features;
 	deviceInfo.queueCreateInfoCount = 1;
 	deviceInfo.pQueueCreateInfos = &queueInfo;
-	deviceInfo.enabledExtensionCount = uint32_t(std::size(kDeviceExtensions));
-	deviceInfo.ppEnabledExtensionNames = kDeviceExtensions;
-	if (!VK_CHECK(vkCreateDevice(physicalDevice, &deviceInfo, nullptr, &device)))
+	deviceInfo.enabledExtensionCount = u32(std::size(kDEVICE_EXTENSIONS));
+	deviceInfo.ppEnabledExtensionNames = kDEVICE_EXTENSIONS;
+	if (!VK_CHECK(vkCreateDevice(PhysicalDevice, &deviceInfo, nullptr, &Device)))
 	{
 		return false;
 	}
-	volkLoadDevice(device);
-	vkGetDeviceQueue(device, queueFamily, 0, &queue);
+	volkLoadDevice(Device);
+	vkGetDeviceQueue(Device, QueueFamily, 0, &Queue);
 
 	// --- Memory allocator (functions come from Volk) ---
 	VmaAllocatorCreateInfo allocatorInfo{};
-	allocatorInfo.physicalDevice = physicalDevice;
-	allocatorInfo.device = device;
-	allocatorInfo.instance = instance;
+	allocatorInfo.physicalDevice = PhysicalDevice;
+	allocatorInfo.device = Device;
+	allocatorInfo.instance = Instance;
 	allocatorInfo.vulkanApiVersion = VK_API_VERSION_1_3;
 	VmaVulkanFunctions functions{};
 	if (!VK_CHECK(vmaImportVulkanFunctionsFromVolk(&allocatorInfo, &functions)))
@@ -268,36 +261,36 @@ bool VulkanContext::Create(cr::IWindow& window, const cr::DeviceOptions& options
 		return false;
 	}
 	allocatorInfo.pVulkanFunctions = &functions;
-	if (!VK_CHECK(vmaCreateAllocator(&allocatorInfo, &allocator)))
+	if (!VK_CHECK(vmaCreateAllocator(&allocatorInfo, &Allocator)))
 	{
 		return false;
 	}
 
-	cr::LogInfo("Vulkan: using GPU {} ({})", chosen, properties.deviceName);
+	cr::LogInfo("Vulkan: using GPU {} ({})", chosen, Properties.deviceName);
 	return true;
 }
 
 void VulkanContext::Destroy()
 {
-	if (allocator)
+	if (Allocator)
 	{
-		vmaDestroyAllocator(allocator);
+		vmaDestroyAllocator(Allocator);
 	}
-	if (device)
+	if (Device)
 	{
-		vkDestroyDevice(device, nullptr);
+		vkDestroyDevice(Device, nullptr);
 	}
-	if (surface)
+	if (Surface)
 	{
-		vkDestroySurfaceKHR(instance, surface, nullptr);
+		vkDestroySurfaceKHR(Instance, Surface, nullptr);
 	}
-	if (messenger)
+	if (Messenger)
 	{
-		vkDestroyDebugUtilsMessengerEXT(instance, messenger, nullptr);
+		vkDestroyDebugUtilsMessengerEXT(Instance, Messenger, nullptr);
 	}
-	if (instance)
+	if (Instance)
 	{
-		vkDestroyInstance(instance, nullptr);
+		vkDestroyInstance(Instance, nullptr);
 	}
 	*this = {};
 }

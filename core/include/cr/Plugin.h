@@ -2,6 +2,7 @@
 
 #include "cr/Platform.h"
 #include "cr/RenderDevice.h"
+#include "cr/Types.h"
 #include "cr/Window.h"
 
 #include <cstdint>
@@ -14,34 +15,34 @@ namespace cr
 {
 
 // Bump when IWindow / IRenderDevice / PluginInfo change: old plugins are rejected.
-inline constexpr uint32_t kPluginAbiVersion = 4;
+inline constexpr u32 kPLUGIN_ABI_VERSION = 4;
 
-enum class PluginKind : uint32_t
+enum class PluginKind : u32
 {
-	Window = 0,
-	Render = 1
+	eWINDOW = 0,
+	eRENDER = 1
 };
 
 // What every plugin exports through crGetPluginInfo().
 struct PluginInfo
 {
-	uint32_t abiVersion;
-	PluginKind kind;
-	const char* name;
-	void* (*create)();
-	void (*destroy)(void*);
+	u32 AbiVersion;
+	PluginKind Kind;
+	const char* Name;
+	void* (*Create)();
+	void (*Destroy)(void*);
 };
 
 // Maps a plugin kind to the interface its objects implement.
 template<PluginKind K>
 struct PluginInterface;
 template<>
-struct PluginInterface<PluginKind::Window>
+struct PluginInterface<PluginKind::eWINDOW>
 {
 	using Type = IWindow;
 };
 template<>
-struct PluginInterface<PluginKind::Render>
+struct PluginInterface<PluginKind::eRENDER>
 {
 	using Type = IRenderDevice;
 };
@@ -54,19 +55,19 @@ class PluginObject
 {
 public:
 	PluginObject() = default;
-	PluginObject(T* object, void (*destroy)(void*), std::shared_ptr<SharedLibrary> library)
-		: m_object(object)
-		, m_destroy(destroy)
-		, m_library(std::move(library))
+	PluginObject(T* inObject, void (*inDestroy)(void*), std::shared_ptr<SharedLibrary> inLibrary)
+		: Object(inObject)
+		, Destroy(inDestroy)
+		, Library(std::move(inLibrary))
 	{
 	}
-	PluginObject(PluginObject&& other) noexcept { *this = std::move(other); }
-	PluginObject& operator=(PluginObject&& other) noexcept
+	PluginObject(PluginObject&& inOther) noexcept { *this = std::move(inOther); }
+	PluginObject& operator=(PluginObject&& inOther) noexcept
 	{
 		Reset();
-		m_object = std::exchange(other.m_object, nullptr);
-		m_destroy = other.m_destroy;
-		m_library = std::move(other.m_library);
+		Object = std::exchange(inOther.Object, nullptr);
+		Destroy = inOther.Destroy;
+		Library = std::move(inOther.Library);
 		return *this;
 	}
 	PluginObject(const PluginObject&) = delete;
@@ -75,22 +76,22 @@ public:
 
 	void Reset()
 	{
-		if (m_object)
+		if (Object)
 		{
-			m_destroy(m_object);
+			Destroy(Object);
 		}
-		m_object = nullptr;
-		m_library.reset(); // after destroy: the destructor code lives in the library
+		Object = nullptr;
+		Library.reset(); // after destroy: the destructor code lives in the library
 	}
 
-	T* operator->() const { return m_object; }
-	T& operator*() const { return *m_object; }
-	explicit operator bool() const { return m_object != nullptr; }
+	T* operator->() const { return Object; }
+	T& operator*() const { return *Object; }
+	explicit operator bool() const { return Object != nullptr; }
 
 private:
-	T* m_object = nullptr;
-	void (*m_destroy)(void*) = nullptr;
-	std::shared_ptr<SharedLibrary> m_library;
+	T* Object = nullptr;
+	void (*Destroy)(void*) = nullptr;
+	std::shared_ptr<SharedLibrary> Library;
 };
 
 class CR_API PluginLoader
@@ -98,10 +99,10 @@ class CR_API PluginLoader
 public:
 	// Plugins are searched in "<executable dir>/plugins".
 	static std::string PluginDirectory();
-	static std::vector<std::string> List(PluginKind kind);
+	static std::vector<std::string> List(PluginKind inKind);
 
-	static PluginObject<IWindow> LoadWindow(const std::string& name);
-	static PluginObject<IRenderDevice> LoadRenderDevice(const std::string& name);
+	static PluginObject<IWindow> LoadWindow(const std::string& inName);
+	static PluginObject<IRenderDevice> LoadRenderDevice(const std::string& inName);
 };
 
 } // namespace cr
@@ -111,11 +112,10 @@ public:
 	extern "C" CR_PLUGIN_EXPORT const cr::PluginInfo* crGetPluginInfo() \
 	{ \
 		using Interface = cr::PluginInterface<cr::PluginKind::Kind>::Type; \
-		static const cr::PluginInfo info{cr::kPluginAbiVersion, \
+		static const cr::PluginInfo info{cr::kPLUGIN_ABI_VERSION, \
 		                                 cr::PluginKind::Kind, \
 		                                 Name, \
-		                                 []() -> void* \
-		                                 { return static_cast<Interface*>(new Class()); }, \
+		                                 []() -> void* { return static_cast<Interface*>(new Class()); }, \
 		                                 [](void* p) { delete static_cast<Interface*>(p); }}; \
 		return &info; \
 	}

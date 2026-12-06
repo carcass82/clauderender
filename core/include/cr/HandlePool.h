@@ -1,5 +1,6 @@
 #pragma once
 
+#include "cr/Types.h"
 #include <cstdint>
 #include <vector>
 
@@ -12,45 +13,42 @@ template<typename T>
 class HandlePool
 {
 public:
-	uint32_t Add(const T& item)
+	u32 Add(const T& inItem)
 	{
-		if (!m_free.empty())
+		if (!Free.empty())
 		{
-			uint32_t index = m_free.back();
-			m_free.pop_back();
-			m_items[index] = item;
-			m_alive[index] = true;
+			u32 index = Free.back();
+			Free.pop_back();
+			Items[index] = inItem;
+			Alive[index] = true;
 			return index + 1;
 		}
-		m_items.push_back(item);
-		m_alive.push_back(true);
-		return uint32_t(m_items.size());
+		Items.push_back(inItem);
+		Alive.push_back(true);
+		return u32(Items.size());
 	}
 
-	T* Get(uint32_t id)
-	{
-		return id && id <= m_items.size() && m_alive[id - 1] ? &m_items[id - 1] : nullptr;
-	}
+	T* Get(u32 inId) { return inId && inId <= Items.size() && Alive[inId - 1] ? &Items[inId - 1] : nullptr; }
 
-	void Remove(uint32_t id)
+	void Remove(u32 inId)
 	{
-		if (!Get(id))
+		if (!Get(inId))
 		{
 			return;
 		}
-		m_alive[id - 1] = false;
-		m_items[id - 1] = T{};
-		m_free.push_back(id - 1);
+		Alive[inId - 1] = false;
+		Items[inId - 1] = T{};
+		Free.push_back(inId - 1);
 	}
 
 	template<typename F>
-	void ForEach(F&& f)
+	void ForEach(F&& inF)
 	{
-		for (size_t i = 0; i < m_items.size(); ++i)
+		for (usize i = 0; i < Items.size(); ++i)
 		{
-			if (m_alive[i])
+			if (Alive[i])
 			{
-				f(m_items[i]);
+				inF(Items[i]);
 			}
 		}
 	}
@@ -58,9 +56,9 @@ public:
 	void Clear() { *this = {}; }
 
 private:
-	std::vector<T> m_items;
-	std::vector<bool> m_alive;
-	std::vector<uint32_t> m_free;
+	std::vector<T> Items;
+	std::vector<bool> Alive;
+	std::vector<u32> Free;
 };
 
 } // namespace cr

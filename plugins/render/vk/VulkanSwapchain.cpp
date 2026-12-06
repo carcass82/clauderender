@@ -1,18 +1,19 @@
 #include "VulkanSwapchain.h"
 
 #include "cr/Log.h"
+#include "cr/Types.h"
 
 #include <algorithm>
 
-bool VulkanSwapchain::Create(const VulkanContext& ctx, uint32_t width, uint32_t height, bool vsync)
+bool VulkanSwapchain::Create(const VulkanContext& inCtx, u32 inWidth, u32 inHeight, bool inVsync)
 {
 	VkSurfaceCapabilitiesKHR caps;
-	vkGetPhysicalDeviceSurfaceCapabilitiesKHR(ctx.physicalDevice, ctx.surface, &caps);
+	vkGetPhysicalDeviceSurfaceCapabilitiesKHR(inCtx.PhysicalDevice, inCtx.Surface, &caps);
 
-	uint32_t count = 0;
-	vkGetPhysicalDeviceSurfaceFormatsKHR(ctx.physicalDevice, ctx.surface, &count, nullptr);
+	u32 count = 0;
+	vkGetPhysicalDeviceSurfaceFormatsKHR(inCtx.PhysicalDevice, inCtx.Surface, &count, nullptr);
 	std::vector<VkSurfaceFormatKHR> formats(count);
-	vkGetPhysicalDeviceSurfaceFormatsKHR(ctx.physicalDevice, ctx.surface, &count, formats.data());
+	vkGetPhysicalDeviceSurfaceFormatsKHR(inCtx.PhysicalDevice, inCtx.Surface, &count, formats.data());
 	if (formats.empty())
 	{
 		cr::LogError("Vulkan: the surface reports no formats");
@@ -32,17 +33,15 @@ bool VulkanSwapchain::Create(const VulkanContext& ctx, uint32_t width, uint32_t 
 	{
 		// Shaders write gamma-encoded colors: an _SRGB or wider format shows them differently from GL.
 		chosen = formats[0];
-		cr::LogWarning("Vulkan: no 8-bit UNORM sRGB surface format, using format {}",
-		               int(chosen.format));
+		cr::LogWarning("Vulkan: no 8-bit UNORM sRGB surface format, using format {}", int(chosen.format));
 	}
 
-	vkGetPhysicalDeviceSurfacePresentModesKHR(ctx.physicalDevice, ctx.surface, &count, nullptr);
+	vkGetPhysicalDeviceSurfacePresentModesKHR(inCtx.PhysicalDevice, inCtx.Surface, &count, nullptr);
 	std::vector<VkPresentModeKHR> modes(count);
-	vkGetPhysicalDeviceSurfacePresentModesKHR(ctx.physicalDevice, ctx.surface, &count, modes.data());
-	auto has = [&](VkPresentModeKHR m)
-	{ return std::find(modes.begin(), modes.end(), m) != modes.end(); };
+	vkGetPhysicalDeviceSurfacePresentModesKHR(inCtx.PhysicalDevice, inCtx.Surface, &count, modes.data());
+	auto has = [&](VkPresentModeKHR inM) { return std::find(modes.begin(), modes.end(), inM) != modes.end(); };
 	VkPresentModeKHR mode = VK_PRESENT_MODE_FIFO_KHR; // always available, = vsync
-	if (!vsync)
+	if (!inVsync)
 	{
 		mode = has(VK_PRESENT_MODE_MAILBOX_KHR)     ? VK_PRESENT_MODE_MAILBOX_KHR
 		       : has(VK_PRESENT_MODE_IMMEDIATE_KHR) ? VK_PRESENT_MODE_IMMEDIATE_KHR
@@ -50,25 +49,22 @@ bool VulkanSwapchain::Create(const VulkanContext& ctx, uint32_t width, uint32_t 
 	}
 
 	// On Wayland the surface has no size of its own (0xFFFFFFFF): use the window's.
-	extent = caps.currentExtent.width != UINT32_MAX ? caps.currentExtent
-	                                                : VkExtent2D{width, height};
-	extent.width = std::clamp(extent.width, caps.minImageExtent.width, caps.maxImageExtent.width);
-	extent.height = std::clamp(extent.height,
-	                           caps.minImageExtent.height,
-	                           caps.maxImageExtent.height);
+	Extent = caps.currentExtent.width != UINT32_MAX ? caps.currentExtent : VkExtent2D{inWidth, inHeight};
+	Extent.width = std::clamp(Extent.width, caps.minImageExtent.width, caps.maxImageExtent.width);
+	Extent.height = std::clamp(Extent.height, caps.minImageExtent.height, caps.maxImageExtent.height);
 
-	uint32_t imageCount = caps.minImageCount + 1;
+	u32 imageCount = caps.minImageCount + 1;
 	if (caps.maxImageCount > 0)
 	{
 		imageCount = std::min(imageCount, caps.maxImageCount);
 	}
 
 	VkSwapchainCreateInfoKHR info{VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR};
-	info.surface = ctx.surface;
+	info.surface = inCtx.Surface;
 	info.minImageCount = imageCount;
 	info.imageFormat = chosen.format;
 	info.imageColorSpace = chosen.colorSpace;
-	info.imageExtent = extent;
+	info.imageExtent = Extent;
 	info.imageArrayLayers = 1;
 	// TRANSFER_SRC: ReadBackbuffer() copies from it.
 	info.imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
@@ -77,53 +73,53 @@ bool VulkanSwapchain::Create(const VulkanContext& ctx, uint32_t width, uint32_t 
 	info.compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
 	info.presentMode = mode;
 	info.clipped = VK_TRUE;
-	info.oldSwapchain = swapchain; // the caller destroys the old one afterwards
+	info.oldSwapchain = Swapchain; // the caller destroys the old one afterwards
 	VkSwapchainKHR created = VK_NULL_HANDLE;
-	if (!VK_CHECK(vkCreateSwapchainKHR(ctx.device, &info, nullptr, &created)))
+	if (!VK_CHECK(vkCreateSwapchainKHR(inCtx.Device, &info, nullptr, &created)))
 	{
 		return false;
 	}
-	Destroy(ctx);
-	swapchain = created;
-	format = chosen.format;
+	Destroy(inCtx);
+	Swapchain = created;
+	Format = chosen.format;
 
-	vkGetSwapchainImagesKHR(ctx.device, swapchain, &count, nullptr);
-	images.resize(count);
-	vkGetSwapchainImagesKHR(ctx.device, swapchain, &count, images.data());
-	for (VkImage image : images)
+	vkGetSwapchainImagesKHR(inCtx.Device, Swapchain, &count, nullptr);
+	Images.resize(count);
+	vkGetSwapchainImagesKHR(inCtx.Device, Swapchain, &count, Images.data());
+	for (VkImage image : Images)
 	{
 		VkImageViewCreateInfo view{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
 		view.image = image;
 		view.viewType = VK_IMAGE_VIEW_TYPE_2D;
-		view.format = format;
+		view.format = Format;
 		view.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
 		VkImageView v = VK_NULL_HANDLE;
-		VK_CHECK(vkCreateImageView(ctx.device, &view, nullptr, &v));
-		views.push_back(v);
+		VK_CHECK(vkCreateImageView(inCtx.Device, &view, nullptr, &v));
+		Views.push_back(v);
 		VkSemaphoreCreateInfo semaphore{VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
 		VkSemaphore s = VK_NULL_HANDLE;
-		VK_CHECK(vkCreateSemaphore(ctx.device, &semaphore, nullptr, &s));
-		renderFinished.push_back(s);
+		VK_CHECK(vkCreateSemaphore(inCtx.Device, &semaphore, nullptr, &s));
+		RenderFinished.push_back(s);
 	}
 	return true;
 }
 
-void VulkanSwapchain::Destroy(const VulkanContext& ctx)
+void VulkanSwapchain::Destroy(const VulkanContext& inCtx)
 {
-	for (VkImageView v : views)
+	for (VkImageView v : Views)
 	{
-		vkDestroyImageView(ctx.device, v, nullptr);
+		vkDestroyImageView(inCtx.Device, v, nullptr);
 	}
-	for (VkSemaphore s : renderFinished)
+	for (VkSemaphore s : RenderFinished)
 	{
-		vkDestroySemaphore(ctx.device, s, nullptr);
+		vkDestroySemaphore(inCtx.Device, s, nullptr);
 	}
-	if (swapchain)
+	if (Swapchain)
 	{
-		vkDestroySwapchainKHR(ctx.device, swapchain, nullptr);
+		vkDestroySwapchainKHR(inCtx.Device, Swapchain, nullptr);
 	}
-	views.clear();
-	renderFinished.clear();
-	images.clear();
-	swapchain = VK_NULL_HANDLE;
+	Views.clear();
+	RenderFinished.clear();
+	Images.clear();
+	Swapchain = VK_NULL_HANDLE;
 }

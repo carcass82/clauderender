@@ -3,130 +3,123 @@
 #include "ShadeKernel.h"
 
 #include <cr/Log.h>
+#include <cr/Types.h>
 
 #include <chrono>
 #include <format>
 
-bool CudaCheck(cudaError_t result, const char* expr)
+bool CudaCheck(cudaError_t inResult, const char* inExpr)
 {
-	if (result == cudaSuccess)
+	if (inResult == cudaSuccess)
 	{
 		return true;
 	}
-	cr::LogError("CUDA: {} failed: {} ({})",
-	             expr,
-	             cudaGetErrorName(result),
-	             cudaGetErrorString(result));
+	cr::LogError("CUDA: {} failed: {} ({})", inExpr, cudaGetErrorName(inResult), cudaGetErrorString(inResult));
 	return false;
 }
 
-CudaPathTracer::CudaPathTracer(cr::IWindow& window, cr::CpuFramebuffer& framebuffer)
-	: m_window(window)
-	, m_framebuffer(framebuffer)
+CudaPathTracer::CudaPathTracer(cr::IWindow& inWindow, cr::CpuFramebuffer& inFramebuffer)
+	: Window(inWindow)
+	, Framebuffer(inFramebuffer)
 {
 }
 
-void CudaPathTracer::SetScene(const cr::Scene& scene)
+void CudaPathTracer::SetScene(const cr::Scene& inScene)
 {
-	m_scene.Build(scene);
-	m_view = {}; // restart accumulation
+	Scene.Build(inScene);
+	View = {}; // restart accumulation
 
 	// Same arrays as the CPU view (PtScene::HostView), in device memory.
-	m_sceneReady = false;
-	const cr::PtSceneView host = m_scene.HostView();
-	std::vector<cr::PtTexture> textures = m_scene.textures;
-	m_texels.clear();
-	m_texels.resize(textures.size());
-	for (size_t i = 0; i < textures.size(); ++i)
+	SceneReady = false;
+	const cr::PtSceneView host = Scene.HostView();
+	std::vector<cr::PtTexture> textures = Scene.Textures;
+	Texels.clear();
+	Texels.resize(textures.size());
+	for (usize i = 0; i < textures.size(); ++i)
 	{
 		const cr::PtTexture& t = textures[i];
-		if (!m_texels[i].Upload(t.rgba, size_t(t.width) * t.height * 4))
+		if (!Texels[i].Upload(t.Rgba, usize(t.Width) * t.Height * 4))
 		{
 			return;
 		}
-		textures[i].rgba = m_texels[i].Data();
+		textures[i].Rgba = Texels[i].Data();
 	}
-	if (!m_nodes.Upload(m_scene.bvh.Nodes()) || !m_bvhTriangles.Upload(m_scene.bvh.Triangles())
-	    || !m_triangles.Upload(m_scene.triangles) || !m_materials.Upload(m_scene.materials)
-	    || !m_textures.Upload(textures) || !m_srgbToLinear.Upload(m_scene.srgbToLinear)
-	    || !m_environment.Upload(scene.environment.texels)
-	    || !m_environmentCdf.Upload(m_scene.environmentCdf))
+	if (!Nodes.Upload(Scene.Bvh.Nodes()) || !BvhTriangles.Upload(Scene.Bvh.Triangles())
+	    || !Triangles.Upload(Scene.Triangles) || !Materials.Upload(Scene.Materials) || !Textures.Upload(textures)
+	    || !SrgbToLinear.Upload(Scene.SrgbToLinear) || !Environment.Upload(inScene.Environment.Texels)
+	    || !EnvironmentCdf.Upload(Scene.EnvironmentCdf))
 	{
 		return;
 	}
 
-	m_deviceView = host;
-	m_deviceView.bvh = {m_nodes.Data(), m_bvhTriangles.Data(), uint32_t(m_nodes.Count())};
-	m_deviceView.triangles = m_triangles.Data();
-	m_deviceView.materials = m_materials.Data();
-	m_deviceView.textures = m_textures.Data();
-	m_deviceView.srgbToLinear = m_srgbToLinear.Data();
-	m_deviceView.environment = scene.environment.IsValid() ? m_environment.Data() : nullptr;
-	m_deviceView.environmentCdf = host.environmentCdf ? m_environmentCdf.Data() : nullptr;
-	m_sceneReady = true;
+	DeviceView = host;
+	DeviceView.Bvh = {Nodes.Data(), BvhTriangles.Data(), u32(Nodes.Count())};
+	DeviceView.Triangles = Triangles.Data();
+	DeviceView.Materials = Materials.Data();
+	DeviceView.Textures = Textures.Data();
+	DeviceView.SrgbToLinear = SrgbToLinear.Data();
+	DeviceView.Environment = inScene.Environment.IsValid() ? Environment.Data() : nullptr;
+	DeviceView.EnvironmentCdf = host.EnvironmentCdf ? EnvironmentCdf.Data() : nullptr;
+	SceneReady = true;
 }
 
-void CudaPathTracer::Render(const cr::Camera& camera)
+void CudaPathTracer::Render(const cr::Camera& inCamera)
 {
-	glm::ivec2 size = m_window.GetFramebufferSize();
-	if (!m_sceneReady || size.x <= 0 || size.y <= 0)
+	glm::ivec2 size = Window.GetFramebufferSize();
+	if (!SceneReady || size.x <= 0 || size.y <= 0)
 	{
 		return;
 	}
 
 	cr::PtView view;
-	view.position = camera.position;
-	camera.RayBasis(view.forward, view.right, view.up);
-	view.width = size.x;
-	view.height = size.y;
-	const size_t pixelCount = size_t(size.x) * size.y;
-	if (!(view == m_view))
+	view.Position = inCamera.Position;
+	inCamera.RayBasis(view.Forward, view.Right, view.Up);
+	view.Width = size.x;
+	view.Height = size.y;
+	const usize pixelCount = usize(size.x) * size.y;
+	if (!(view == View))
 	{ // camera moved or window resized: restart accumulation
-		m_view = view;
-		if (!m_accum.Allocate(pixelCount) || !m_pixels.Allocate(pixelCount)
-		    || !CUDA_CHECK(cudaMemset(m_accum.Data(), 0, pixelCount * sizeof(glm::vec3))))
+		View = view;
+		if (!Accum.Allocate(pixelCount) || !Pixels.Allocate(pixelCount)
+		    || !CUDA_CHECK(cudaMemset(Accum.Data(), 0, pixelCount * sizeof(glm::vec3))))
 		{
-			m_view = {};
+			View = {};
 			return;
 		}
-		m_framebuffer.width = size.x;
-		m_framebuffer.height = size.y;
-		m_framebuffer.pixels.assign(pixelCount, 0xff000000u);
-		m_sampleCount = 0;
-		m_totalMs = 0.0;
+		Framebuffer.Width = size.x;
+		Framebuffer.Height = size.y;
+		Framebuffer.Pixels.assign(pixelCount, 0xff000000u);
+		SampleCount = 0;
+		TotalMs = 0.0;
 	}
 
 	auto start = std::chrono::steady_clock::now();
-	const std::vector<cr::Light>& lights = m_scene.scene->lights;
-	if (!m_lights.Upload(lights))
+	const std::vector<cr::Light>& lights = Scene.Source->Lights;
+	if (!Lights.Upload(lights))
 	{
 		return;
 	}
-	m_deviceView.lights = m_lights.Data();
-	m_deviceView.exposure = m_scene.scene->exposure;
-	m_deviceView.lightCount = uint32_t(lights.size());
+	DeviceView.Lights = Lights.Data();
+	DeviceView.Exposure = Scene.Source->Exposure;
+	DeviceView.LightCount = u32(lights.size());
 
-	if (!CUDA_CHECK(
-			LaunchShadeKernel(m_deviceView, m_view, m_sampleCount, m_accum.Data(), m_pixels.Data()))
-	    || !CUDA_CHECK(cudaMemcpy(m_framebuffer.pixels.data(),
-	                              m_pixels.Data(),
-	                              pixelCount * sizeof(uint32_t),
-	                              cudaMemcpyDeviceToHost)))
+	if (!CUDA_CHECK(LaunchShadeKernel(DeviceView, View, SampleCount, Accum.Data(), Pixels.Data()))
+	    || !CUDA_CHECK(
+			cudaMemcpy(Framebuffer.Pixels.data(), Pixels.Data(), pixelCount * sizeof(u32), cudaMemcpyDeviceToHost)))
 	{
 		return;
 	}
-	++m_sampleCount;
+	++SampleCount;
 
-	double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start)
-	                .count();
-	m_totalMs += ms;
+	double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+	TotalMs += ms;
 }
 
 std::string CudaPathTracer::Status() const
 {
-	if (m_sampleCount == 0)
+	if (SampleCount == 0)
 	{
 		return {};
 	}
-	return std::format("{} spp - {:.2f} ms/spp", m_sampleCount, m_totalMs / m_sampleCount);
+	return std::format("{} spp - {:.2f} ms/spp", SampleCount, TotalMs / SampleCount);
 }

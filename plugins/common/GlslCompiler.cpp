@@ -1,6 +1,7 @@
 #include "GlslCompiler.h"
 
 #include <cr/Log.h>
+#include <cr/Types.h>
 
 #include <glslang/Public/ResourceLimits.h>
 #include <glslang/Public/ShaderLang.h>
@@ -23,86 +24,81 @@ struct GlslangProcess
 // Moves every descriptor's `Binding` into the range of its kind (see GlslCompiler.h) and
 // collects the locations of the stage inputs. glslang's own binding shifts do not apply to
 // explicit GLSL bindings, so this is done on the SPIR-V words.
-void ShiftBindings(std::vector<uint32_t>& spirv, std::vector<uint32_t>* inputLocations)
+void ShiftBindings(std::vector<u32>& inoutSpirv, std::vector<u32>* inoutInputLocations)
 {
-	enum : uint32_t
-	{
-		OpTypeImage = 25,
-		OpTypeSampler = 26,
-		OpTypeSampledImage = 27,
-		OpTypeArray = 28,
-		OpTypeRuntimeArray = 29,
-		OpTypePointer = 32,
-		OpVariable = 59,
-		OpDecorate = 71,
-		DecorationBlock = 2,
-		DecorationBufferBlock = 3,
-		DecorationBuiltIn = 11,
-		DecorationLocation = 30,
-		DecorationBinding = 33,
-		StorageUniformConstant = 0,
-		StorageInput = 1,
-		StorageUniform = 2,
-		StorageBuffer = 12,
-	};
-	std::unordered_map<uint32_t, size_t> bindingWord; // variable id -> index of its Binding literal
-	std::unordered_map<uint32_t, uint32_t> location;  // variable id -> Location
-	std::unordered_set<uint32_t> builtIns, blocks, bufferBlocks;
-	std::unordered_map<uint32_t, uint32_t> elementOf; // array type -> element type
-	std::unordered_map<uint32_t, uint32_t>
-		imageSampled; // image type -> Sampled operand (1 sampled, 2 storage)
-	std::unordered_set<uint32_t> samplerTypes; // sampler and sampled-image types
-	std::unordered_map<uint32_t, std::pair<uint32_t, uint32_t>>
-		pointers;                                         // pointer type -> (storage, pointee)
-	std::vector<std::pair<uint32_t, uint32_t>> variables; // (id, pointer type)
+	constexpr u32 kOP_TYPE_IMAGE = 25;
+	constexpr u32 kOP_TYPE_SAMPLER = 26;
+	constexpr u32 kOP_TYPE_SAMPLED_IMAGE = 27;
+	constexpr u32 kOP_TYPE_ARRAY = 28;
+	constexpr u32 kOP_TYPE_RUNTIME_ARRAY = 29;
+	constexpr u32 kOP_TYPE_POINTER = 32;
+	constexpr u32 kOP_VARIABLE = 59;
+	constexpr u32 kOP_DECORATE = 71;
+	constexpr u32 kDECORATION_BLOCK = 2;
+	constexpr u32 kDECORATION_BUFFER_BLOCK = 3;
+	constexpr u32 kDECORATION_BUILT_IN = 11;
+	constexpr u32 kDECORATION_LOCATION = 30;
+	constexpr u32 kDECORATION_BINDING = 33;
+	constexpr u32 kSTORAGE_UNIFORM_CONSTANT = 0;
+	constexpr u32 kSTORAGE_INPUT = 1;
+	constexpr u32 kSTORAGE_UNIFORM = 2;
+	constexpr u32 kSTORAGE_BUFFER = 12;
+	std::unordered_map<u32, usize> bindingWord; // variable id -> index of its Binding literal
+	std::unordered_map<u32, u32> location;      // variable id -> Location
+	std::unordered_set<u32> builtIns, blocks, bufferBlocks;
+	std::unordered_map<u32, u32> elementOf;                // array type -> element type
+	std::unordered_map<u32, u32> imageSampled;             // image type -> Sampled operand (1 sampled, 2 storage)
+	std::unordered_set<u32> samplerTypes;                  // sampler and sampled-image types
+	std::unordered_map<u32, std::pair<u32, u32>> pointers; // pointer type -> (storage, pointee)
+	std::vector<std::pair<u32, u32>> variables;            // (id, pointer type)
 
-	for (size_t i = 5; i < spirv.size();)
+	for (usize i = 5; i < inoutSpirv.size();)
 	{ // 5 header words
-		const uint32_t op = spirv[i] & 0xFFFF, count = spirv[i] >> 16;
+		const u32 op = inoutSpirv[i] & 0xFFFF, count = inoutSpirv[i] >> 16;
 		if (count == 0)
 		{
 			break;
 		}
-		const uint32_t* w = &spirv[i];
+		const u32* w = &inoutSpirv[i];
 		switch (op)
 		{
-		case OpDecorate:
-			if (w[2] == DecorationBinding)
+		case kOP_DECORATE:
+			if (w[2] == kDECORATION_BINDING)
 			{
 				bindingWord[w[1]] = i + 3;
 			}
-			if (w[2] == DecorationLocation)
+			if (w[2] == kDECORATION_LOCATION)
 			{
 				location[w[1]] = w[3];
 			}
-			if (w[2] == DecorationBuiltIn)
+			if (w[2] == kDECORATION_BUILT_IN)
 			{
 				builtIns.insert(w[1]);
 			}
-			if (w[2] == DecorationBlock)
+			if (w[2] == kDECORATION_BLOCK)
 			{
 				blocks.insert(w[1]);
 			}
-			if (w[2] == DecorationBufferBlock)
+			if (w[2] == kDECORATION_BUFFER_BLOCK)
 			{
 				bufferBlocks.insert(w[1]);
 			}
 			break;
-		case OpTypeImage:
+		case kOP_TYPE_IMAGE:
 			imageSampled[w[1]] = w[7];
 			break;
-		case OpTypeSampler:
-		case OpTypeSampledImage:
+		case kOP_TYPE_SAMPLER:
+		case kOP_TYPE_SAMPLED_IMAGE:
 			samplerTypes.insert(w[1]);
 			break;
-		case OpTypeArray:
-		case OpTypeRuntimeArray:
+		case kOP_TYPE_ARRAY:
+		case kOP_TYPE_RUNTIME_ARRAY:
 			elementOf[w[1]] = w[2];
 			break;
-		case OpTypePointer:
+		case kOP_TYPE_POINTER:
 			pointers[w[1]] = {w[2], w[3]};
 			break;
-		case OpVariable:
+		case kOP_VARIABLE:
 			variables.push_back({w[2], w[1]});
 			break;
 		default:
@@ -118,59 +114,58 @@ void ShiftBindings(std::vector<uint32_t>& spirv, std::vector<uint32_t>* inputLoc
 		{
 			type = elementOf[type];
 		}
-		if (storage == StorageInput && inputLocations && location.count(id) && !builtIns.count(id))
+		if (storage == kSTORAGE_INPUT && inoutInputLocations && location.count(id) && !builtIns.count(id))
 		{
-			inputLocations->push_back(location[id]);
+			inoutInputLocations->push_back(location[id]);
 		}
 		auto binding = bindingWord.find(id);
 		if (binding == bindingWord.end())
 		{
 			continue;
 		}
-		uint32_t base = kUniformBindingBase;
-		if (storage == StorageBuffer || (storage == StorageUniform && bufferBlocks.count(type)))
+		u32 base = kUNIFORM_BINDING_BASE;
+		if (storage == kSTORAGE_BUFFER || (storage == kSTORAGE_UNIFORM && bufferBlocks.count(type)))
 		{
-			base = kStorageBufferBindingBase;
+			base = kSTORAGE_BUFFER_BINDING_BASE;
 		}
-		else if (storage == StorageUniformConstant)
+		else if (storage == kSTORAGE_UNIFORM_CONSTANT)
 		{
-			base = imageSampled.count(type) && imageSampled[type] == 2 ? kImageBindingBase
-			                                                           : kTextureBindingBase;
+			base = imageSampled.count(type) && imageSampled[type] == 2 ? kIMAGE_BINDING_BASE : kTEXTURE_BINDING_BASE;
 		}
-		spirv[binding->second] += base;
+		inoutSpirv[binding->second] += base;
 	}
 }
 
-const char* StageName(ShaderStage s)
+const char* StageName(ShaderStage inS)
 {
-	switch (s)
+	switch (inS)
 	{
-	case ShaderStage::Vertex:
+	case ShaderStage::eVERTEX:
 		return "vertex";
-	case ShaderStage::Fragment:
+	case ShaderStage::eFRAGMENT:
 		return "fragment";
-	case ShaderStage::Compute:
+	case ShaderStage::eCOMPUTE:
 		return "compute";
-	case ShaderStage::RayGen:
+	case ShaderStage::eRAY_GEN:
 		return "ray generation";
-	case ShaderStage::ClosestHit:
+	case ShaderStage::eCLOSEST_HIT:
 		return "closest hit";
-	case ShaderStage::Miss:
+	case ShaderStage::eMISS:
 		return "miss";
 	}
 	return "?";
 }
 
 // Inlining + SSA: no function calls, few loads/stores left. No "wrap OpKill" pass (it would add calls back).
-bool Optimize(std::vector<uint32_t>& spirv, const std::string& name)
+bool Optimize(std::vector<u32>& inoutSpirv, const std::string& inName)
 {
 	spvtools::Optimizer opt(SPV_ENV_VULKAN_1_3);
 	opt.SetMessageConsumer(
-		[&](spv_message_level_t level, const char*, const spv_position_t&, const char* message)
+		[&](spv_message_level_t inLevel, const char*, const spv_position_t&, const char* inMessage)
 		{
-			if (level <= SPV_MSG_ERROR)
+			if (inLevel <= SPV_MSG_ERROR)
 			{
-				cr::LogError("Shader '{}' optimizer: {}", name, message);
+				cr::LogError("Shader '{}' optimizer: {}", inName, inMessage);
 			}
 		});
 	opt.RegisterPass(spvtools::CreateMergeReturnPass())
@@ -189,51 +184,51 @@ bool Optimize(std::vector<uint32_t>& spirv, const std::string& name)
 		.RegisterPass(spvtools::CreateRedundancyEliminationPass())
 		.RegisterPass(spvtools::CreateAggressiveDCEPass())
 		.RegisterPass(spvtools::CreateCFGCleanupPass());
-	std::vector<uint32_t> out;
-	if (!opt.Run(spirv.data(), spirv.size(), &out))
+	std::vector<u32> out;
+	if (!opt.Run(inoutSpirv.data(), inoutSpirv.size(), &out))
 	{
-		cr::LogError("Shader '{}': SPIR-V optimization failed", name);
+		cr::LogError("Shader '{}': SPIR-V optimization failed", inName);
 		return false;
 	}
-	spirv = std::move(out);
+	inoutSpirv = std::move(out);
 	return true;
 }
 
 } // namespace
 
-std::vector<uint32_t> CompileGlsl(const std::string& source,
-                                  ShaderStage stage,
-                                  const std::string& name,
-                                  std::vector<uint32_t>* inputLocations,
-                                  bool optimize)
+std::vector<u32> CompileGlsl(const std::string& inSource,
+                             ShaderStage inStage,
+                             const std::string& inName,
+                             std::vector<u32>* outInputLocations,
+                             bool inOptimize)
 {
 	static GlslangProcess process;
 
 	EShLanguage language = EShLangCompute;
-	switch (stage)
+	switch (inStage)
 	{
-	case ShaderStage::Vertex:
+	case ShaderStage::eVERTEX:
 		language = EShLangVertex;
 		break;
-	case ShaderStage::Fragment:
+	case ShaderStage::eFRAGMENT:
 		language = EShLangFragment;
 		break;
-	case ShaderStage::Compute:
+	case ShaderStage::eCOMPUTE:
 		break;
-	case ShaderStage::RayGen:
+	case ShaderStage::eRAY_GEN:
 		language = EShLangRayGen;
 		break;
-	case ShaderStage::ClosestHit:
+	case ShaderStage::eCLOSEST_HIT:
 		language = EShLangClosestHit;
 		break;
-	case ShaderStage::Miss:
+	case ShaderStage::eMISS:
 		language = EShLangMiss;
 		break;
 	}
-	const bool rayTracing = stage == ShaderStage::RayGen || stage == ShaderStage::ClosestHit
-	                        || stage == ShaderStage::Miss;
+	const bool rayTracing = inStage == ShaderStage::eRAY_GEN || inStage == ShaderStage::eCLOSEST_HIT
+	                        || inStage == ShaderStage::eMISS;
 	glslang::TShader shader(language);
-	const char* text = source.c_str();
+	const char* text = inSource.c_str();
 	shader.setStrings(&text, 1);
 	shader.setEnvInput(glslang::EShSourceGlsl, language, glslang::EShClientVulkan, 100);
 	shader.setEnvClient(glslang::EShClientVulkan, glslang::EShTargetVulkan_1_3);
@@ -242,31 +237,25 @@ std::vector<uint32_t> CompileGlsl(const std::string& source,
 	const auto messages = EShMessages(EShMsgSpvRules | EShMsgVulkanRules);
 	if (!shader.parse(GetDefaultResources(), 450, false, messages))
 	{
-		cr::LogError("Shader '{}' ({}) compile error:\n{}",
-		             name,
-		             StageName(stage),
-		             shader.getInfoLog());
+		cr::LogError("Shader '{}' ({}) compile error:\n{}", inName, StageName(inStage), shader.getInfoLog());
 		return {};
 	}
 	glslang::TProgram program;
 	program.addShader(&shader);
 	if (!program.link(messages))
 	{
-		cr::LogError("Shader '{}' ({}) link error:\n{}",
-		             name,
-		             StageName(stage),
-		             program.getInfoLog());
+		cr::LogError("Shader '{}' ({}) link error:\n{}", inName, StageName(inStage), program.getInfoLog());
 		return {};
 	}
-	std::vector<uint32_t> spirv;
+	std::vector<u32> spirv;
 	glslang::GlslangToSpv(*program.getIntermediate(language), spirv);
-	if (optimize && !Optimize(spirv, name))
+	if (inOptimize && !Optimize(spirv, inName))
 	{
 		return {};
 	}
 	if (!rayTracing)
 	{
-		ShiftBindings(spirv, inputLocations);
+		ShiftBindings(spirv, outInputLocations);
 	}
 	return spirv;
 }
