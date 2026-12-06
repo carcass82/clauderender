@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Build, test, run
 
-C++20, CMake >= 3.24, Ninja. On Windows, dependencies come from vcpkg (`VCPKG_ROOT` must be set) and the shell must be a 64-bit MSVC environment (Launch-VsDevShell.ps1 with `-Arch amd64`).
+C++20, CMake >= 3.26, Ninja. On Windows, dependencies come from vcpkg (`VCPKG_ROOT` must be set) and the shell must be a 64-bit MSVC environment (Launch-VsDevShell.ps1 with `-Arch amd64`).
 
 ```powershell
 cmake --preset windows-release      # or windows-debug; linux-debug / linux-release on Linux
@@ -28,7 +28,7 @@ ctest --preset windows-release
 - **Plugins** (`plugins/<kind>/<name>/`, loaded at runtime from `<exe dir>/plugins` by `PluginLoader`): `window_*` implement `IWindow`; `render_*` implement `IRenderDevice` ("render kernels"). Each plugin has one `CR_DECLARE_PLUGIN(...)`. Plugins and apps must use the same compiler (C++ class ABI). **Bump `kPluginAbiVersion` in `core/include/cr/Plugin.h` when changing `IWindow`, `IRenderDevice` or `PluginInfo`.**
 - **Apps** (`apps/<name>/`): built with `cr_add_app`; `CR_APP_MAIN(Class)` on an `Application` subclass. The app asks `cr::CreateRenderer(Device())`, which returns the kernel's own renderer if it provides one, otherwise a `ForwardRenderer`.
 - **Two renderer families**, all rendering the same `cr::Scene`/`cr::Camera` so screenshots are comparable across kernels:
-  - Raster (`gl`, `vk`, `sw`): `ForwardRenderer` over the RHI, running the *same GLSL* in `shaders/glsl/`. `vk` compiles it to SPIR-V via `plugins/common/GlslCompiler` (binding ranges remapped); `sw` interprets that SPIR-V on the CPU (`plugins/render/sw/Spirv.cpp`).
+  - Raster (`gl`, `vk`, `sw`, `dx11`, `dx12`): `ForwardRenderer` over the RHI, running the *same GLSL* in `shaders/glsl/`. `vk` compiles it to SPIR-V via `plugins/common/GlslCompiler` (binding ranges remapped); `sw` interprets that SPIR-V on the CPU (`plugins/render/sw/Spirv.cpp`); `dx11`/`dx12` (Windows) translate it to HLSL with SPIRV-Cross (`plugins/common_d3d/HlslTranslator`, tested by `cr_hlsl_test`) and flip clip y for offscreen targets to keep GL row order.
   - Path tracing (`pt`, `cuda`, `vkpt`): `render_pathtracer`, `render_cuda`, `render_vkpt` derive from `RendererOnlyDevice` (no rasterization, `caps.rasterization = false`) and return their own renderer. The integrator is header-only, `core/include/cr/PathTracing.h` (`CR_HD`, compiled for CPU and CUDA); scene prep is `PtScene`.
 
 ## Invariants to keep

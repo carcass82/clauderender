@@ -11,6 +11,10 @@
 #endif
 #include <GL/glcorearb.h>
 #include <GLFW/glfw3.h>
+#ifdef _WIN32
+#define GLFW_EXPOSE_NATIVE_WIN32
+#include <GLFW/glfw3native.h>
+#endif
 
 namespace
 {
@@ -118,7 +122,7 @@ public:
 
 		glfwWindowHint(GLFW_RESIZABLE, GLFW_TRUE);
 		glfwWindowHint(GLFW_SCALE_FRAMEBUFFER, GLFW_TRUE); // HiDPI: framebuffer in pixels, like SDL
-		if (desc.api == cr::GraphicsApi::Vulkan)
+		if (desc.api == cr::GraphicsApi::Vulkan || desc.api == cr::GraphicsApi::Direct3D)
 		{
 			glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
 		}
@@ -144,7 +148,7 @@ public:
 		glfwSetWindowUserPointer(m_window, this);
 		InstallCallbacks();
 
-		if (desc.api != cr::GraphicsApi::Vulkan)
+		if (desc.api != cr::GraphicsApi::Vulkan && desc.api != cr::GraphicsApi::Direct3D)
 		{
 			glfwMakeContextCurrent(m_window);
 			// SDL's software surface is not synchronized to the display either.
@@ -233,6 +237,15 @@ public:
 		// Source rows go bottom-up in GL, so swapping the source y range flips the image upright.
 		p.BlitFramebuffer(0, height, width, 0, 0, 0, size.x, size.y, GL_COLOR_BUFFER_BIT, GL_NEAREST);
 		glfwSwapBuffers(m_window);
+	}
+
+	void* GetNativeWindowHandle() const override
+	{
+#ifdef _WIN32
+		return glfwGetWin32Window(m_window);
+#else
+		return nullptr;
+#endif
 	}
 
 #ifdef CR_GLFW_VULKAN

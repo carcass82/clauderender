@@ -21,6 +21,7 @@ System dependencies (nothing is downloaded at build time):
 | GLFW 3.4+ | `window_glfw` plugin (same features as `window_sdl3`) |
 | OpenGL, GLEW | `render_gl` plugin |
 | Vulkan headers, glslang, SPIRV-Tools | `render_vk` and `render_vkpt` plugins (libvulkan is loaded at runtime) |
+| glslang, SPIRV-Tools, SPIRV-Cross; Windows SDK (d3d11, d3d12, d3dcompiler) | `render_dx11` and `render_dx12` plugins (Windows only) |
 | glslang, SPIRV-Tools, SPIRV-Headers | `render_sw` plugin |
 | CUDA toolkit (nvcc) | `render_cuda` plugin (GPU code is built for the local GPU: `CMAKE_CUDA_ARCHITECTURES=native`; on a machine without a GPU pass e.g. `-DCMAKE_CUDA_ARCHITECTURES=75` or `-DCR_BUILD_RENDER_CUDA=OFF`) |
 
@@ -55,7 +56,7 @@ You need:
 - [vcpkg](https://github.com/microsoft/vcpkg), with the `VCPKG_ROOT` environment variable pointing to it, and the libraries installed once:
 
   ```powershell
-  & "$env:VCPKG_ROOT\vcpkg.exe" install --triplet x64-windows glm stb nlohmann-json "sdl3[vulkan]" glfw3 glew opengl-registry egl-registry glslang spirv-tools spirv-headers
+  & "$env:VCPKG_ROOT\vcpkg.exe" install --triplet x64-windows glm stb nlohmann-json "sdl3[vulkan]" glfw3 glew opengl-registry egl-registry glslang spirv-tools spirv-headers spirv-cross
   ```
 - The [Vulkan SDK](https://vulkan.lunarg.com/) for `render_vk` and `render_vkpt` (headers, and the validation layer used by `--debug`).
 - The CUDA toolkit for `render_cuda` (tested: 13.5).
@@ -92,6 +93,8 @@ On Windows, replace `./build/bin/cr_viewer` with `.\build\windows-release\bin\cr
 ./build/bin/cr_viewer                               # defaults: --window sdl3 --render gl
 ./build/bin/cr_viewer --scene assets/scenes/cornell.json            # OpenGL
 ./build/bin/cr_viewer --scene assets/scenes/cornell.json --render vk  # Vulkan
+./build/bin/cr_viewer --scene assets/scenes/cornell.json --render dx11 # Direct3D 11 (Windows)
+./build/bin/cr_viewer --scene assets/scenes/cornell.json --render dx12 # Direct3D 12 (Windows)
 ./build/bin/cr_viewer --scene assets/scenes/cornell.json --render sw  # software rasterizer, same shaders
 ./build/bin/cr_viewer --scene assets/scenes/cornell.json --render pt  # software path tracer
 ./build/bin/cr_viewer --scene assets/scenes/cornell.json --render cuda  # same path tracer on an NVIDIA GPU
@@ -126,6 +129,8 @@ Shaders are read from `shaders/<language>/` in the source tree at startup. You c
 |---|---|---|
 | `gl` | OpenGL 4.5 | `ForwardRenderer` (Blinn-Phong, one sun shadow map) |
 | `vk` | Vulkan 1.3 (raster only) | `ForwardRenderer`, same shaders and output as `gl` |
+| `dx11` | Direct3D 11 (Windows) | `ForwardRenderer`, same shaders and output as `gl` |
+| `dx12` | Direct3D 12 (Windows) | `ForwardRenderer`, same shaders and output as `gl` |
 | `sw` | CPU rasterizer, no GPU API | `ForwardRenderer`, same shaders and output as `gl` |
 | `pt` | CPU, no GPU API | Progressive unbiased path tracer |
 | `cuda` | CUDA | The same path tracer, one GPU thread per pixel |
@@ -164,6 +169,15 @@ The Vulkan kernel (`plugins/render/vk`) runs the GLSL files in `shaders/glsl/` u
 - **Updates:** `UpdateBuffer` and texture uploads are ordered with the draws like in GL (the current pass is suspended for the copy).
 - **Synchronization:** coarse full barriers; simple, not the fastest.
 - Screenshots match the GL kernel: on the same GPU the difference is at most a few 1/255 steps; across GPUs, texture filtering differs slightly.
+
+The Direct3D kernels (`plugins/render/dx11`, `plugins/render/dx12`, Windows only) run the same GLSL files too:
+- **Shaders:** `plugins/common_d3d` (`cr_hlsl`) turns the SPIR-V of the Vulkan kernel's compiler into HLSL with SPIRV-Cross, and FXC compiles it (shader model 5.0 for `dx11`, 5.1 for `dx12`). Resources keep their GL slots: uniform buffers b0.., textures t0.. with samplers s0.., vertex inputs and varyings are `TEXCOORD<location>`. `cr_hlsl_test` (run by `ctest`) translates and compiles every raster shader.
+- **GL conventions:** the vertex shader remaps clip depth -1..1 to 0..1. Offscreen targets keep GL's bottom-up rows through a second variant of the vertex shader with clip y negated (compiled on first use) and a flipped front face; the back buffer needs neither. The back buffer is a linear `R8G8B8A8_UNORM` flip-model swap chain.
+- **`dx11`:** feature level 11.1 (constant buffers are bound with offset and size). Resources are released at once; the runtime defers the destruction.
+- **`dx12`:** one command list per frame in flight (2). Buffer and texture updates are copies from an upload ring recorded in order with the draws, so `UpdateBuffer` followed by a draw behaves as in GL. Resource states are tracked per resource and transitions are recorded where a resource is used. One root signature: root CBVs b0-b7, one table of 8 SRVs and one of 8 samplers. SRVs are copied into a per-frame ring when the bound set changes; sampler sets are cached. Pipeline states are created at the first draw for each set of target formats. `GenerateMips` renders the mips with a small pass.
+- **Options:** `--debug` enables the D3D debug layer and reports its error and warning count at exit. `--gpu <n>` picks the adapter as listed in the log. `--novsync` uses tearing when the display supports it.
+- **Not supported:** compute shaders, storage buffers and images (the forward renderer uses none).
+- **Output vs `gl`** on the same GPU (1280x720, `cornell`, `demo`, `sky`): at most 2/255.
 
 The software rasterizer (`plugins/render/sw`) also runs `shaders/glsl/` unchanged, so one shader edit shows up in `gl`, `vk` and `sw`:
 - **Shaders:** the Vulkan kernel's compiler (`plugins/common/GlslCompiler`) turns them into SPIR-V, then SPIRV-Tools inlines every function and turns local variables into SSA values. `Spirv.cpp` interprets the result.
@@ -309,7 +323,7 @@ For something completely different, skip `ForwardRenderer` and use `Device()` di
 3. Add `cr_add_plugin(<kind>_<name> SOURCES ... LIBS ...)` and `add_subdirectory` it from the top-level CMake file.
 
 A render kernel states which API it needs (`RequiredApi()`), and the window plugin prepares that API.
-`IWindow` has hooks for Vulkan (`GetVulkanInstanceExtensions`, `CreateVulkanSurface`), used by `render_vk`. It also has `PresentPixels`, for kernels that use `GraphicsApi::None` and produce a CPU image (the path tracers and `sw` use it). `window_sdl3` implements it with an SDL surface blit; GLFW has no software surface, so `window_glfw` creates a small GL 3.3 context for such kernels and blits a texture with `glBlitFramebuffer`. Kernels that do not rasterize can derive from `cr::RendererOnlyDevice` (`cr/RendererOnlyDevice.h`): raster stubs, presentation and screenshots are already done there.
+`IWindow` has hooks for Vulkan (`GetVulkanInstanceExtensions`, `CreateVulkanSurface`), used by `render_vk`, and `GetNativeWindowHandle` (the `HWND`), used by the Direct3D kernels (`GraphicsApi::Direct3D`). It also has `PresentPixels`, for kernels that use `GraphicsApi::None` and produce a CPU image (the path tracers and `sw` use it). `window_sdl3` implements it with an SDL surface blit; GLFW has no software surface, so `window_glfw` creates a small GL 3.3 context for such kernels and blits a texture with `glBlitFramebuffer`. Kernels that do not rasterize can derive from `cr::RendererOnlyDevice` (`cr/RendererOnlyDevice.h`): raster stubs, presentation and screenshots are already done there.
 A kernel that doesn't rasterize sets `caps.rasterization = false` and returns its own renderer from `CreateRenderer()`. `ForwardRenderer::Init()` then refuses to run on it, with a clear error.
 
 Plugins and apps must be built with the same compiler: the interfaces are C++ classes.

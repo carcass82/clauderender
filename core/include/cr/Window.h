@@ -16,7 +16,8 @@ enum class GraphicsApi
 {
 	None,
 	OpenGL,
-	Vulkan
+	Vulkan,
+	Direct3D // Windows only: the kernel creates its own swap chain on the native window
 };
 
 struct WindowDesc
@@ -49,6 +50,9 @@ public:
 	virtual std::vector<const char*> GetVulkanInstanceExtensions() const { return {}; }
 	// instance: VkInstance, surface: VkSurfaceKHR* (kept opaque to avoid a Vulkan dependency here).
 	virtual bool CreateVulkanSurface(void* /*instance*/, void* /*surface*/) { return false; }
+
+	// --- Direct3D: the native window handle (HWND on Windows), nullptr if unavailable ---
+	virtual void* GetNativeWindowHandle() const { return nullptr; }
 
 	// --- Software rendering: copy an RGBA8 image to the window ---
 	virtual void PresentPixels(const uint32_t* /*rgba*/, int /*width*/, int /*height*/) {}

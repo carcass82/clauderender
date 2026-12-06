@@ -9,6 +9,6 @@ cr_add_plugin(render_sw SOURCES SwDevice.cpp LIBS cr_sw_shading)
 
 add_executable(cr_spirv_test SpirvTest.cpp)
 target_link_libraries(cr_spirv_test PRIVATE cr_sw_shading)
-set_target_properties(cr_spirv_test PROPERTIES BUILD_RPATH "$ORIGIN")
+set_target_properties(cr_spirv_test PROPERTIES BUILD_RPATH "$ORIGIN" FOLDER Tests)
 cr_set_warnings(cr_spirv_test)
 add_test(NAME spirv_interpreter COMMAND cr_spirv_test)

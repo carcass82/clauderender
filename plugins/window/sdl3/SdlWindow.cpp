@@ -225,6 +225,17 @@ public:
 		SDL_DestroySurface(source);
 	}
 
+	void* GetNativeWindowHandle() const override
+	{
+#ifdef _WIN32
+		return SDL_GetPointerProperty(SDL_GetWindowProperties(m_window),
+		                              SDL_PROP_WINDOW_WIN32_HWND_POINTER,
+		                              nullptr);
+#else
+		return nullptr;
+#endif
+	}
+
 	std::vector<const char*> GetVulkanInstanceExtensions() const override
 	{
 		Uint32 count = 0;

@@ -14,7 +14,7 @@ namespace cr
 {
 
 // Bump when IWindow / IRenderDevice / PluginInfo change: old plugins are rejected.
-inline constexpr uint32_t kPluginAbiVersion = 3;
+inline constexpr uint32_t kPluginAbiVersion = 4;
 
 enum class PluginKind : uint32_t
 {
