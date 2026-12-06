@@ -17,7 +17,7 @@ ctest --preset windows-release
 - Outputs go to `build/<preset>/bin/` (executables) and `bin/plugins/` (plugins). Note the checked-out `build/` dir may use a different generator (VS solution); prefer presets.
 - Configurations: `Debug`, `Development` (optimized + debug info, replaces `RelWithDebInfo`), `Release`.
 - Single test: `ctest --preset windows-release -R <name>`. Tests: `spirv_interpreter` (`cr_spirv_test`, in `plugins/render/sw`) and the image test in `core/tests`.
-- Run: `cr_viewer --scene assets/scenes/cornell.json --render <gl|vk|sw|pt|cuda|vkpt> [--window sdl3|glfw] [--frames N --screenshot out.png]`. `--list-plugins` and `--help` list options.
+- Run: `cr_viewer --scene assets/scenes/cornell.json --render <gl|vk|sw|dx11|dx12|pt|cuda|vkpt|dx12pt> [--window sdl3|glfw] [--frames N --screenshot out.png]`. `--list-plugins` and `--help` list options.
 - Plugins are toggled with `CR_BUILD_*` CMake options (autodetected from installed libs); the configure step prints which are enabled. Use `-DCR_BUILD_RENDER_CUDA=OFF` without a CUDA toolkit.
 - Formatting: `.clang-format` is checked in (tabs, Allman braces); sources are formatted with it.
 - GLSL shaders are read from `shaders/glsl/` at runtime from the source tree, so shader edits need no rebuild.
@@ -29,11 +29,11 @@ ctest --preset windows-release
 - **Apps** (`apps/<name>/`): built with `cr_add_app`; `CR_APP_MAIN(Class)` on an `Application` subclass. The app asks `cr::CreateRenderer(Device())`, which returns the kernel's own renderer if it provides one, otherwise a `ForwardRenderer`.
 - **Two renderer families**, all rendering the same `cr::Scene`/`cr::Camera` so screenshots are comparable across kernels:
   - Raster (`gl`, `vk`, `sw`, `dx11`, `dx12`): `ForwardRenderer` over the RHI, running the *same GLSL* in `shaders/glsl/`. `vk` compiles it to SPIR-V via `plugins/common/GlslCompiler` (binding ranges remapped); `sw` interprets that SPIR-V on the CPU (`plugins/render/sw/Spirv.cpp`); `dx11`/`dx12` (Windows) translate it to HLSL with SPIRV-Cross (`plugins/common_d3d/HlslTranslator`, tested by `cr_hlsl_test`) and flip clip y for offscreen targets to keep GL row order.
-  - Path tracing (`pt`, `cuda`, `vkpt`): `render_pathtracer`, `render_cuda`, `render_vkpt` derive from `RendererOnlyDevice` (no rasterization, `caps.rasterization = false`) and return their own renderer. The integrator is header-only, `core/include/cr/PathTracing.h` (`CR_HD`, compiled for CPU and CUDA); scene prep is `PtScene`.
+  - Path tracing (`pt`, `cuda`, `vkpt`, `dx12pt`): `render_pathtracer`, `render_cuda`, `render_vkpt`, `render_dx12pt` derive from `RendererOnlyDevice` (no rasterization, `caps.rasterization = false`) and return their own renderer. The integrator is header-only, `core/include/cr/PathTracing.h` (`CR_HD`, compiled for CPU and CUDA); scene prep is `PtScene`.
 
 ## Invariants to keep
 
-- `shaders/glsl/pathtrace.rgen` is a GLSL port of `PathTracing.h` and `Random.h` samplers: **change them together**.
+- `shaders/glsl/pathtrace.rgen` and `shaders/hlsl/pathtrace.hlsl` are ports of `PathTracing.h` and `Random.h` samplers: **change all of them together**.
 - CPU/CUDA parity depends on no fast-math: no `/fp:fast`, `-ffast-math`, `-march=native` in core, no `--use_fast_math` for CUDA (built with `--fmad=false`).
 - `assets/scenes/furnace.json` (white furnace) must render uniform at 186/255 in the path tracers.
 - Conventions on every kernel: OpenGL clip space (depth -1..1), render targets stored bottom-up, 256-byte aligned uniform buffer offsets. `gl_FragCoord.y` on the back buffer is not portable between GL and Vulkan.

@@ -22,6 +22,7 @@ System dependencies (nothing is downloaded at build time):
 | OpenGL, GLEW | `render_gl` plugin |
 | Vulkan headers, glslang, SPIRV-Tools | `render_vk` and `render_vkpt` plugins (libvulkan is loaded at runtime) |
 | glslang, SPIRV-Tools, SPIRV-Cross; Windows SDK (d3d11, d3d12, d3dcompiler) | `render_dx11` and `render_dx12` plugins (Windows only) |
+| Windows SDK (d3d12, DXC: `dxcapi.h`, `dxcompiler.lib`, `dxcompiler.dll`, `dxil.dll`) | `render_dx12pt` plugin (Windows only) |
 | glslang, SPIRV-Tools, SPIRV-Headers | `render_sw` plugin |
 | CUDA toolkit (nvcc) | `render_cuda` plugin (GPU code is built for the local GPU: `CMAKE_CUDA_ARCHITECTURES=native`; on a machine without a GPU pass e.g. `-DCMAKE_CUDA_ARCHITECTURES=75` or `-DCR_BUILD_RENDER_CUDA=OFF`) |
 
@@ -99,6 +100,7 @@ On Windows, replace `./build/bin/cr_viewer` with `.\build\windows-release\bin\cr
 ./build/bin/cr_viewer --scene assets/scenes/cornell.json --render pt  # software path tracer
 ./build/bin/cr_viewer --scene assets/scenes/cornell.json --render cuda  # same path tracer on an NVIDIA GPU
 ./build/bin/cr_viewer --scene assets/scenes/cornell.json --render vkpt  # same, with Vulkan ray tracing
+./build/bin/cr_viewer --scene assets/scenes/cornell.json --render dx12pt  # same, with DXR (Windows)
 ./build/bin/cr_viewer --window glfw --render sw     # any window plugin with any render kernel
 ./build/bin/cr_viewer --scene assets/scenes/sky.json --render pt # sky cube map
 ./build/bin/cr_viewer --help                        # list the options
@@ -135,6 +137,7 @@ Shaders are read from `shaders/<language>/` in the source tree at startup. You c
 | `pt` | CPU, no GPU API | Progressive unbiased path tracer |
 | `cuda` | CUDA | The same path tracer, one GPU thread per pixel |
 | `vkpt` | Vulkan 1.3 + KHR ray tracing | The same path tracer, ported to GLSL, on hardware ray tracing |
+| `dx12pt` | Direct3D 12 + DXR (Windows) | The same path tracer, ported to HLSL, on hardware ray tracing |
 
 Apps call `cr::CreateRenderer(Device())`. It returns the kernel's own renderer if it has one (`IRenderDevice::CreateRenderer()`), otherwise a `ForwardRenderer`. Every kernel renders the same `cr::Scene` and `cr::Camera`, so screenshots of one scene can be compared directly. All kernels use the same tone mapping (Reinhard + gamma 2.2).
 
@@ -160,6 +163,13 @@ The Vulkan path tracer (`plugins/render/vkpt`, `--render vkpt`):
 - **Tracing:** one BLAS over the world-space triangles of `cr::PtScene`. The closest-hit shader returns the triangle; `t`, `u`, `v` are recomputed as on the CPU. Recursion depth is 1.
 - **`vkpt` vs `cuda`** (RTX 2060, Linux, 640x360, 256 spp): furnace is identical. Demo differs by at most 1/255 (13 pixels). Cornell differs on 22 pixels, at most 15/255. Demo with blended boxes differs on 1.4% of pixels, at most 6/255. Exact equality is not expected: Vulkan allows other float precision and picks hit triangles differently.
 - **Speed:** cornell at 640x360 and 1024 spp took 2.6 s, against 3.9 s with `cuda` (startup and presentation included).
+
+The Direct3D 12 path tracer (`plugins/render/dx12pt`, `--render dx12pt`, Windows only):
+- **Needs** a DXR adapter (ray tracing tier 1.0), shader model 6.3 and 64-bit shader integers. It renders headless and presents like `vkpt`. `--gpu <n>` picks the adapter as listed in the log; adapters without DXR are marked unusable.
+- **Integrator:** `shaders/hlsl/pathtrace.hlsl` is an HLSL port of `shaders/glsl/pathtrace.rgen`, which ports `cr/PathTracing.h` and the samplers in `cr/Random.h`. **Change all three together.** SPIRV-Cross cannot translate ray tracing shaders, hence the second copy.
+- **Compiler:** DXC (`dxcompiler.dll`, `dxil.dll`, from the Windows SDK; copied next to the plugin) compiles the file at startup as a `lib_6_3` library with strict IEEE arithmetic.
+- **Tracing:** one BLAS over the world-space triangles of `cr::PtScene`, one instance in the TLAS. The closest-hit shader returns the primitive index; `t`, `u`, `v` are recomputed as on the CPU. Recursion depth is 1. Buffers are bound as root descriptors, there is no descriptor heap.
+- **Output vs `vkpt`** (RTX 2060, `cornell`, `demo`, `sky`, `furnace`, 32 spp): at most 1/255. The furnace is uniform at 186/255.
 
 The Vulkan kernel (`plugins/render/vk`) runs the GLSL files in `shaders/glsl/` unchanged:
 - **Shaders:** glslang compiles them to SPIR-V at startup. GL binding numbers are per resource kind, Vulkan's are shared, so bindings are moved into ranges (uniform buffers 0+, textures 16+, storage buffers 32+, images 48+; `plugins/common/GlslCompiler.h`).

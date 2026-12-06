@@ -132,6 +132,22 @@ endif()
 option(CR_BUILD_RENDER_DX11 "Build the Direct3D 11 render plugin" ${_d3d_found})
 option(CR_BUILD_RENDER_DX12 "Build the Direct3D 12 render plugin" ${_d3d_found})
 
+# DXR path tracer: needs DXC (header, import library and the two runtime DLLs), all part of the
+# Windows SDK. The SDK folders are found through the MSVC environment (INCLUDE, LIB).
+set(_dxc_found OFF)
+if(WIN32)
+    # NO_DEFAULT_PATH: the SDK copy, not a vcpkg one, so that header, library and DLLs agree.
+    find_path(_dxc_include dxcapi.h PATHS ENV INCLUDE NO_DEFAULT_PATH)
+    find_library(_dxc_lib dxcompiler PATHS ENV LIB NO_DEFAULT_PATH)
+    if(_dxc_include AND _dxc_lib AND _dxc_lib MATCHES "^(.*)/Lib/([0-9.]+)/um/")
+        set(CR_DXC_BIN_DIR "${CMAKE_MATCH_1}/bin/${CMAKE_MATCH_2}/x64")
+        if(EXISTS "${CR_DXC_BIN_DIR}/dxcompiler.dll" AND EXISTS "${CR_DXC_BIN_DIR}/dxil.dll")
+            set(_dxc_found ON)
+        endif()
+    endif()
+endif()
+option(CR_BUILD_RENDER_DX12PT "Build the Direct3D 12 ray tracing path tracer render plugin" ${_dxc_found})
+
 # CMAKE_FOLDER groups targets in IDE project trees (Visual Studio Solution Explorer).
 set(CMAKE_FOLDER External)
 add_subdirectory(external)
@@ -182,6 +198,9 @@ endif()
 if(CR_BUILD_RENDER_CUDA)
     add_subdirectory(plugins/render/cuda)
 endif()
+if(CR_BUILD_RENDER_DX12PT)
+    add_subdirectory(plugins/render/dx12pt)
+endif()
 
 set(CMAKE_FOLDER Apps)
 add_subdirectory(apps/viewer)
@@ -200,4 +219,5 @@ message(STATUS "  render plugin cuda : ${CR_BUILD_RENDER_CUDA}")
 message(STATUS "  render plugin sw   : ${CR_BUILD_RENDER_SW}")
 message(STATUS "  render plugin dx11 : ${CR_BUILD_RENDER_DX11}")
 message(STATUS "  render plugin dx12 : ${CR_BUILD_RENDER_DX12}")
+message(STATUS "  render plugin dx12pt : ${CR_BUILD_RENDER_DX12PT}")
 message(STATUS "")

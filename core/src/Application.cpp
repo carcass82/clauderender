@@ -118,7 +118,7 @@ int Application::Run(int argc, char** argv)
 		            "  --exposure <f>       radiance multiplier before tone mapping (default: "
 		            "scene, else 1)\n"
 		            "  --novsync            disable vsync\n"
-		            "  --gpu <n>            GPU index (vk, vkpt, cuda, dx11, dx12)\n"
+		            "  --gpu <n>            GPU index (vk, vkpt, cuda, dx11, dx12, dx12pt)\n"
 		            "  --debug              debug graphics context / Vulkan validation\n"
 		            "  --frames <n>         quit after n frames\n"
 		            "  --screenshot <file>  with --frames: save the last frame as PNG\n"
