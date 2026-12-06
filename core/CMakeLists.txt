@@ -27,6 +27,7 @@ set(CORE_HEADERS
     include/cr/Scene.h
     include/cr/ShaderLibrary.h
     include/cr/ThreadPool.h
+    include/cr/Types.h
     include/cr/Window.h
     src/Ibl.h
     src/loaders/CompressedImage.h

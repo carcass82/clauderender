@@ -19,7 +19,7 @@ ctest --preset windows-release
 - Single test: `ctest --preset windows-release -R <name>`. Tests: `spirv_interpreter` (`cr_spirv_test`, in `plugins/render/sw`) and the image test in `core/tests`.
 - Run: `cr_viewer --scene assets/scenes/cornell.json --render <gl|vk|sw|dx11|dx12|pt|cuda|vkpt|dx12pt> [--window sdl3|glfw] [--frames N --screenshot out.png]`. `--list-plugins` and `--help` list options.
 - Plugins are toggled with `CR_BUILD_*` CMake options (autodetected from installed libs); the configure step prints which are enabled. Use `-DCR_BUILD_RENDER_CUDA=OFF` without a CUDA toolkit.
-- Formatting: `.clang-format` is checked in (tabs, Allman braces); sources are formatted with it.
+- Style: see "Coding style" below. `.clang-format` (layout) and `.clang-tidy` (naming) are checked in; format new code with clang-format, and check naming with `clang-tidy -p <build dir> <file>` (the presets write `compile_commands.json`).
 - GLSL shaders are read from `shaders/glsl/` at runtime from the source tree, so shader edits need no rebuild.
 
 ## Architecture
@@ -30,6 +30,23 @@ ctest --preset windows-release
 - **Two renderer families**, all rendering the same `cr::Scene`/`cr::Camera` so screenshots are comparable across kernels:
   - Raster (`gl`, `vk`, `sw`, `dx11`, `dx12`): `ForwardRenderer` over the RHI, running the *same GLSL* in `shaders/glsl/`. `vk` compiles it to SPIR-V via `plugins/common/GlslCompiler` (binding ranges remapped); `sw` interprets that SPIR-V on the CPU (`plugins/render/sw/Spirv.cpp`); `dx11`/`dx12` (Windows) translate it to HLSL with SPIRV-Cross (`plugins/common_d3d/HlslTranslator`, tested by `cr_hlsl_test`) and flip clip y for offscreen targets to keep GL row order.
   - Path tracing (`pt`, `cuda`, `vkpt`, `dx12pt`): `render_pathtracer`, `render_cuda`, `render_vkpt`, `render_dx12pt` derive from `RendererOnlyDevice` (no rasterization, `caps.rasterization = false`) and return their own renderer. The integrator is header-only, `core/include/cr/PathTracing.h` (`CR_HD`, compiled for CPU and CUDA); scene prep is `PtScene`.
+
+## Coding style
+
+Applies to all new and edited code. `.clang-tidy` enforces the naming rules (`readability-identifier-naming`, `cppcoreguidelines-use-enum-class`); `.clang-format` enforces layout. Existing code that still follows the old style (`m_` members, `kMaxBounces`, `Triangle`-style enum values) is converted as it is touched, or in a dedicated rename commit, never mixed into a functional change.
+
+- **PascalCase** for types, functions, methods, member variables (no `m_` prefix), parameters, global variables, template parameters: `Camera`, `LoadScene`, `FrameCount`, `int ALongFunction(int Param1, int Param2)`. Namespaces stay lowercase (`cr`). Macros stay `UPPER_SNAKE`.
+- **camelCase** for local variables only, so a local is recognisable at a glance: `int pixelCount = 0;`.
+- **Constants**: `k` prefix and fully uppercase name, no underscores: `constexpr int kMAXBOUNCES = 64;`. Applies to `constexpr`, `static const`, global and class constants; a plain `const` local or parameter is not a named constant and stays camelCase/PascalCase.
+- **Enums**: always `enum class`, never plain `enum`. Values have an `e` prefix and an uppercase name: `enum class LightType { eDIRECTIONAL, ePOINT };`.
+- **Short types**: use `u8 u16 u32 u64`, `i8 i16 i32 i64`, `f32 f64`, `usize isize` (`core/include/cr/Types.h`) instead of `uint8_t`, `int32_t`, `size_t`, ... in new code. Plain `int`/`float`/`bool` stay fine where the width does not matter. External API structs (Vulkan, D3D, SDL) keep their own types.
+- **Layout**: tabs for indentation (width 4), spaces to align the continuation of a split statement:
+  ```cpp
+  	int ALongFunctionNameWithALotOfParameters(int Param1,
+  	                                          int Param2)
+  ```
+- **Line length**: 120 columns is the hard limit in `.clang-format`; 80 is a guideline only. If a statement fits in 120, do not split it just to stay near 80.
+- Braces on their own line (Allman), always braced `if`/`for`/`while` bodies.
 
 ## Invariants to keep
 
