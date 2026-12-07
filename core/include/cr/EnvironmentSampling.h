@@ -9,12 +9,9 @@
 #include "cr/Environment.h"
 #include "cr/HostDevice.h"
 #include "cr/Types.h"
-
-#include <glm/geometric.hpp>
-
-#include <algorithm>
-#include <cmath>
-#include <vector>
+#include "cr/base/Containers.h"
+#include "cr/base/Math.h"
+#include "cr/base/MathTypes.h"
 
 namespace cr
 {
@@ -23,15 +20,15 @@ inline constexpr int kENVIRONMENT_MAX_RES = 128;
 
 // 6 * res * res cumulative probabilities (ending at 1), res = min(size, kENVIRONMENT_MAX_RES).
 // Empty when there is nothing to sample (no environment, or all black).
-inline std::vector<float> BuildEnvironmentCdf(const Environment& inEnv)
+inline cr::Array<float> BuildEnvironmentCdf(const Environment& inEnv)
 {
 	if (!inEnv.IsValid())
 	{
 		return {};
 	}
-	const int size = inEnv.Size, res = std::min(size, kENVIRONMENT_MAX_RES);
-	std::vector<double> sum(usize(res) * res * 6, 0.0);
-	std::vector<int> count(sum.size(), 0);
+	const int size = inEnv.Size, res = cr::Min(size, kENVIRONMENT_MAX_RES);
+	cr::Array<double> sum(usize(res) * res * 6, 0.0);
+	cr::Array<int> count(sum.size(), 0);
 	usize i = 0;
 	for (int face = 0; face < 6; ++face)
 	{
@@ -40,7 +37,7 @@ inline std::vector<float> BuildEnvironmentCdf(const Environment& inEnv)
 			for (int x = 0; x < size; ++x, ++i)
 			{
 				const usize cell = (usize(face) * res + y * res / size) * res + x * res / size;
-				const glm::vec3& c = inEnv.Texels[i];
+				const cr::Float3& c = inEnv.Texels[i];
 				sum[cell] += 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
 				++count[cell];
 			}
@@ -52,14 +49,14 @@ inline std::vector<float> BuildEnvironmentCdf(const Environment& inEnv)
 		const double sc = 2.0 * (double(cell % res) + 0.5) / res - 1.0;
 		const double tc = 2.0 * (double(cell / res % res) + 0.5) / res - 1.0;
 		const double r2 = 1.0 + sc * sc + tc * tc;
-		total += sum[cell] / count[cell] / (r2 * std::sqrt(r2)); // solid angle ~ 1 / r^3
+		total += sum[cell] / count[cell] / (r2 * cr::Sqrt(r2)); // solid angle ~ 1 / r^3
 		sum[cell] = total;
 	}
 	if (!(total > 0.0))
 	{
 		return {};
 	}
-	std::vector<float> cdf(sum.size());
+	cr::Array<float> cdf(sum.size());
 	for (usize cell = 0; cell < sum.size(); ++cell)
 	{
 		cdf[cell] = float(sum[cell] / total);
@@ -77,17 +74,17 @@ CR_HD inline float EnvironmentCellPdf(const float* inCdf, int inRes, int inFace,
 	const float p = inCdf[cell] - (cell > 0 ? inCdf[cell - 1] : 0.0f);
 	const float sc = 2.0f * inS - 1.0f, tc = 2.0f * inT - 1.0f;
 	const float r2 = 1.0f + sc * sc + tc * tc;
-	return p * r2 * std::sqrt(r2) * float(inRes) * float(inRes) * 0.25f;
+	return p * r2 * cr::Sqrt(r2) * float(inRes) * float(inRes) * 0.25f;
 }
 
-CR_HD inline float EnvironmentPdf(const float* inCdf, int inRes, const glm::vec3& inDirection)
+CR_HD inline float EnvironmentPdf(const float* inCdf, int inRes, const cr::Float3& inDirection)
 {
 	const CubeCoord c = CubeFromDirection(CubeFromWorld(inDirection));
 	return EnvironmentCellPdf(inCdf, inRes, c.Face, c.S, c.T);
 }
 
 // A world direction distributed as EnvironmentPdf(); u0 picks the cell, (u1, u2) the point in it.
-CR_HD inline glm::vec3 SampleEnvironment(const float* inCdf, int inRes, float inU0, float inU1, float inU2, float& outPdf)
+CR_HD inline cr::Float3 SampleEnvironment(const float* inCdf, int inRes, float inU0, float inU1, float inU2, float& outPdf)
 {
 	int low = 0, high = 6 * inRes * inRes - 1; // first cell with cdf > u0
 	while (low < high)
@@ -106,7 +103,7 @@ CR_HD inline glm::vec3 SampleEnvironment(const float* inCdf, int inRes, float in
 	const float s = (float(low % inRes) + inU1) / float(inRes);
 	const float t = (float(low / inRes % inRes) + inU2) / float(inRes);
 	outPdf = EnvironmentCellPdf(inCdf, inRes, face, s, t);
-	return CubeFromWorld(glm::normalize(CubeDirection(face, s, t)));
+	return CubeFromWorld(cr::Normalize(CubeDirection(face, s, t)));
 }
 
 } // namespace cr

@@ -23,14 +23,12 @@
 #include <cr/Plugin.h>
 #include <cr/RenderDevice.h>
 #include <cr/Types.h>
-
-#include <algorithm>
-#include <array>
-#include <bit>
-#include <cstring>
-#include <functional>
-#include <optional>
-#include <vector>
+#include <cr/base/Algorithm.h>
+#include <cr/base/Containers.h>
+#include <cr/base/Math.h>
+#include <cr/base/MathTypes.h>
+#include <cr/base/Memory.h>
+#include <cr/base/String.h>
 
 using namespace cr;
 
@@ -54,7 +52,7 @@ struct VulkanTexture
 	VmaAllocation Allocation = VK_NULL_HANDLE;
 	VkFormat Format = VK_FORMAT_UNDEFINED;
 	VkImageView View = VK_NULL_HANDLE; // sampled view: all mips and layers
-	std::vector<VkImageView> MipViews; // storage views, created on first BindImage
+	cr::Array<VkImageView> MipViews;   // storage views, created on first BindImage
 	VkImageLayout RestLayout = VK_IMAGE_LAYOUT_UNDEFINED;
 };
 
@@ -63,13 +61,13 @@ struct VulkanShader
 	VkShaderModule Vertex = VK_NULL_HANDLE;
 	VkShaderModule Fragment = VK_NULL_HANDLE;
 	VkPipeline Compute = VK_NULL_HANDLE;
-	std::vector<u32> VertexInputs; // locations the vertex shader reads
-	std::string Name;
+	cr::Array<u32> VertexInputs; // locations the vertex shader reads
+	cr::String Name;
 };
 
 struct PipelineVariant
 {
-	std::vector<VkFormat> Colors;
+	cr::Array<VkFormat> Colors;
 	VkFormat Depth = VK_FORMAT_UNDEFINED;
 	VkPipeline Pipeline = VK_NULL_HANDLE;
 };
@@ -77,7 +75,7 @@ struct PipelineVariant
 struct VulkanPipeline
 {
 	PipelineDesc Desc;
-	std::vector<PipelineVariant> Variants; // one per set of attachment formats it was used with
+	cr::Array<PipelineVariant> Variants; // one per set of attachment formats it was used with
 };
 
 struct FramebufferAttachment
@@ -89,7 +87,7 @@ struct FramebufferAttachment
 
 struct VulkanFramebuffer
 {
-	std::vector<FramebufferAttachment> Colors;
+	cr::Array<FramebufferAttachment> Colors;
 	FramebufferAttachment Depth;
 	u32 Width = 0, Height = 0;
 };
@@ -103,21 +101,21 @@ struct Frame
 	VulkanBuffer Staging;
 	void* StagingPtr = nullptr;
 	VkDeviceSize StagingUsed = 0;
-	std::vector<std::function<void()>> Deletions; // run once the GPU finished this frame
+	cr::Array<cr::Function<void()>> Deletions; // run once the GPU finished this frame
 };
 
 // The attachments of the current pass, kept so the pass can be suspended and resumed.
 struct ActivePass
 {
-	std::vector<VkImageView> Colors;
-	std::vector<VkFormat> ColorFormats;
+	cr::Array<VkImageView> Colors;
+	cr::Array<VkFormat> ColorFormats;
 	VkImageView Depth = VK_NULL_HANDLE;
 	VkFormat DepthFormat = VK_FORMAT_UNDEFINED;
 	VkExtent2D Extent{};
 	bool ClearColor = false, ClearDepth = false;
 	VkClearColorValue Color{};
 	float ClearDepthValue = 1.0f;
-	std::vector<FramebufferAttachment> Textures; // attachments to transition back at EndPass
+	cr::Array<FramebufferAttachment> Textures; // attachments to transition back at EndPass
 	bool Backbuffer = false;
 };
 
@@ -188,8 +186,8 @@ class VulkanDevice final : public IRenderDevice
 public:
 	GraphicsApi RequiredApi() const override { return GraphicsApi::eVULKAN; }
 	const DeviceCaps& Caps() const override { return CapsInfo; }
-	std::string ShaderLanguage() const override { return "glsl"; } // compiled to SPIR-V at runtime
-	glm::ivec2 BackbufferSize() const override { return Window->GetFramebufferSize(); }
+	cr::String ShaderLanguage() const override { return "glsl"; } // compiled to SPIR-V at runtime
+	cr::Int2 BackbufferSize() const override { return Window->GetFramebufferSize(); }
 
 	bool Init(IWindow& inWindow, const DeviceOptions& inOptions) override
 	{
@@ -202,7 +200,7 @@ public:
 		DebugNames = Ctx.Messenger != VK_NULL_HANDLE;
 
 		// One descriptor set layout for everything: 8 slots per resource kind.
-		std::vector<VkDescriptorSetLayoutBinding> bindings;
+		cr::Array<VkDescriptorSetLayoutBinding> bindings;
 		auto addRange = [&](u32 inBase, VkDescriptorType inType)
 		{
 			for (u32 i = 0; i < kSLOTS_PER_KIND; ++i)
@@ -249,7 +247,7 @@ public:
 		VkFenceCreateInfo fenceInfo{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
 		VK_CHECK(vkCreateFence(Ctx.Device, &fenceInfo, nullptr, &UploadFence));
 
-		glm::ivec2 size = inWindow.GetFramebufferSize();
+		cr::Int2 size = inWindow.GetFramebufferSize();
 		if (!CreateSwapchain(u32(size.x), u32(size.y)))
 		{
 			return false;
@@ -335,7 +333,7 @@ public:
 			break;
 		}
 		VkBufferCreateInfo info{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
-		info.size = std::max<VkDeviceSize>(inDesc.Size, 4);
+		info.size = cr::Max<VkDeviceSize>(inDesc.Size, 4);
 		info.usage = usage;
 		VmaAllocationCreateInfo alloc{};
 		alloc.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
@@ -362,7 +360,7 @@ public:
 			return;
 		}
 		Staging staging = AllocateStaging(inSize);
-		std::memcpy(staging.Ptr, inData, inSize);
+		cr::MemCopy(staging.Ptr, inData, inSize);
 		VkBuffer dst = b->Buffer;
 		RecordTransfer(
 			[&](VkCommandBuffer inCmd)
@@ -392,12 +390,12 @@ public:
 		tex.Desc.Data = nullptr;
 		if (tex.Desc.MipLevels <= 0)
 		{
-			tex.Desc.MipLevels = int(std::bit_width(unsigned(std::max(inDesc.Width, inDesc.Height))));
+			tex.Desc.MipLevels = int(cr::BitWidth(unsigned(cr::Max(inDesc.Width, inDesc.Height))));
 		}
 		tex.Format = ToVk(inDesc.Format, Ctx.DepthStencilFormat);
 		const bool depth = IsDepthFormat(inDesc.Format);
 		const bool cube = inDesc.Type == TextureType::eCUBE;
-		const u32 layers = cube ? 6 : u32(std::max(1, inDesc.Layers));
+		const u32 layers = cube ? 6 : u32(cr::Max(1, inDesc.Layers));
 
 		VkImageCreateInfo info{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
 		info.flags = cube ? VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT : 0;
@@ -447,9 +445,8 @@ public:
 		                                                                    : VK_IMAGE_LAYOUT_ATTACHMENT_OPTIMAL;
 		SetName(VK_OBJECT_TYPE_IMAGE, u64(tex.Image), inDesc.DebugName);
 
-		RecordTransfer(
-			[&](VkCommandBuffer inCmd)
-			{ ImageBarrier(inCmd, tex.Image, AspectOf(tex.Format), VK_IMAGE_LAYOUT_UNDEFINED, tex.RestLayout); });
+		RecordTransfer([&](VkCommandBuffer inCmd)
+		               { ImageBarrier(inCmd, tex.Image, AspectOf(tex.Format), VK_IMAGE_LAYOUT_UNDEFINED, tex.RestLayout); });
 		TextureHandle handle{Textures.Add(tex)};
 		if (inDesc.Data)
 		{
@@ -471,11 +468,11 @@ public:
 			LogError("Vulkan: UpdateTexture does not support the format of '{}'", tex->Desc.DebugName);
 			return;
 		}
-		const u32 w = u32(std::max(1, tex->Desc.Width >> inMip));
-		const u32 h = u32(std::max(1, tex->Desc.Height >> inMip));
+		const u32 w = u32(cr::Max(1, tex->Desc.Width >> inMip));
+		const u32 h = u32(cr::Max(1, tex->Desc.Height >> inMip));
 		const usize size = usize(w) * h * texel;
 		Staging staging = AllocateStaging(size);
-		std::memcpy(staging.Ptr, inData, size);
+		cr::MemCopy(staging.Ptr, inData, size);
 		const VulkanTexture t = *tex;
 		RecordTransfer(
 			[&](VkCommandBuffer inCmd)
@@ -506,7 +503,7 @@ public:
 			return;
 		}
 		const VulkanTexture t = *tex;
-		const u32 layers = t.Desc.Type == TextureType::eCUBE ? 6u : u32(std::max(1, t.Desc.Layers));
+		const u32 layers = t.Desc.Type == TextureType::eCUBE ? 6u : u32(cr::Max(1, t.Desc.Layers));
 		RecordTransfer(
 			[&](VkCommandBuffer inCmd)
 			{
@@ -515,14 +512,8 @@ public:
 				int w = t.Desc.Width, h = t.Desc.Height;
 				for (int mip = 1; mip < t.Desc.MipLevels; ++mip)
 				{
-					ImageBarrier(inCmd,
-					             t.Image,
-					             aspect,
-					             VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-					             VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-					             u32(mip - 1),
-					             1);
-					const int nw = std::max(1, w / 2), nh = std::max(1, h / 2);
+					ImageBarrier(inCmd, t.Image, aspect, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, u32(mip - 1), 1);
+					const int nw = cr::Max(1, w / 2), nh = cr::Max(1, h / 2);
 					VkImageBlit blit{};
 					blit.srcSubresource = {aspect, u32(mip - 1), 0, layers};
 					blit.srcOffsets[1] = {w, h, 1};
@@ -539,20 +530,8 @@ public:
 					w = nw;
 					h = nh;
 				}
-				ImageBarrier(inCmd,
-				             t.Image,
-				             aspect,
-				             VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-				             t.RestLayout,
-				             0,
-				             u32(t.Desc.MipLevels - 1));
-				ImageBarrier(inCmd,
-				             t.Image,
-				             aspect,
-				             VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-				             t.RestLayout,
-				             u32(t.Desc.MipLevels - 1),
-				             1);
+				ImageBarrier(inCmd, t.Image, aspect, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, t.RestLayout, 0, u32(t.Desc.MipLevels - 1));
+				ImageBarrier(inCmd, t.Image, aspect, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, t.RestLayout, u32(t.Desc.MipLevels - 1), 1);
 			});
 	}
 
@@ -570,22 +549,21 @@ public:
 		VkSamplerCreateInfo info{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
 		info.magFilter = inDesc.MagFilter == Filter::eLINEAR ? VK_FILTER_LINEAR : VK_FILTER_NEAREST;
 		info.minFilter = inDesc.MinFilter == Filter::eLINEAR ? VK_FILTER_LINEAR : VK_FILTER_NEAREST;
-		info.mipmapMode = inDesc.MinFilter == Filter::eLINEAR ? VK_SAMPLER_MIPMAP_MODE_LINEAR
-		                                                      : VK_SAMPLER_MIPMAP_MODE_NEAREST;
+		info.mipmapMode = inDesc.MinFilter == Filter::eLINEAR ? VK_SAMPLER_MIPMAP_MODE_LINEAR : VK_SAMPLER_MIPMAP_MODE_NEAREST;
 		info.addressModeU = info.addressModeV = info.addressModeW = ToVk(inDesc.Address);
 		info.maxLod = inDesc.Mipmaps ? VK_LOD_CLAMP_NONE : 0.0f; // GL_LINEAR (no mipmaps) samples mip 0 only
 		if (Ctx.Anisotropy && inDesc.MaxAnisotropy > 1.0f)
 		{
 			info.anisotropyEnable = VK_TRUE;
-			info.maxAnisotropy = std::min(inDesc.MaxAnisotropy, Ctx.Properties.limits.maxSamplerAnisotropy);
+			info.maxAnisotropy = cr::Min(inDesc.MaxAnisotropy, Ctx.Properties.limits.maxSamplerAnisotropy);
 		}
 		info.compareEnable = inDesc.Compare;
 		info.compareOp = ToVk(inDesc.CompareOp);
 		// shortcut: only the three standard border colors; custom ones need VK_EXT_custom_border_color.
-		const glm::vec4& c = inDesc.BorderColor;
-		info.borderColor = c == glm::vec4(0.0f)              ? VK_BORDER_COLOR_FLOAT_TRANSPARENT_BLACK
-		                   : glm::vec3(c) == glm::vec3(0.0f) ? VK_BORDER_COLOR_FLOAT_OPAQUE_BLACK
-		                                                     : VK_BORDER_COLOR_FLOAT_OPAQUE_WHITE;
+		const cr::Float4& c = inDesc.BorderColor;
+		info.borderColor = c == cr::Float4(0.0f)               ? VK_BORDER_COLOR_FLOAT_TRANSPARENT_BLACK
+		                   : cr::Float3(c) == cr::Float3(0.0f) ? VK_BORDER_COLOR_FLOAT_OPAQUE_BLACK
+		                                                       : VK_BORDER_COLOR_FLOAT_OPAQUE_WHITE;
 		VkSampler sampler = VK_NULL_HANDLE;
 		if (!VK_CHECK(vkCreateSampler(Ctx.Device, &info, nullptr, &sampler)))
 		{
@@ -609,10 +587,10 @@ public:
 	{
 		VulkanShader shader;
 		shader.Name = inDesc.DebugName;
-		auto module = [&](const std::string& inSource, ShaderStage inStage) -> VkShaderModule
+		auto module = [&](const cr::String& inSource, ShaderStage inStage) -> VkShaderModule
 		{
-			std::vector<u32>* inputs = inStage == ShaderStage::eVERTEX ? &shader.VertexInputs : nullptr;
-			std::vector<u32> spirv = CompileGlsl(inSource, inStage, inDesc.DebugName, inputs);
+			cr::Array<u32>* inputs = inStage == ShaderStage::eVERTEX ? &shader.VertexInputs : nullptr;
+			cr::Array<u32> spirv = CompileGlsl(inSource, inStage, inDesc.DebugName, inputs);
 			if (spirv.empty())
 			{
 				return VK_NULL_HANDLE;
@@ -632,13 +610,7 @@ public:
 				return {};
 			}
 			VkComputePipelineCreateInfo info{VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};
-			info.stage = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
-			              nullptr,
-			              0,
-			              VK_SHADER_STAGE_COMPUTE_BIT,
-			              cs,
-			              "main",
-			              nullptr};
+			info.stage = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_COMPUTE_BIT, cs, "main", nullptr};
 			info.layout = PipelineLayout;
 			VkResult result = vkCreateComputePipelines(Ctx.Device, VK_NULL_HANDLE, 1, &info, nullptr, &shader.Compute);
 			vkDestroyShaderModule(Ctx.Device, cs, nullptr);
@@ -706,11 +678,7 @@ public:
 			const bool array = tex->Desc.Type != TextureType::eTEX2_D && inLayer < 0;
 			info.viewType = array ? VK_IMAGE_VIEW_TYPE_2D_ARRAY : VK_IMAGE_VIEW_TYPE_2D;
 			info.format = tex->Format;
-			info.subresourceRange = {AspectOf(tex->Format),
-			                         0,
-			                         1,
-			                         u32(std::max(inLayer, 0)),
-			                         inLayer >= 0 ? 1u : VK_REMAINING_ARRAY_LAYERS};
+			info.subresourceRange = {AspectOf(tex->Format), 0, 1, u32(cr::Max(inLayer, 0)), inLayer >= 0 ? 1u : VK_REMAINING_ARRAY_LAYERS};
 			FramebufferAttachment a{inHandle.Id, VK_NULL_HANDLE, inLayer};
 			VK_CHECK(vkCreateImageView(Ctx.Device, &info, nullptr, &a.View));
 			fb.Width = u32(tex->Desc.Width);
@@ -757,9 +725,8 @@ public:
 		f.StagingUsed = 0;
 
 		// Recreate the swapchain when the window size changed or presenting reported it out of date.
-		glm::ivec2 size = Window->GetFramebufferSize();
-		if (size.x > 0 && size.y > 0
-		    && (SwapchainDirty || u32(size.x) != SwapchainRequested.width || u32(size.y) != SwapchainRequested.height))
+		cr::Int2 size = Window->GetFramebufferSize();
+		if (size.x > 0 && size.y > 0 && (SwapchainDirty || u32(size.x) != SwapchainRequested.width || u32(size.y) != SwapchainRequested.height))
 		{
 			vkDeviceWaitIdle(Ctx.Device);
 			if (!CreateSwapchain(u32(size.x), u32(size.y)))
@@ -774,12 +741,7 @@ public:
 		SkipPass = false;
 		if (size.x > 0 && size.y > 0 && Swapchain.Swapchain && Depth.Image)
 		{
-			VkResult r = vkAcquireNextImageKHR(Ctx.Device,
-			                                   Swapchain.Swapchain,
-			                                   UINT64_MAX,
-			                                   f.ImageAcquired,
-			                                   VK_NULL_HANDLE,
-			                                   &ImageIndex);
+			VkResult r = vkAcquireNextImageKHR(Ctx.Device, Swapchain.Swapchain, UINT64_MAX, f.ImageAcquired, VK_NULL_HANDLE, &ImageIndex);
 			if (r == VK_ERROR_OUT_OF_DATE_KHR || r < 0)
 			{
 				if (r != VK_ERROR_OUT_OF_DATE_KHR)
@@ -805,16 +767,8 @@ public:
 		if (ImageIndex != UINT32_MAX)
 		{
 			// The previous contents are not needed (as after a GL swap).
-			ImageBarrier(f.Cmd,
-			             Swapchain.Images[ImageIndex],
-			             VK_IMAGE_ASPECT_COLOR_BIT,
-			             VK_IMAGE_LAYOUT_UNDEFINED,
-			             VK_IMAGE_LAYOUT_ATTACHMENT_OPTIMAL);
-			ImageBarrier(f.Cmd,
-			             Depth.Image,
-			             AspectOf(Depth.Format),
-			             VK_IMAGE_LAYOUT_UNDEFINED,
-			             VK_IMAGE_LAYOUT_ATTACHMENT_OPTIMAL);
+			ImageBarrier(f.Cmd, Swapchain.Images[ImageIndex], VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_ATTACHMENT_OPTIMAL);
+			ImageBarrier(f.Cmd, Depth.Image, AspectOf(Depth.Format), VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_ATTACHMENT_OPTIMAL);
 		}
 	}
 
@@ -898,7 +852,7 @@ public:
 				             VK_IMAGE_LAYOUT_ATTACHMENT_OPTIMAL,
 				             0,
 				             1,
-				             u32(std::max(inA.Layer, 0)),
+				             u32(cr::Max(inA.Layer, 0)),
 				             inA.Layer >= 0 ? 1u : VK_REMAINING_ARRAY_LAYERS);
 				p.Textures.push_back(inA);
 				if (inIsDepth)
@@ -938,7 +892,7 @@ public:
 			p.Extent = Swapchain.Extent;
 		}
 
-		Pass = std::move(p);
+		Pass = cr::Move(p);
 		if (DebugNames && !inPass.DebugName.empty())
 		{
 			VkDebugUtilsLabelEXT label{VK_STRUCTURE_TYPE_DEBUG_UTILS_LABEL_EXT};
@@ -990,7 +944,7 @@ public:
 				             tex->RestLayout,
 				             0,
 				             1,
-				             u32(std::max(a.Layer, 0)),
+				             u32(cr::Max(a.Layer, 0)),
 				             a.Layer >= 0 ? 1u : VK_REMAINING_ARRAY_LAYERS);
 			}
 		}
@@ -1031,10 +985,7 @@ public:
 		}
 		if (VulkanBuffer* b = Buffers.Get(inHandle.Id))
 		{
-			vkCmdBindIndexBuffer(CurrentCmd(),
-			                     b->Buffer,
-			                     inOffset,
-			                     inType == IndexType::eU_INT32 ? VK_INDEX_TYPE_UINT32 : VK_INDEX_TYPE_UINT16);
+			vkCmdBindIndexBuffer(CurrentCmd(), b->Buffer, inOffset, inType == IndexType::eU_INT32 ? VK_INDEX_TYPE_UINT32 : VK_INDEX_TYPE_UINT16);
 		}
 	}
 
@@ -1048,15 +999,9 @@ public:
 		Bind(StorageBuffers, inSlot, {inBuffer.Id, 0, inOffset, inSize});
 	}
 
-	void BindTexture(u32 inSlot, TextureHandle inTexture, SamplerHandle inSampler) override
-	{
-		Bind(Sampled, inSlot, {inTexture.Id, inSampler.Id});
-	}
+	void BindTexture(u32 inSlot, TextureHandle inTexture, SamplerHandle inSampler) override { Bind(Sampled, inSlot, {inTexture.Id, inSampler.Id}); }
 
-	void BindImage(u32 inSlot, TextureHandle inTexture, int inMip, bool /*write*/) override
-	{
-		Bind(Images, inSlot, {inTexture.Id, 0, 0, 0, inMip});
-	}
+	void BindImage(u32 inSlot, TextureHandle inTexture, int inMip, bool /*write*/) override { Bind(Images, inSlot, {inTexture.Id, 0, 0, 0, inMip}); }
 
 	void Draw(u32 inVertexCount, u32 inFirstVertex, u32 inInstanceCount) override
 	{
@@ -1105,15 +1050,15 @@ public:
 		}
 	}
 
-	bool ReadBackbuffer(std::vector<u8>& outRgba, int& outWidth, int& outHeight) override
+	bool ReadBackbuffer(cr::Array<u8>& outRgba, int& outWidth, int& outHeight) override
 	{
 		if (!Recording || ImageIndex == UINT32_MAX)
 		{
 			return false;
 		}
 		const VkFormat format = Swapchain.Format;
-		if (format != VK_FORMAT_B8G8R8A8_UNORM && format != VK_FORMAT_B8G8R8A8_SRGB
-		    && format != VK_FORMAT_R8G8B8A8_UNORM && format != VK_FORMAT_R8G8B8A8_SRGB)
+		if (format != VK_FORMAT_B8G8R8A8_UNORM && format != VK_FORMAT_B8G8R8A8_SRGB && format != VK_FORMAT_R8G8B8A8_UNORM
+		    && format != VK_FORMAT_R8G8B8A8_SRGB)
 		{
 			LogError("Vulkan: cannot read back swapchain format {}", int(format));
 			return false;
@@ -1136,20 +1081,12 @@ public:
 
 		Frame& f = Frames[FrameIndex];
 		VkImage image = Swapchain.Images[ImageIndex];
-		ImageBarrier(f.Cmd,
-		             image,
-		             VK_IMAGE_ASPECT_COLOR_BIT,
-		             VK_IMAGE_LAYOUT_ATTACHMENT_OPTIMAL,
-		             VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+		ImageBarrier(f.Cmd, image, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
 		VkBufferImageCopy region{};
 		region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
 		region.imageExtent = {Swapchain.Extent.width, Swapchain.Extent.height, 1};
 		vkCmdCopyImageToBuffer(f.Cmd, image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, Readback.Buffer, 1, &region);
-		ImageBarrier(f.Cmd,
-		             image,
-		             VK_IMAGE_ASPECT_COLOR_BIT,
-		             VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-		             VK_IMAGE_LAYOUT_ATTACHMENT_OPTIMAL);
+		ImageBarrier(f.Cmd, image, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_ATTACHMENT_OPTIMAL);
 
 		// Submit what was recorded so far, wait, then keep recording the same frame.
 		Submit(false);
@@ -1160,12 +1097,12 @@ public:
 
 		vmaInvalidateAllocation(Ctx.Allocator, Readback.Allocation, 0, size);
 		outRgba.resize(usize(size));
-		std::memcpy(outRgba.data(), ReadbackPtr, usize(size));
+		cr::MemCopy(outRgba.data(), ReadbackPtr, usize(size));
 		if (format == VK_FORMAT_B8G8R8A8_UNORM || format == VK_FORMAT_B8G8R8A8_SRGB)
 		{
 			for (usize i = 0; i < outRgba.size(); i += 4)
 			{
-				std::swap(outRgba[i], outRgba[i + 2]);
+				cr::Swap(outRgba[i], outRgba[i + 2]);
 			}
 		}
 		return true;
@@ -1292,8 +1229,7 @@ private:
 		VmaAllocationCreateInfo alloc{};
 		alloc.usage = VMA_MEMORY_USAGE_AUTO;
 		alloc.flags = VMA_ALLOCATION_CREATE_MAPPED_BIT
-		              | (inReadback ? VMA_ALLOCATION_CREATE_HOST_ACCESS_RANDOM_BIT
-		                            : VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT);
+		              | (inReadback ? VMA_ALLOCATION_CREATE_HOST_ACCESS_RANDOM_BIT : VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT);
 		VulkanBuffer buffer;
 		buffer.Size = inSize;
 		VmaAllocationInfo result{};
@@ -1303,11 +1239,11 @@ private:
 	}
 
 	// Destruction waits until the GPU no longer uses the object.
-	void Defer(std::function<void()> inDestroy)
+	void Defer(cr::Function<void()> inDestroy)
 	{
 		// Between frames, the last submitted frame is the one to wait for.
 		const u32 frame = Recording ? FrameIndex : (FrameIndex + kFRAMES_IN_FLIGHT - 1) % kFRAMES_IN_FLIGHT;
-		Frames[frame].Deletions.push_back(std::move(inDestroy));
+		Frames[frame].Deletions.push_back(cr::Move(inDestroy));
 	}
 
 	static void RunDeletions(Frame& inoutFrame)
@@ -1322,7 +1258,7 @@ private:
 	void BeginRendering(bool inResume)
 	{
 		const ActivePass& p = *Pass;
-		std::vector<VkRenderingAttachmentInfo> colors;
+		cr::Array<VkRenderingAttachmentInfo> colors;
 		for (VkImageView view : p.Colors)
 		{
 			VkRenderingAttachmentInfo a{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
@@ -1357,7 +1293,7 @@ private:
 	}
 
 	template<usize N>
-	void Bind(std::array<SlotBinding, N>& inoutSlots, u32 inSlot, SlotBinding inBinding)
+	void Bind(cr::StaticArray<SlotBinding, N>& inoutSlots, u32 inSlot, SlotBinding inBinding)
 	{
 		if (inSlot >= N)
 		{
@@ -1406,9 +1342,9 @@ private:
 	// Pushes every bound slot whose object still exists.
 	void PushBindings(VkCommandBuffer inCmd, VkPipelineBindPoint inBindPoint)
 	{
-		std::vector<VkWriteDescriptorSet> writes;
-		std::array<VkDescriptorBufferInfo, 2 * kSLOTS_PER_KIND> buffers{};
-		std::array<VkDescriptorImageInfo, 2 * kSLOTS_PER_KIND> images{};
+		cr::Array<VkWriteDescriptorSet> writes;
+		cr::StaticArray<VkDescriptorBufferInfo, 2 * kSLOTS_PER_KIND> buffers{};
+		cr::StaticArray<VkDescriptorImageInfo, 2 * kSLOTS_PER_KIND> images{};
 		usize bufferCount = 0, imageCount = 0;
 		auto write = [&](u32 inBinding, VkDescriptorType inType) -> VkWriteDescriptorSet&
 		{
@@ -1470,13 +1406,12 @@ private:
 		{
 			inoutTexture.MipViews.resize(usize(inoutTexture.Desc.MipLevels), VK_NULL_HANDLE);
 		}
-		inMip = std::clamp(inMip, 0, inoutTexture.Desc.MipLevels - 1);
+		inMip = cr::Clamp(inMip, 0, inoutTexture.Desc.MipLevels - 1);
 		if (!inoutTexture.MipViews[inMip])
 		{
 			VkImageViewCreateInfo info{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
 			info.image = inoutTexture.Image;
-			info.viewType = inoutTexture.Desc.Type == TextureType::eTEX2_D ? VK_IMAGE_VIEW_TYPE_2D
-			                                                               : VK_IMAGE_VIEW_TYPE_2D_ARRAY;
+			info.viewType = inoutTexture.Desc.Type == TextureType::eTEX2_D ? VK_IMAGE_VIEW_TYPE_2D : VK_IMAGE_VIEW_TYPE_2D_ARRAY;
 			info.format = inoutTexture.Format;
 			info.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, u32(inMip), 1, 0, VK_REMAINING_ARRAY_LAYERS};
 			VK_CHECK(vkCreateImageView(Ctx.Device, &info, nullptr, &inoutTexture.MipViews[inMip]));
@@ -1503,27 +1438,15 @@ private:
 		}
 
 		VkPipelineShaderStageCreateInfo stages[2] = {
-			{VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
-			 nullptr,
-			 0,
-			 VK_SHADER_STAGE_VERTEX_BIT,
-			 shader->Vertex,
-			 "main",
-			 nullptr},
-			{VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
-			 nullptr,
-			 0,
-			 VK_SHADER_STAGE_FRAGMENT_BIT,
-			 shader->Fragment,
-			 "main",
-			 nullptr},
+			{VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_VERTEX_BIT, shader->Vertex, "main", nullptr},
+			{VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_FRAGMENT_BIT, shader->Fragment, "main", nullptr},
 		};
 
 		VkVertexInputBindingDescription binding{0, d.VertexLayout.Stride, VK_VERTEX_INPUT_RATE_VERTEX};
-		std::vector<VkVertexInputAttributeDescription> attributes;
+		cr::Array<VkVertexInputAttributeDescription> attributes;
 		for (const VertexAttribute& a : d.VertexLayout.Attributes)
 		{
-			if (std::ranges::find(shader->VertexInputs, a.Location) != shader->VertexInputs.end())
+			if (cr::Find(shader->VertexInputs.begin(), shader->VertexInputs.end(), a.Location) != shader->VertexInputs.end())
 			{
 				attributes.push_back({a.Location, 0, ToVk(a.Format), a.Offset});
 			}
@@ -1540,8 +1463,7 @@ private:
 		VkPipelineInputAssemblyStateCreateInfo assembly{VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO};
 		assembly.topology = ToVk(d.Primitive);
 
-		VkPipelineViewportDepthClipControlCreateInfoEXT clip{
-			VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_DEPTH_CLIP_CONTROL_CREATE_INFO_EXT};
+		VkPipelineViewportDepthClipControlCreateInfoEXT clip{VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_DEPTH_CLIP_CONTROL_CREATE_INFO_EXT};
 		clip.negativeOneToOne = VK_TRUE; // GL clip-space depth
 		VkPipelineViewportStateCreateInfo viewport{VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO};
 		viewport.pNext = &clip;
@@ -1565,29 +1487,25 @@ private:
 		depth.depthCompareOp = ToVk(d.DepthCompare);
 
 		VkPipelineColorBlendAttachmentState blend{};
-		blend.colorWriteMask = d.ColorWrite ? VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT
-		                                          | VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT
-		                                    : 0;
+		blend.colorWriteMask = d.ColorWrite
+		                           ? VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT
+		                           : 0;
 		if (d.Blend != BlendMode::eOPAQUE)
 		{
 			const bool alpha = d.Blend == BlendMode::eALPHA;
 			blend.blendEnable = VK_TRUE;
-			blend.srcColorBlendFactor = blend.srcAlphaBlendFactor = alpha ? VK_BLEND_FACTOR_SRC_ALPHA
-			                                                              : VK_BLEND_FACTOR_ONE;
-			blend.dstColorBlendFactor = blend.dstAlphaBlendFactor = alpha ? VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA
-			                                                              : VK_BLEND_FACTOR_ONE;
+			blend.srcColorBlendFactor = blend.srcAlphaBlendFactor = alpha ? VK_BLEND_FACTOR_SRC_ALPHA : VK_BLEND_FACTOR_ONE;
+			blend.dstColorBlendFactor = blend.dstAlphaBlendFactor = alpha ? VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA : VK_BLEND_FACTOR_ONE;
 			blend.colorBlendOp = blend.alphaBlendOp = VK_BLEND_OP_ADD;
 		}
-		std::vector<VkPipelineColorBlendAttachmentState> blends(Pass->ColorFormats.size(), blend);
+		cr::Array<VkPipelineColorBlendAttachmentState> blends(Pass->ColorFormats.size(), blend);
 		VkPipelineColorBlendStateCreateInfo colorBlend{VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO};
 		colorBlend.attachmentCount = u32(blends.size());
 		colorBlend.pAttachments = blends.data();
 
-		const VkDynamicState dynamics[] = {VK_DYNAMIC_STATE_VIEWPORT,
-		                                   VK_DYNAMIC_STATE_SCISSOR,
-		                                   VK_DYNAMIC_STATE_FRONT_FACE};
+		const VkDynamicState dynamics[] = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR, VK_DYNAMIC_STATE_FRONT_FACE};
 		VkPipelineDynamicStateCreateInfo dynamic{VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO};
-		dynamic.dynamicStateCount = u32(std::size(dynamics));
+		dynamic.dynamicStateCount = u32(cr::Size(dynamics));
 		dynamic.pDynamicStates = dynamics;
 
 		VkPipelineRenderingCreateInfo rendering{VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO};
@@ -1725,7 +1643,7 @@ private:
 		}
 	}
 
-	void SetName(VkObjectType inType, u64 inHandle, const std::string& inName)
+	void SetName(VkObjectType inType, u64 inHandle, const cr::String& inName)
 	{
 		if (!DebugNames || inName.empty())
 		{
@@ -1751,7 +1669,7 @@ private:
 	VkDescriptorSetLayout SetLayout = VK_NULL_HANDLE;
 	VkPipelineLayout PipelineLayout = VK_NULL_HANDLE;
 
-	std::array<Frame, kFRAMES_IN_FLIGHT> Frames{};
+	cr::StaticArray<Frame, kFRAMES_IN_FLIGHT> Frames{};
 	u32 FrameIndex = 0;
 	u32 ImageIndex = UINT32_MAX;
 	bool Recording = false;    // between BeginFrame and EndFrame
@@ -1759,18 +1677,18 @@ private:
 	VkCommandPool UploadPool = VK_NULL_HANDLE;
 	VkCommandBuffer UploadCmd = VK_NULL_HANDLE;
 	VkFence UploadFence = VK_NULL_HANDLE;
-	std::vector<std::function<void()>> UploadDeletions;
+	cr::Array<cr::Function<void()>> UploadDeletions;
 	VulkanBuffer Readback;
 	void* ReadbackPtr = nullptr;
 
-	std::optional<ActivePass> Pass;
+	cr::Optional<ActivePass> Pass;
 	bool SkipPass = false;
 	bool InLabel = false;
 	u32 PipelineId = 0;
 	u32 ComputeShader = 0;
 	VkPipeline BoundPipeline = VK_NULL_HANDLE;
 	bool BindingsDirty = true;
-	std::array<SlotBinding, kSLOTS_PER_KIND> Uniforms{}, Sampled{}, StorageBuffers{}, Images{};
+	cr::StaticArray<SlotBinding, kSLOTS_PER_KIND> Uniforms{}, Sampled{}, StorageBuffers{}, Images{};
 
 	HandlePool<VulkanBuffer> Buffers;
 	HandlePool<VulkanTexture> Textures;

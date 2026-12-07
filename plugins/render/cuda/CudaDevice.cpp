@@ -5,6 +5,7 @@
 
 #include <cr/Log.h>
 #include <cr/Plugin.h>
+#include <cr/base/Memory.h>
 
 namespace
 {
@@ -50,10 +51,7 @@ public:
 		return RendererOnlyDevice::Init(inWindow, inOptions);
 	}
 
-	std::unique_ptr<IRenderer> CreateRenderer() override
-	{
-		return std::make_unique<CudaPathTracer>(*Window, Framebuffer());
-	}
+	cr::UniquePtr<IRenderer> CreateRenderer() override { return cr::MakeUnique<CudaPathTracer>(*Window, Framebuffer()); }
 };
 
 } // namespace

@@ -4,8 +4,8 @@
 #include "cr/PathTracing.h"
 #include "cr/Platform.h"
 #include "cr/Scene.h"
-
-#include <vector>
+#include "cr/base/Containers.h"
+#include "cr/base/MathTypes.h"
 
 namespace cr
 {
@@ -16,12 +16,12 @@ struct CR_API PtScene
 {
 	const Scene* Source = nullptr; // lights are read from it every frame
 	TriangleBvh Bvh;
-	std::vector<PtTriangle> Triangles;
-	std::vector<PtMaterial> Materials;
-	std::vector<PtTexture> Textures;   // point into scene->images
-	std::vector<float> SrgbToLinear;   // 256 entries
-	std::vector<float> EnvironmentCdf; // empty without an environment to sample
-	glm::vec3 Background{0.0f};        // black unless the scene sets one
+	cr::Array<PtTriangle> Triangles;
+	cr::Array<PtMaterial> Materials;
+	cr::Array<PtTexture> Textures;   // point into scene->images
+	cr::Array<float> SrgbToLinear;   // 256 entries
+	cr::Array<float> EnvironmentCdf; // empty without an environment to sample
+	cr::Float3 Background{0.0f};     // black unless the scene sets one
 	float Epsilon = 1e-4f;
 	bool HasTranslucent = false; // some material is blended (shadow rays look through it)
 

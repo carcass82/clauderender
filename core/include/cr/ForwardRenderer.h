@@ -5,10 +5,8 @@
 #include "cr/Renderer.h"
 #include "cr/Scene.h"
 #include "cr/Types.h"
-
-#include <glm/mat4x4.hpp>
-
-#include <vector>
+#include "cr/base/Containers.h"
+#include "cr/base/MathTypes.h"
 
 namespace cr
 {
@@ -42,7 +40,7 @@ public:
 		int ShadowMapSize = 2048;
 		float ShadowBiasConstant = 2.0f;
 		float ShadowBiasSlope = 2.5f;
-		glm::vec4 ClearColor{0.45f, 0.55f, 0.7f, 1.0f}; // used when the scene sets no background
+		cr::Float4 ClearColor{0.45f, 0.55f, 0.7f, 1.0f}; // used when the scene sets no background
 	};
 
 	explicit ForwardRenderer(IRenderDevice& inDevice);
@@ -63,7 +61,7 @@ protected:
 	{
 		BufferHandle VertexBuffer;
 		BufferHandle IndexBuffer;
-		std::vector<SubMesh> SubMeshes;
+		cr::Array<SubMesh> SubMeshes;
 	};
 	struct GpuMaterial
 	{
@@ -100,17 +98,17 @@ protected:
 	bool EnsureOpaqueTarget();
 	bool IsTranslucent(int inMaterialIndex) const;
 	bool IsGlass(int inMaterialIndex) const;
-	glm::mat4 ComputeSunViewProj() const;
+	cr::Float4x4 ComputeSunViewProj() const;
 	const Light* FindSun() const;
 	void ReleaseScene();
-	glm::vec4 ClearColor() const;
+	cr::Float4 ClearColor() const;
 
 	IRenderDevice& Device;
 	const Scene* SceneRef = nullptr;
 
-	std::vector<GpuMesh> Meshes;
-	std::vector<TextureHandle> Textures;
-	std::vector<GpuMaterial> Materials;
+	cr::Array<GpuMesh> Meshes;
+	cr::Array<TextureHandle> Textures;
+	cr::Array<GpuMaterial> Materials;
 
 	TextureHandle WhiteTexture;
 	TextureHandle FlatNormalTexture;
@@ -141,9 +139,9 @@ protected:
 	SamplerHandle PointSampler;  // nearest: composite copy (depth textures)
 	TextureHandle OpaqueColor, OpaqueDepth;
 	FramebufferHandle OpaqueFramebuffer;
-	glm::ivec2 OpaqueSize{0};
+	cr::Int2 OpaqueSize{0};
 
-	glm::mat4 SunViewProj{1.0f};
+	cr::Float4x4 SunViewProj{1.0f};
 
 	// Sky from Scene::environment (created on demand by SetScene).
 	void EnsureFullscreenTriangle();

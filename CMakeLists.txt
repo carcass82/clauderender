@@ -152,6 +152,9 @@ option(CR_BUILD_RENDER_DX12PT "Build the Direct3D 12 ray tracing path tracer ren
 set(CMAKE_FOLDER External)
 add_subdirectory(external)
 enable_testing()
+# glm and the STL are only named in the wrapper headers (core/include/cr/base).
+add_test(NAME wrapper_containment
+    COMMAND ${CMAKE_COMMAND} -DCR_ROOT=${PROJECT_SOURCE_DIR} -P ${PROJECT_SOURCE_DIR}/cmake/CheckWrappers.cmake)
 set(CMAKE_FOLDER Core)
 add_subdirectory(core)
 

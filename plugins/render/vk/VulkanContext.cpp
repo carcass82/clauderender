@@ -2,10 +2,9 @@
 
 #include <cr/Types.h>
 #include <cr/Window.h>
-
-#include <algorithm>
-#include <cstring>
-#include <vector>
+#include <cr/base/Algorithm.h>
+#include <cr/base/Containers.h>
+#include <cr/base/String.h>
 
 int VulkanContext::SValidationMessages = 0;
 
@@ -38,11 +37,9 @@ VKAPI_ATTR VkBool32 VKAPI_CALL DebugCallback(VkDebugUtilsMessageSeverityFlagBits
 	return VK_FALSE;
 }
 
-bool HasExtension(const std::vector<VkExtensionProperties>& inList, const char* inName)
+bool HasExtension(const cr::Array<VkExtensionProperties>& inList, const char* inName)
 {
-	return std::any_of(inList.begin(),
-	                   inList.end(),
-	                   [&](const VkExtensionProperties& inE) { return std::strcmp(inE.extensionName, inName) == 0; });
+	return cr::AnyOf(inList.begin(), inList.end(), [&](const VkExtensionProperties& inE) { return cr::StrCompare(inE.extensionName, inName) == 0; });
 }
 
 // Returns the queue family usable for graphics + compute + present, or -1.
@@ -50,7 +47,7 @@ int FindQueueFamily(VkPhysicalDevice inGpu, VkSurfaceKHR inSurface)
 {
 	u32 count = 0;
 	vkGetPhysicalDeviceQueueFamilyProperties(inGpu, &count, nullptr);
-	std::vector<VkQueueFamilyProperties> families(count);
+	cr::Array<VkQueueFamilyProperties> families(count);
 	vkGetPhysicalDeviceQueueFamilyProperties(inGpu, &count, families.data());
 	for (u32 i = 0; i < count; ++i)
 	{
@@ -66,7 +63,7 @@ int FindQueueFamily(VkPhysicalDevice inGpu, VkSurfaceKHR inSurface)
 }
 
 // Empty string if the GPU can run this kernel, otherwise the reason it cannot.
-std::string CheckGpu(VkPhysicalDevice inGpu, VkSurfaceKHR inSurface)
+cr::String CheckGpu(VkPhysicalDevice inGpu, VkSurfaceKHR inSurface)
 {
 	VkPhysicalDeviceProperties props;
 	vkGetPhysicalDeviceProperties(inGpu, &props);
@@ -76,13 +73,13 @@ std::string CheckGpu(VkPhysicalDevice inGpu, VkSurfaceKHR inSurface)
 	}
 	u32 count = 0;
 	vkEnumerateDeviceExtensionProperties(inGpu, nullptr, &count, nullptr);
-	std::vector<VkExtensionProperties> extensions(count);
+	cr::Array<VkExtensionProperties> extensions(count);
 	vkEnumerateDeviceExtensionProperties(inGpu, nullptr, &count, extensions.data());
 	for (const char* ext : kDEVICE_EXTENSIONS)
 	{
 		if (!HasExtension(extensions, ext))
 		{
-			return std::string("missing ") + ext;
+			return cr::String("missing ") + ext;
 		}
 	}
 	if (FindQueueFamily(inGpu, inSurface) < 0)
@@ -103,23 +100,22 @@ bool VulkanContext::Create(cr::IWindow& inWindow, const cr::DeviceOptions& inOpt
 	}
 
 	// --- Instance ---
-	std::vector<const char*> extensions = inWindow.GetVulkanInstanceExtensions();
+	cr::Array<const char*> extensions = inWindow.GetVulkanInstanceExtensions();
 	if (extensions.empty())
 	{
 		cr::LogError("Vulkan: the window plugin reports no Vulkan surface extensions");
 		return false;
 	}
-	std::vector<const char*> layers;
+	cr::Array<const char*> layers;
 	if (inOptions.Debug)
 	{
 		u32 count = 0;
 		vkEnumerateInstanceLayerProperties(&count, nullptr);
-		std::vector<VkLayerProperties> available(count);
+		cr::Array<VkLayerProperties> available(count);
 		vkEnumerateInstanceLayerProperties(&count, available.data());
-		bool found = std::any_of(available.begin(),
-		                         available.end(),
-		                         [](const VkLayerProperties& inL)
-		                         { return std::strcmp(inL.layerName, kVALIDATION_LAYER) == 0; });
+		bool found = cr::AnyOf(available.begin(),
+		                       available.end(),
+		                       [](const VkLayerProperties& inL) { return cr::StrCompare(inL.layerName, kVALIDATION_LAYER) == 0; });
 		if (found)
 		{
 			layers.push_back(kVALIDATION_LAYER);
@@ -150,8 +146,7 @@ bool VulkanContext::Create(cr::IWindow& inWindow, const cr::DeviceOptions& inOpt
 	if (!layers.empty())
 	{
 		VkDebugUtilsMessengerCreateInfoEXT info{VK_STRUCTURE_TYPE_DEBUG_UTILS_MESSENGER_CREATE_INFO_EXT};
-		info.messageSeverity = VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT
-		                       | VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT;
+		info.messageSeverity = VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT | VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT;
 		info.messageType = VK_DEBUG_UTILS_MESSAGE_TYPE_GENERAL_BIT_EXT | VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT
 		                   | VK_DEBUG_UTILS_MESSAGE_TYPE_PERFORMANCE_BIT_EXT;
 		info.pfnUserCallback = DebugCallback;
@@ -167,14 +162,14 @@ bool VulkanContext::Create(cr::IWindow& inWindow, const cr::DeviceOptions& inOpt
 	// --- Physical device: --gpu <n>, else the first suitable discrete GPU, else the first suitable one ---
 	u32 gpuCount = 0;
 	vkEnumeratePhysicalDevices(Instance, &gpuCount, nullptr);
-	std::vector<VkPhysicalDevice> gpus(gpuCount);
+	cr::Array<VkPhysicalDevice> gpus(gpuCount);
 	vkEnumeratePhysicalDevices(Instance, &gpuCount, gpus.data());
 	int chosen = -1;
 	for (u32 i = 0; i < gpuCount; ++i)
 	{
 		VkPhysicalDeviceProperties props;
 		vkGetPhysicalDeviceProperties(gpus[i], &props);
-		std::string problem = CheckGpu(gpus[i], Surface);
+		cr::String problem = CheckGpu(gpus[i], Surface);
 		cr::LogInfo("Vulkan GPU {}: {}{}", i, props.deviceName, problem.empty() ? "" : " (unusable: " + problem + ")");
 		if (!problem.empty())
 		{
@@ -223,8 +218,7 @@ bool VulkanContext::Create(cr::IWindow& inWindow, const cr::DeviceOptions& inOpt
 	queueInfo.queueCount = 1;
 	queueInfo.pQueuePriorities = &priority;
 
-	VkPhysicalDeviceDepthClipControlFeaturesEXT clipControl{
-		VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DEPTH_CLIP_CONTROL_FEATURES_EXT};
+	VkPhysicalDeviceDepthClipControlFeaturesEXT clipControl{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DEPTH_CLIP_CONTROL_FEATURES_EXT};
 	clipControl.depthClipControl = VK_TRUE;
 	VkPhysicalDeviceVulkan13Features features13{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES};
 	features13.pNext = &clipControl;
@@ -240,7 +234,7 @@ bool VulkanContext::Create(cr::IWindow& inWindow, const cr::DeviceOptions& inOpt
 	deviceInfo.pNext = &features;
 	deviceInfo.queueCreateInfoCount = 1;
 	deviceInfo.pQueueCreateInfos = &queueInfo;
-	deviceInfo.enabledExtensionCount = u32(std::size(kDEVICE_EXTENSIONS));
+	deviceInfo.enabledExtensionCount = u32(cr::Size(kDEVICE_EXTENSIONS));
 	deviceInfo.ppEnabledExtensionNames = kDEVICE_EXTENSIONS;
 	if (!VK_CHECK(vkCreateDevice(PhysicalDevice, &deviceInfo, nullptr, &Device)))
 	{

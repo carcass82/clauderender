@@ -1,20 +1,21 @@
 #include "cr/Application.h"
+
 #include "cr/Image.h"
 #include "cr/Log.h"
 #include "cr/Primitives.h"
 #include "cr/Types.h"
-
-#include <algorithm>
-#include <chrono>
-#include <cstdio>
-#include <filesystem>
-#include <format>
+#include "cr/base/FileSystem.h"
+#include "cr/base/Math.h"
+#include "cr/base/MathTypes.h"
+#include "cr/base/Memory.h"
+#include "cr/base/String.h"
+#include "cr/base/Time.h"
 
 namespace cr
 {
 
-Application::Application(std::string inTitle)
-	: Title(std::move(inTitle))
+Application::Application(cr::String inTitle)
+	: Title(cr::Move(inTitle))
 {
 }
 
@@ -22,17 +23,15 @@ Application::~Application() = default;
 
 bool Application::Startup()
 {
-	const std::string renderName = ParsedArgs.Get("render", "gl");
-	const std::string windowName = ParsedArgs.Get("window", "sdl3");
+	const cr::String renderName = ParsedArgs.Get("render", "gl");
+	const cr::String windowName = ParsedArgs.Get("window", "sdl3");
 	const bool debug = ParsedArgs.Has("debug");
 
 	// Load the scene first: a bad --scene fails fast, before any window opens.
 	if (ParsedArgs.Has("scene"))
 	{
-		const std::string path = ParsedArgs.Get("scene");
-		std::error_code ec; // absolute("") throws without it
-		const std::filesystem::path full = std::filesystem::absolute(path, ec);
-		LogInfo("Loading scene '{}'", ec ? path : full.lexically_normal().string());
+		const cr::String path = ParsedArgs.Get("scene");
+		LogInfo("Loading scene '{}'", cr::AbsolutePathString(path));
 		if (!LoadScene(path, SceneData))
 		{
 			return false;
@@ -45,7 +44,7 @@ bool Application::Startup()
 	}
 
 	// --exposure wins over the scene file.
-	SceneData.Exposure = std::max(1e-4f, ParsedArgs.GetFloat("exposure", SceneData.Exposure)); // NaN: 1e-4
+	SceneData.Exposure = cr::Max(1e-4f, ParsedArgs.GetFloat("exposure", SceneData.Exposure)); // NaN: 1e-4
 
 	// The render kernel decides what the window has to create (GL context, Vulkan surface, ...).
 	DevicePlugin = PluginLoader::LoadRenderDevice(renderName);
@@ -94,7 +93,7 @@ void Application::Shutdown()
 	WindowPlugin.Reset();
 }
 
-void Application::SaveScreenshot(const std::string& inPath)
+void Application::SaveScreenshot(const cr::String& inPath)
 {
 	Image image;
 	if (DevicePlugin->ReadBackbuffer(image.Pixels, image.Width, image.Height) && image.SavePng(inPath))
@@ -109,38 +108,38 @@ int Application::Run(int inArgc, char** inArgv)
 
 	if (ParsedArgs.Has("help"))
 	{
-		std::printf("Usage: %s [options]\n"
-		            "  --window <name>      window plugin (default: sdl3)\n"
-		            "  --render <name>      render kernel plugin (default: gl)\n"
-		            "  --scene <file>       .json scene, .obj or .gltf/.glb (default: built-in "
-		            "demo scene)\n"
-		            "  --width <n>          window width (default: %d)\n"
-		            "  --height <n>         window height (default: %d)\n"
-		            "  --exposure <f>       radiance multiplier before tone mapping (default: "
-		            "scene, else 1)\n"
-		            "  --novsync            disable vsync\n"
-		            "  --gpu <n>            GPU index (vk, vkpt, cuda, dx11, dx12, dx12pt)\n"
-		            "  --debug              debug graphics context / Vulkan validation\n"
-		            "  --frames <n>         quit after n frames\n"
-		            "  --screenshot <file>  with --frames: save the last frame as PNG\n"
-		            "  --list-plugins       list available window and render plugins, then exit\n"
-		            "  --help               show this help, then exit\n",
-		            inArgc > 0 ? inArgv[0] : "cr_viewer",
-		            WindowDesc{}.Width,
-		            WindowDesc{}.Height);
+		cr::Print("Usage: %s [options]\n"
+		          "  --window <name>      window plugin (default: sdl3)\n"
+		          "  --render <name>      render kernel plugin (default: gl)\n"
+		          "  --scene <file>       .json scene, .obj or .gltf/.glb (default: built-in "
+		          "demo scene)\n"
+		          "  --width <n>          window width (default: %d)\n"
+		          "  --height <n>         window height (default: %d)\n"
+		          "  --exposure <f>       radiance multiplier before tone mapping (default: "
+		          "scene, else 1)\n"
+		          "  --novsync            disable vsync\n"
+		          "  --gpu <n>            GPU index (vk, vkpt, cuda, dx11, dx12, dx12pt)\n"
+		          "  --debug              debug graphics context / Vulkan validation\n"
+		          "  --frames <n>         quit after n frames\n"
+		          "  --screenshot <file>  with --frames: save the last frame as PNG\n"
+		          "  --list-plugins       list available window and render plugins, then exit\n"
+		          "  --help               show this help, then exit\n",
+		          inArgc > 0 ? inArgv[0] : "cr_viewer",
+		          WindowDesc{}.Width,
+		          WindowDesc{}.Height);
 		return 0;
 	}
 
 	if (ParsedArgs.Has("list-plugins"))
 	{
-		std::printf("Plugin directory: %s\n", PluginLoader::PluginDirectory().c_str());
+		cr::Print("Plugin directory: %s\n", PluginLoader::PluginDirectory().c_str());
 		for (const auto& name : PluginLoader::List(PluginKind::eWINDOW))
 		{
-			std::printf("  window: %s\n", name.c_str());
+			cr::Print("  window: %s\n", name.c_str());
 		}
 		for (const auto& name : PluginLoader::List(PluginKind::eRENDER))
 		{
-			std::printf("  render: %s\n", name.c_str());
+			cr::Print("  render: %s\n", name.c_str());
 		}
 		return 0;
 	}
@@ -158,12 +157,11 @@ int Application::Run(int inArgc, char** inArgv)
 	}
 
 	const int maxFrames = ParsedArgs.GetInt("frames", 0);
-	const std::string screenshot = ParsedArgs.Get("screenshot");
-	glm::ivec2 size = WindowPlugin->GetFramebufferSize();
+	const cr::String screenshot = ParsedArgs.Get("screenshot");
+	cr::Int2 size = WindowPlugin->GetFramebufferSize();
 	OnResize(size.x, size.y);
 
-	using Clock = std::chrono::steady_clock;
-	auto last = Clock::now();
+	auto last = cr::Now();
 	auto fpsStart = last;
 	int fpsFrames = 0;
 	while (!Quit)
@@ -180,8 +178,8 @@ int Application::Run(int inArgc, char** inArgv)
 			OnResize(size.x, size.y);
 		}
 
-		auto now = Clock::now();
-		float dt = std::chrono::duration<float>(now - last).count();
+		auto now = cr::Now();
+		float dt = cr::SecondsBetween<float>(last, now);
 		last = now;
 
 		OnUpdate(dt);
@@ -201,12 +199,12 @@ int Application::Run(int inArgc, char** inArgv)
 		}
 
 		++fpsFrames;
-		const auto presented = Clock::now();
-		const double elapsed = std::chrono::duration<double>(presented - fpsStart).count();
+		const auto presented = cr::Now();
+		const double elapsed = cr::SecondsBetween(fpsStart, presented);
 		if (elapsed >= 0.5)
 		{
-			std::string title = std::format("{} - {:.0f} fps", Title, fpsFrames / elapsed);
-			if (const std::string status = OnStatus(); !status.empty())
+			cr::String title = cr::FormatString("{} - {:.0f} fps", Title, fpsFrames / elapsed);
+			if (const cr::String status = OnStatus(); !status.empty())
 			{
 				title += " - " + status;
 			}

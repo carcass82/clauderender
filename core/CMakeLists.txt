@@ -1,4 +1,14 @@
 set(CORE_HEADERS
+    include/cr/base/Algorithm.h
+    include/cr/base/Containers.h
+    include/cr/base/FileSystem.h
+    include/cr/base/Math.h
+    include/cr/base/MathTransform.h
+    include/cr/base/MathTypes.h
+    include/cr/base/Memory.h
+    include/cr/base/String.h
+    include/cr/base/Thread.h
+    include/cr/base/Time.h
     include/cr/Application.h
     include/cr/Bvh.h
     include/cr/BvhTraversal.h

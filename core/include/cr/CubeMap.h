@@ -6,11 +6,8 @@
 // is t = 0, the first uploaded row.
 
 #include "cr/HostDevice.h"
-
-#include <glm/vec2.hpp>
-#include <glm/vec3.hpp>
-
-#include <cmath>
+#include "cr/base/Math.h"
+#include "cr/base/MathTypes.h"
 
 namespace cr
 {
@@ -21,9 +18,9 @@ struct CubeCoord
 	float S, T; // 0..1
 };
 
-CR_HD inline CubeCoord CubeFromDirection(const glm::vec3& inD)
+CR_HD inline CubeCoord CubeFromDirection(const cr::Float3& inD)
 {
-	const float ax = std::fabs(inD.x), ay = std::fabs(inD.y), az = std::fabs(inD.z);
+	const float ax = cr::FAbs(inD.x), ay = cr::FAbs(inD.y), az = cr::FAbs(inD.z);
 	int face;
 	float sc, tc, ma;
 	if (az >= ax && az >= ay)
@@ -52,13 +49,13 @@ CR_HD inline CubeCoord CubeFromDirection(const glm::vec3& inD)
 
 // Cube maps are left-handed (seen from inside, as in D3D, GL and Vulkan) and the world is right-handed:
 // sky lookups negate Z, so the images are not mirrored. The +Z face is ahead of a camera looking -Z.
-CR_HD inline glm::vec3 CubeFromWorld(const glm::vec3& inD)
+CR_HD inline cr::Float3 CubeFromWorld(const cr::Float3& inD)
 {
 	return {inD.x, inD.y, -inD.z};
 }
 
 // Inverse of the table above. (s, t) outside 0..1 point past the face's edge.
-CR_HD inline glm::vec3 CubeDirection(int inFace, float inS, float inT)
+CR_HD inline cr::Float3 CubeDirection(int inFace, float inS, float inT)
 {
 	const float sc = 2.0f * inS - 1.0f, tc = 2.0f * inT - 1.0f;
 	switch (inFace)
@@ -81,11 +78,11 @@ CR_HD inline glm::vec3 CubeDirection(int inFace, float inS, float inT)
 // Bilinear and seamless: texels past an edge come from the neighbouring face. `fetch(face, x, y)`
 // returns one texel of a size x size face.
 template<typename T, typename Fetch>
-CR_HD T SampleCubeBilinear(const glm::vec3& inDirection, int inSize, const Fetch& inFetch)
+CR_HD T SampleCubeBilinear(const cr::Float3& inDirection, int inSize, const Fetch& inFetch)
 {
 	const CubeCoord c = CubeFromDirection(inDirection);
 	const float x = c.S * inSize - 0.5f, y = c.T * inSize - 0.5f;
-	const float fx = std::floor(x), fy = std::floor(y);
+	const float fx = cr::Floor(x), fy = cr::Floor(y);
 	const float tx = x - fx, ty = y - fy;
 	auto texel = [&](int inIx, int inIy)
 	{

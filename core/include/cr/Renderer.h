@@ -3,9 +3,8 @@
 #include "cr/Camera.h"
 #include "cr/Platform.h"
 #include "cr/Scene.h"
-
-#include <memory>
-#include <string>
+#include "cr/base/Memory.h"
+#include "cr/base/String.h"
 
 namespace cr
 {
@@ -25,10 +24,10 @@ public:
 	virtual void SetScene(const Scene& inScene) = 0;
 	virtual void Render(const Camera& inCamera) = 0;
 	// Extra text for the window title (e.g. sample count); empty for none.
-	virtual std::string Status() const { return {}; }
+	virtual cr::String Status() const { return {}; }
 };
 
 // The kernel's own renderer if it has one, otherwise a ForwardRenderer.
-CR_API std::unique_ptr<IRenderer> CreateRenderer(IRenderDevice& inDevice);
+CR_API cr::UniquePtr<IRenderer> CreateRenderer(IRenderDevice& inDevice);
 
 } // namespace cr

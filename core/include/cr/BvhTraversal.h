@@ -3,12 +3,8 @@
 #include "cr/Bvh.h"
 #include "cr/HostDevice.h"
 #include "cr/Types.h"
-
-#include <glm/geometric.hpp>
-
-#include <algorithm>
-#include <cmath>
-#include <limits>
+#include "cr/base/Math.h"
+#include "cr/base/MathTypes.h"
 
 namespace cr
 {
@@ -22,19 +18,15 @@ struct BvhView
 };
 
 // Entry distance of the ray into the box, or infinity if it misses within [tMin, tMax].
-CR_HD inline float IntersectAabb(const glm::vec3& inBmin,
-                                 const glm::vec3& inBmax,
-                                 const glm::vec3& inOrigin,
-                                 const glm::vec3& inVDir,
-                                 float inTMin,
-                                 float inTMax)
+CR_HD inline float IntersectAabb(
+	const cr::Float3& inBmin, const cr::Float3& inBmax, const cr::Float3& inOrigin, const cr::Float3& inVDir, float inTMin, float inTMax)
 {
-	glm::vec3 t0 = (inBmin - inOrigin) * inVDir;
-	glm::vec3 t1 = (inBmax - inOrigin) * inVDir;
-	glm::vec3 tNear = glm::min(t0, t1), tFar = glm::max(t0, t1);
-	float enter = std::max(std::max(tNear.x, tNear.y), std::max(tNear.z, inTMin));
-	float exit = std::min(std::min(tFar.x, tFar.y), std::min(tFar.z, inTMax));
-	return enter <= exit ? enter : std::numeric_limits<float>::infinity();
+	cr::Float3 t0 = (inBmin - inOrigin) * inVDir;
+	cr::Float3 t1 = (inBmax - inOrigin) * inVDir;
+	cr::Float3 tNear = cr::Min(t0, t1), tFar = cr::Max(t0, t1);
+	float enter = cr::Max(cr::Max(tNear.x, tNear.y), cr::Max(tNear.z, inTMin));
+	float exit = cr::Min(cr::Min(tFar.x, tFar.y), cr::Min(tFar.z, inTMax));
+	return enter <= exit ? enter : cr::Infinity<float>();
 }
 
 // Closest hit (AnyHit = false) or any hit (AnyHit = true) in [ray.tMin, ray.tMax].
@@ -45,7 +37,7 @@ CR_HD bool TraverseBvh(const BvhView& inBvh, const Ray& inRay, Hit& outHit)
 	{
 		return false;
 	}
-	const glm::vec3 invDir = 1.0f / inRay.Direction;
+	const cr::Float3 invDir = 1.0f / inRay.Direction;
 	float tMax = inRay.TMax;
 	bool found = false;
 
@@ -53,8 +45,7 @@ CR_HD bool TraverseBvh(const BvhView& inBvh, const Ray& inRay, Hit& outHit)
 	u32 stack[128];
 	int sp = 0;
 	u32 nodeIndex = 0;
-	if (IntersectAabb(inBvh.Nodes[0].BoundsMin, inBvh.Nodes[0].BoundsMax, inRay.Origin, invDir, inRay.TMin, tMax)
-	    == std::numeric_limits<float>::infinity())
+	if (IntersectAabb(inBvh.Nodes[0].BoundsMin, inBvh.Nodes[0].BoundsMax, inRay.Origin, invDir, inRay.TMin, tMax) == cr::Infinity<float>())
 	{
 		return false;
 	}
@@ -68,26 +59,26 @@ CR_HD bool TraverseBvh(const BvhView& inBvh, const Ray& inRay, Hit& outHit)
 			{
 				// Möller–Trumbore.
 				const BvhTriangle& tri = inBvh.Triangles[i];
-				glm::vec3 p = glm::cross(inRay.Direction, tri.Edge2);
-				float det = glm::dot(tri.Edge1, p);
-				if (std::abs(det) < 1e-12f)
+				cr::Float3 p = cr::Cross(inRay.Direction, tri.Edge2);
+				float det = cr::Dot(tri.Edge1, p);
+				if (cr::Abs(det) < 1e-12f)
 				{
 					continue;
 				}
 				float invDet = 1.0f / det;
-				glm::vec3 s = inRay.Origin - tri.V0;
-				float u = glm::dot(s, p) * invDet;
+				cr::Float3 s = inRay.Origin - tri.V0;
+				float u = cr::Dot(s, p) * invDet;
 				if (u < 0.0f || u > 1.0f)
 				{
 					continue;
 				}
-				glm::vec3 q = glm::cross(s, tri.Edge1);
-				float v = glm::dot(inRay.Direction, q) * invDet;
+				cr::Float3 q = cr::Cross(s, tri.Edge1);
+				float v = cr::Dot(inRay.Direction, q) * invDet;
 				if (v < 0.0f || u + v > 1.0f)
 				{
 					continue;
 				}
-				float t = glm::dot(tri.Edge2, q) * invDet;
+				float t = cr::Dot(tri.Edge2, q) * invDet;
 				if (t < inRay.TMin || t > tMax)
 				{
 					continue;
@@ -105,18 +96,8 @@ CR_HD bool TraverseBvh(const BvhView& inBvh, const Ray& inRay, Hit& outHit)
 		{
 			// Visit the nearer child first, push the farther one.
 			u32 a = node.LeftOrFirst, b = a + 1;
-			float ta = IntersectAabb(inBvh.Nodes[a].BoundsMin,
-			                         inBvh.Nodes[a].BoundsMax,
-			                         inRay.Origin,
-			                         invDir,
-			                         inRay.TMin,
-			                         tMax);
-			float tb = IntersectAabb(inBvh.Nodes[b].BoundsMin,
-			                         inBvh.Nodes[b].BoundsMax,
-			                         inRay.Origin,
-			                         invDir,
-			                         inRay.TMin,
-			                         tMax);
+			float ta = IntersectAabb(inBvh.Nodes[a].BoundsMin, inBvh.Nodes[a].BoundsMax, inRay.Origin, invDir, inRay.TMin, tMax);
+			float tb = IntersectAabb(inBvh.Nodes[b].BoundsMin, inBvh.Nodes[b].BoundsMax, inRay.Origin, invDir, inRay.TMin, tMax);
 			if (tb < ta)
 			{
 				u32 ti = a;
@@ -126,7 +107,7 @@ CR_HD bool TraverseBvh(const BvhView& inBvh, const Ray& inRay, Hit& outHit)
 				ta = tb;
 				tb = tf;
 			}
-			constexpr float kMISS = std::numeric_limits<float>::infinity();
+			constexpr float kMISS = cr::Infinity<float>();
 			if (ta != kMISS)
 			{
 				if (tb != kMISS)

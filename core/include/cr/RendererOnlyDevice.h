@@ -3,11 +3,10 @@
 #include "cr/Log.h"
 #include "cr/RenderDevice.h"
 #include "cr/Types.h"
-
-#include <cstring>
-#include <string>
-#include <type_traits>
-#include <vector>
+#include "cr/base/Containers.h"
+#include "cr/base/MathTypes.h"
+#include "cr/base/Memory.h"
+#include "cr/base/String.h"
 
 namespace cr
 {
@@ -17,7 +16,7 @@ struct CpuFramebuffer
 {
 	int Width = 0;
 	int Height = 0;
-	std::vector<u32> Pixels;
+	cr::Array<u32> Pixels;
 };
 
 // Base for kernels that do not rasterize (path tracers): they provide their own IRenderer
@@ -37,7 +36,7 @@ public:
 
 	void Shutdown() override {}
 	const DeviceCaps& Caps() const override { return CapsInfo; }
-	std::string ShaderLanguage() const override { return "none"; }
+	cr::String ShaderLanguage() const override { return "none"; }
 
 	void BeginFrame() override {}
 
@@ -49,14 +48,14 @@ public:
 		}
 	}
 
-	glm::ivec2 BackbufferSize() const override { return Window->GetFramebufferSize(); }
+	cr::Int2 BackbufferSize() const override { return Window->GetFramebufferSize(); }
 
-	bool ReadBackbuffer(std::vector<u8>& outRgba, int& outWidth, int& outHeight) override
+	bool ReadBackbuffer(cr::Array<u8>& outRgba, int& outWidth, int& outHeight) override
 	{
 		outWidth = CpuFrame.Width;
 		outHeight = CpuFrame.Height;
 		outRgba.resize(CpuFrame.Pixels.size() * 4);
-		std::memcpy(outRgba.data(), CpuFrame.Pixels.data(), outRgba.size());
+		cr::MemCopy(outRgba.data(), CpuFrame.Pixels.data(), outRgba.size());
 		return !outRgba.empty();
 	}
 
@@ -106,7 +105,7 @@ private:
 			LogError("The '{}' kernel has no raster API: use IRenderer via CreateRenderer()", CapsInfo.ApiName);
 		}
 		Warned = true;
-		if constexpr (!std::is_void_v<T>)
+		if constexpr (!cr::kIS_VOID<T>)
 		{
 			return T{};
 		}

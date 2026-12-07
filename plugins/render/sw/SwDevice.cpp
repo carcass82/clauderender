@@ -20,17 +20,11 @@
 #include <cr/RenderDevice.h>
 #include <cr/ThreadPool.h>
 #include <cr/Types.h>
-
-#include <glm/glm.hpp>
-
-#include <algorithm>
-#include <array>
-#include <atomic>
-#include <cmath>
-#include <cstring>
-#include <format>
-#include <memory>
-#include <vector>
+#include <cr/base/Containers.h>
+#include <cr/base/Math.h>
+#include <cr/base/MathTypes.h>
+#include <cr/base/Memory.h>
+#include <cr/base/String.h>
 
 namespace
 {
@@ -47,22 +41,22 @@ constexpr int kSUB_PIXEL = 1 << kSUB_PIXEL_BITS;
 constexpr int kMAX_COLOR_TARGETS = 8;
 constexpr float kGUARD_BAND = 16.0f; // x/y clipping happens only this far outside the viewport
 
-using Bytes = std::vector<u8>;
+using Bytes = cr::Array<u8>;
 
 struct SwBuffer
 {
-	std::shared_ptr<Bytes> Data; // copy-on-write: recorded draws keep the contents they saw
+	cr::SharedPtr<Bytes> Data; // copy-on-write: recorded draws keep the contents they saw
 };
 
 struct SwShader
 {
-	std::shared_ptr<const Program> Vs, Fs;
+	cr::SharedPtr<const Program> Vs, Fs;
 };
 
 struct SwPipeline
 {
 	PipelineDesc Desc;
-	std::shared_ptr<const Program> Vs, Fs;
+	cr::SharedPtr<const Program> Vs, Fs;
 	// Vertex attributes feeding the vertex shader inputs.
 	struct Attribute
 	{
@@ -70,29 +64,29 @@ struct SwPipeline
 		int Components = 0; // 0 = not in the vertex layout: (0, 0, 0, 1)
 		u32 Offset = 0;
 	};
-	std::vector<Attribute> Attributes;
+	cr::Array<Attribute> Attributes;
 	// Varyings: vertex shader outputs packed per vertex, and where each fragment input reads them.
 	struct Output
 	{
 		u32 MemOffset = 0, Scalars = 0, Varying = 0;
 		bool Flat = false;
 	};
-	std::vector<Output> Outputs;
+	cr::Array<Output> Outputs;
 	struct Input
 	{
 		u32 MemOffset = 0, Scalars = 0;
 		int Varying = -1; // -1: not written by the vertex shader (zeros)
 		bool Flat = false, NoPerspective = false;
 	};
-	std::vector<Input> Inputs;
+	cr::Array<Input> Inputs;
 	u32 VaryingScalars = 0;
-	std::array<u32, kMAX_COLOR_TARGETS> ColorOutput{}; // FS output memory offset per location, or UINT32_MAX
+	cr::StaticArray<u32, kMAX_COLOR_TARGETS> ColorOutput{}; // FS output memory offset per location, or UINT32_MAX
 };
 
 struct SwFramebuffer
 {
-	std::vector<std::shared_ptr<SwTexture>> Colors;
-	std::shared_ptr<SwTexture> Depth;
+	cr::Array<cr::SharedPtr<SwTexture>> Colors;
+	cr::SharedPtr<SwTexture> Depth;
 	int DepthLayer = -1;
 	int BaseWidth = 0, BaseHeight = 0;
 };
@@ -100,9 +94,9 @@ struct SwFramebuffer
 // Everything a fragment needs from the draw call that produced it.
 struct DrawState
 {
-	std::shared_ptr<const SwPipeline> Pipeline;
+	cr::SharedPtr<const SwPipeline> Pipeline;
 	sw::Resources Resources;
-	std::vector<std::shared_ptr<const void>> KeepAlive; // buffers and textures referenced by `resources`
+	cr::Array<cr::SharedPtr<const void>> KeepAlive; // buffers and textures referenced by `resources`
 };
 
 // Screen-space triangle after clipping, ready to rasterize.
@@ -131,20 +125,20 @@ struct Target
 // Polygon vertex during clipping: clip position + varyings.
 struct ClipVertex
 {
-	glm::vec4 Position;
+	cr::Float4 Position;
 	u32 Varyings; // offset in the clip scratch buffer
 };
 
 float DepthBiasUnit(const SwTexture* inDepth, float inMaxDepth)
 {
-	if (!inDepth || inDepth->Format == Format::eDEPTH24_STENCIL8)
+	if (!inDepth || inDepth->Format == PixelFormat::eDEPTH24_STENCIL8)
 	{
 		return 1.0f / float(1 << 24);
 	}
 	int exponent = 0;
-	std::frexp(std::max(std::abs(inMaxDepth), 1e-30f),
-	           &exponent); // maxDepth = m * 2^exponent, m in [0.5, 1)
-	return std::ldexp(1.0f, exponent - 1 - 23);
+	cr::FrExp(cr::Max(cr::Abs(inMaxDepth), 1e-30f),
+	          &exponent); // maxDepth = m * 2^exponent, m in [0.5, 1)
+	return cr::LdExp(1.0f, exponent - 1 - 23);
 }
 
 bool DepthCompare(CompareOp inOp, float inComing, float inStored)
@@ -180,7 +174,7 @@ public:
 	{
 		Window = &inWindow;
 		CapsInfo.ApiName = "Software rasterizer";
-		CapsInfo.DeviceName = std::format("CPU, {} threads", Pool.Size());
+		CapsInfo.DeviceName = cr::FormatString("CPU, {} threads", Pool.Size());
 		CapsInfo.Rasterization = true;
 		CapsInfo.ComputeShaders = false;
 		CapsInfo.MaxTextureSize = 16384;
@@ -199,16 +193,16 @@ public:
 	}
 
 	const DeviceCaps& Caps() const override { return CapsInfo; }
-	std::string ShaderLanguage() const override { return "glsl"; } // interpreted as SPIR-V
-	glm::ivec2 BackbufferSize() const override { return Window->GetFramebufferSize(); }
+	cr::String ShaderLanguage() const override { return "glsl"; } // interpreted as SPIR-V
+	cr::Int2 BackbufferSize() const override { return Window->GetFramebufferSize(); }
 
 	// --- Buffers -----------------------------------------------------------------------------------
 	BufferHandle CreateBuffer(const BufferDesc& inDesc) override
 	{
-		SwBuffer buffer{std::make_shared<Bytes>(inDesc.Size, u8(0))};
+		SwBuffer buffer{cr::MakeShared<Bytes>(inDesc.Size, u8(0))};
 		if (inDesc.Data)
 		{
-			std::memcpy(buffer.Data->data(), inDesc.Data, inDesc.Size);
+			cr::MemCopy(buffer.Data->data(), inDesc.Data, inDesc.Size);
 		}
 		return {Buffers.Add(buffer)};
 	}
@@ -223,9 +217,9 @@ public:
 		}
 		if (buffer->Data.use_count() > 1) // a recorded draw still reads the old contents
 		{
-			buffer->Data = std::make_shared<Bytes>(*buffer->Data);
+			buffer->Data = cr::MakeShared<Bytes>(*buffer->Data);
 		}
-		std::memcpy(buffer->Data->data() + inOffset, inData, inSize);
+		cr::MemCopy(buffer->Data->data() + inOffset, inData, inSize);
 	}
 
 	void DestroyBuffer(BufferHandle inHandle) override { Buffers.Remove(inHandle.Id); }
@@ -233,7 +227,7 @@ public:
 	// --- Textures ----------------------------------------------------------------------------------
 	TextureHandle CreateTexture(const TextureDesc& inDesc) override
 	{
-		auto texture = std::make_shared<SwTexture>();
+		auto texture = cr::MakeShared<SwTexture>();
 		if (!texture->Create(inDesc))
 		{
 			LogError("Software rasterizer: invalid texture '{}'", inDesc.DebugName);
@@ -257,13 +251,13 @@ public:
 			return;
 		}
 		SwTexture& t = **texture;
-		if (t.Format == Format::eDEPTH24_STENCIL8)
+		if (t.Format == PixelFormat::eDEPTH24_STENCIL8)
 		{
 			LogError("Software rasterizer: uploads to Depth24Stencil8 textures are not supported");
 			return;
 		}
 		const usize layerBytes = usize(t.Width(inMip)) * t.Height(inMip) * t.TexelBytes;
-		std::memcpy(t.Levels[usize(inMip)].data() + layerBytes * usize(inLayer), inData, layerBytes);
+		cr::MemCopy(t.Levels[usize(inMip)].data() + layerBytes * usize(inLayer), inData, layerBytes);
 	}
 
 	void GenerateMips(TextureHandle inHandle) override
@@ -276,10 +270,7 @@ public:
 
 	void DestroyTexture(TextureHandle inHandle) override { Textures.Remove(inHandle.Id); }
 
-	SamplerHandle CreateSampler(const SamplerDesc& inDesc) override
-	{
-		return {Samplers.Add(std::make_shared<SwSampler>(SwSampler{inDesc}))};
-	}
+	SamplerHandle CreateSampler(const SamplerDesc& inDesc) override { return {Samplers.Add(cr::MakeShared<SwSampler>(SwSampler{inDesc}))}; }
 	void DestroySampler(SamplerHandle inHandle) override { Samplers.Remove(inHandle.Id); }
 
 	// --- Shaders and pipelines ---------------------------------------------------------------------
@@ -310,7 +301,7 @@ public:
 			LogError("Software rasterizer: pipeline '{}' has no valid shader", inDesc.DebugName);
 			return {};
 		}
-		auto pipeline = std::make_shared<SwPipeline>();
+		auto pipeline = cr::MakeShared<SwPipeline>();
 		pipeline->Desc = inDesc;
 		pipeline->Vs = shader->Vs;
 		pipeline->Fs = shader->Fs;
@@ -335,16 +326,13 @@ public:
 		}
 		for (const sw::Interface& in : shader->Fs->Inputs)
 		{
-			SwPipeline::Input input{.MemOffset = in.MemOffset,
-			                        .Scalars = in.Scalars,
-			                        .Flat = in.Flat,
-			                        .NoPerspective = in.NoPerspective};
+			SwPipeline::Input input{.MemOffset = in.MemOffset, .Scalars = in.Scalars, .Flat = in.Flat, .NoPerspective = in.NoPerspective};
 			for (usize i = 0; i < shader->Vs->Outputs.size(); ++i)
 			{
 				if (shader->Vs->Outputs[i].Location == in.Location)
 				{
 					input.Varying = int(pipeline->Outputs[i].Varying);
-					input.Scalars = std::min(in.Scalars, pipeline->Outputs[i].Scalars);
+					input.Scalars = cr::Min(in.Scalars, pipeline->Outputs[i].Scalars);
 				}
 			}
 			pipeline->Inputs.push_back(input);
@@ -404,7 +392,7 @@ public:
 		Present.resize(usize(w) * h);
 		for (int y = 0; y < h; ++y)
 		{
-			std::memcpy(&Present[usize(h - 1 - y) * w], BackColor.Texel(0, 0, 0, y), usize(w) * 4);
+			cr::MemCopy(&Present[usize(h - 1 - y) * w], BackColor.Texel(0, 0, 0, y), usize(w) * 4);
 		}
 		Window->PresentPixels(Present.data(), w, h);
 	}
@@ -430,7 +418,7 @@ public:
 			{
 				KeepTarget.push_back(fb->Depth);
 			}
-			Target.DepthLayer = std::max(fb->DepthLayer, 0);
+			Target.DepthLayer = cr::Max(fb->DepthLayer, 0);
 			Target.BaseWidth = fb->BaseWidth;
 			Target.BaseHeight = fb->BaseHeight;
 		}
@@ -459,7 +447,7 @@ public:
 		if (inPass.ClearDepth && Target.Depth)
 		{
 			SwFramebuffer* fb = Framebuffers.Get(inPass.Framebuffer.Id);
-			Fill(*Target.Depth, fb && fb->DepthLayer >= 0 ? fb->DepthLayer : -1, glm::vec4(inPass.Depth));
+			Fill(*Target.Depth, fb && fb->DepthLayer >= 0 ? fb->DepthLayer : -1, cr::Float4(inPass.Depth));
 		}
 
 		TilesX = (Target.BaseWidth + kTILE_SIZE - 1) / kTILE_SIZE;
@@ -548,12 +536,12 @@ public:
 				if (indexSize == 2)
 				{
 					u16 v;
-					std::memcpy(&v, base + 2 * usize(inI), 2);
+					cr::MemCopy(&v, base + 2 * usize(inI), 2);
 					index = v;
 				}
 				else
 				{
-					std::memcpy(&index, base + 4 * usize(inI), 4);
+					cr::MemCopy(&index, base + 4 * usize(inI), 4);
 				}
 				return u32(i64(index) + inBaseVertex);
 			},
@@ -564,7 +552,7 @@ public:
 	void Dispatch(u32, u32, u32) override { Unsupported("compute shaders"); }
 	void Barrier() override {}
 
-	bool ReadBackbuffer(std::vector<u8>& outRgba, int& outWidth, int& outHeight) override
+	bool ReadBackbuffer(cr::Array<u8>& outRgba, int& outWidth, int& outHeight) override
 	{
 		if (InPass)
 		{
@@ -575,9 +563,7 @@ public:
 		outRgba.resize(usize(outWidth) * outHeight * 4);
 		for (int y = 0; y < outHeight; ++y)
 		{
-			std::memcpy(&outRgba[usize(outHeight - 1 - y) * outWidth * 4],
-			            BackColor.Texel(0, 0, 0, y),
-			            usize(outWidth) * 4);
+			cr::MemCopy(&outRgba[usize(outHeight - 1 - y) * outWidth * 4], BackColor.Texel(0, 0, 0, y), usize(outWidth) * 4);
 		}
 		return !outRgba.empty();
 	}
@@ -604,14 +590,14 @@ private:
 		LogError("Software rasterizer: {} not supported", inWhat);
 	}
 
-	std::shared_ptr<const Program> LoadStage(const std::string& inSource, ShaderStage inStage, const std::string& inName)
+	cr::SharedPtr<const Program> LoadStage(const cr::String& inSource, ShaderStage inStage, const cr::String& inName)
 	{
-		std::vector<u32> spirv = CompileGlsl(inSource, inStage, inName, nullptr, true);
+		cr::Array<u32> spirv = CompileGlsl(inSource, inStage, inName, nullptr, true);
 		if (spirv.empty())
 		{
 			return nullptr;
 		}
-		std::string error;
+		cr::String error;
 		auto program = Program::Load(spirv, error);
 		if (!program)
 		{
@@ -622,27 +608,26 @@ private:
 
 	void ResizeBackbuffer()
 	{
-		const glm::ivec2 size = glm::max(Window->GetFramebufferSize(), glm::ivec2(1));
+		const cr::Int2 size = cr::Max(Window->GetFramebufferSize(), cr::Int2(1));
 		if (size.x == BackColor.BaseWidth && size.y == BackColor.BaseHeight && !BackColor.Levels.empty())
 		{
 			return;
 		}
-		BackColor.Create({.Format = Format::eRGB_A8, .Width = size.x, .Height = size.y, .MipLevels = 1});
-		BackDepth.Create({.Format = Format::eDEPTH32_F, .Width = size.x, .Height = size.y, .MipLevels = 1});
+		BackColor.Create({.Format = PixelFormat::eRGB_A8, .Width = size.x, .Height = size.y, .MipLevels = 1});
+		BackDepth.Create({.Format = PixelFormat::eDEPTH32_F, .Width = size.x, .Height = size.y, .MipLevels = 1});
 	}
 
 	// Fills mip 0 of `layer` (-1: all layers) with an encoded value.
-	void Fill(SwTexture& inT, int inLayer, const glm::vec4& inValue)
+	void Fill(SwTexture& inT, int inLayer, const cr::Float4& inValue)
 	{
-		std::vector<u8> texel(usize(inT.TexelBytes));
+		cr::Array<u8> texel(usize(inT.TexelBytes));
 		{
 			SwTexture one;
 			one.Create({.Format = inT.Format, .Width = 1, .Height = 1, .MipLevels = 1});
 			one.Store(0, 0, 0, 0, inValue);
-			std::memcpy(texel.data(), one.Texel(0, 0, 0, 0), texel.size());
+			cr::MemCopy(texel.data(), one.Texel(0, 0, 0, 0), texel.size());
 		}
-		const int first = inLayer < 0 ? 0 : inLayer,
-				  last = inLayer < 0 ? inT.Layers - 1 : std::min(inLayer, inT.Layers - 1);
+		const int first = inLayer < 0 ? 0 : inLayer, last = inLayer < 0 ? inT.Layers - 1 : cr::Min(inLayer, inT.Layers - 1);
 		for (int l = first; l <= last; ++l)
 		{
 			for (int y = 0; y < inT.BaseHeight; ++y)
@@ -650,7 +635,7 @@ private:
 				u8* row = inT.Texel(0, l, 0, y);
 				for (int x = 0; x < inT.BaseWidth; ++x)
 				{
-					std::memcpy(row + usize(x) * texel.size(), texel.data(), texel.size());
+					cr::MemCopy(row + usize(x) * texel.size(), texel.data(), texel.size());
 				}
 			}
 		}
@@ -669,8 +654,7 @@ private:
 				return;
 			}
 			inOut.Data = buffer->Data->data() + inB.Offset;
-			inOut.Size = inB.Size ? std::min(inB.Size, buffer->Data->size() - inB.Offset)
-			                      : buffer->Data->size() - inB.Offset;
+			inOut.Size = inB.Size ? cr::Min(inB.Size, buffer->Data->size() - inB.Offset) : buffer->Data->size() - inB.Offset;
 			state.KeepAlive.push_back(buffer->Data);
 		};
 		for (u32 i = 0; i < sw::kMAX_BINDINGS; ++i)
@@ -687,7 +671,7 @@ private:
 				state.KeepAlive.push_back(*sampler);
 			}
 		}
-		Draws.push_back(std::move(state));
+		Draws.push_back(cr::Move(state));
 		return u32(Draws.size() - 1);
 	}
 
@@ -726,16 +710,16 @@ private:
 		}
 
 		// Unique vertices of the draw (a post-transform cache).
-		std::vector<u32> indices(inCount);
+		cr::Array<u32> indices(inCount);
 		u32 minIndex = UINT32_MAX, maxIndex = 0;
 		for (u32 i = 0; i < inCount; ++i)
 		{
 			indices[i] = inIndexOf(i);
-			minIndex = std::min(minIndex, indices[i]);
-			maxIndex = std::max(maxIndex, indices[i]);
+			minIndex = cr::Min(minIndex, indices[i]);
+			maxIndex = cr::Max(maxIndex, indices[i]);
 		}
-		std::vector<u32> slot(usize(maxIndex - minIndex) + 1, UINT32_MAX);
-		std::vector<u32> unique;
+		cr::Array<u32> slot(usize(maxIndex - minIndex) + 1, UINT32_MAX);
+		cr::Array<u32> unique;
 		for (u32& index : indices)
 		{
 			u32& s = slot[index - minIndex];
@@ -757,7 +741,7 @@ private:
 		for (u32 instance = 0; instance < inInstanceCount; ++instance)
 		{
 			// Vertex shading, 4 vertices per interpreter run, chunks in parallel.
-			std::vector<float> shaded(unique.size() * stride);
+			cr::Array<float> shaded(unique.size() * stride);
 			constexpr u32 kCHUNK = 64;
 			const int chunks = int((unique.size() + kCHUNK - 1) / kCHUNK);
 			Pool.ParallelFor(chunks,
@@ -766,7 +750,7 @@ private:
 								 Invocation inv(pipe.Vs);
 								 const Program& vs = *pipe.Vs;
 								 const u32 begin = u32(inChunk) * kCHUNK;
-								 const u32 end = std::min<u32>(begin + kCHUNK, u32(unique.size()));
+								 const u32 end = cr::Min<u32>(begin + kCHUNK, u32(unique.size()));
 								 for (u32 first = begin; first < end; first += sw::kLANES)
 								 {
 									 u32 mask = 0;
@@ -777,14 +761,10 @@ private:
 										 for (const auto& a : pipe.Attributes)
 										 {
 											 float value[4] = {0.0f, 0.0f, 0.0f, 1.0f};
-											 const usize at = VertexBuffer.Offset + usize(vertex) * layoutStride
-							                                  + a.Offset;
-											 if (a.Components > 0 && vertexData
-							                     && at + usize(a.Components) * 4 <= vertexBytes)
+											 const usize at = VertexBuffer.Offset + usize(vertex) * layoutStride + a.Offset;
+											 if (a.Components > 0 && vertexData && at + usize(a.Components) * 4 <= vertexBytes)
 											 {
-												 std::memcpy(value,
-												             vertexData + usize(vertex) * layoutStride + a.Offset,
-												             usize(a.Components) * 4);
+												 cr::MemCopy(value, vertexData + usize(vertex) * layoutStride + a.Offset, usize(a.Components) * 4);
 											 }
 											 for (u32 s = 0; s < a.Scalars && s < 4; ++s)
 											 {
@@ -806,8 +786,7 @@ private:
 										 float* out = &shaded[usize(first + u32(l)) * stride];
 										 for (int s = 0; s < 4; ++s)
 										 {
-											 out[s] = vs.Position != UINT32_MAX ? inv.At(vs.Position + u32(s), l).F
-											                                    : 0.0f;
+											 out[s] = vs.Position != UINT32_MAX ? inv.At(vs.Position + u32(s), l).F : 0.0f;
 										 }
 										 for (const auto& o : pipe.Outputs)
 										 {
@@ -831,8 +810,7 @@ private:
 		}
 	}
 
-	void AssembleTriangle(
-		const SwPipeline& inPipe, u32 inDrawIndex, const float* inV0, const float* inV1, const float* inV2)
+	void AssembleTriangle(const SwPipeline& inPipe, u32 inDrawIndex, const float* inV0, const float* inV1, const float* inV2)
 	{
 		const u32 nv = inPipe.VaryingScalars, stride = 4 + nv;
 		ClipScratch.resize(usize(stride) * 3);
@@ -840,7 +818,7 @@ private:
 		const float* src[3] = {inV0, inV1, inV2};
 		for (int k = 0; k < 3; ++k)
 		{
-			std::memcpy(scratch + usize(k) * stride, src[k], usize(stride) * 4);
+			cr::MemCopy(scratch + usize(k) * stride, src[k], usize(stride) * 4);
 		}
 		// Flat varyings come from the provoking (last) vertex, as in GL.
 		for (const auto& o : inPipe.Outputs)
@@ -849,27 +827,26 @@ private:
 			{
 				for (int k = 0; k < 2; ++k)
 				{
-					std::memcpy(scratch + usize(k) * stride + 4 + o.Varying, inV2 + 4 + o.Varying, usize(o.Scalars) * 4);
+					cr::MemCopy(scratch + usize(k) * stride + 4 + o.Varying, inV2 + 4 + o.Varying, usize(o.Scalars) * 4);
 				}
 			}
 		}
 
-		auto pos = [&](u32 inV)
-		{ return glm::vec4(scratch[inV], scratch[inV + 1], scratch[inV + 2], scratch[inV + 3]); };
+		auto pos = [&](u32 inV) { return cr::Float4(scratch[inV], scratch[inV + 1], scratch[inV + 2], scratch[inV + 3]); };
 		// Clip planes as dot(plane, position) >= 0: near/far exact, x/y with a guard band, w > 0.
-		const glm::vec4 planes[7] = {{0, 0, 1, 1},
-		                             {0, 0, -1, 1},
-		                             {1, 0, 0, kGUARD_BAND},
-		                             {-1, 0, 0, kGUARD_BAND},
-		                             {0, 1, 0, kGUARD_BAND},
-		                             {0, -1, 0, kGUARD_BAND},
-		                             {0, 0, 0, 1}};
+		const cr::Float4 planes[7] = {{0, 0, 1, 1},
+		                              {0, 0, -1, 1},
+		                              {1, 0, 0, kGUARD_BAND},
+		                              {-1, 0, 0, kGUARD_BAND},
+		                              {0, 1, 0, kGUARD_BAND},
+		                              {0, -1, 0, kGUARD_BAND},
+		                              {0, 0, 0, 1}};
 		u32 outside[3] = {};
 		for (int k = 0; k < 3; ++k)
 		{
 			for (int p = 0; p < 7; ++p)
 			{
-				if (glm::dot(planes[p], pos(u32(k) * stride)) < (p == 6 ? 1e-6f : 0.0f))
+				if (cr::Dot(planes[p], pos(u32(k) * stride)) < (p == 6 ? 1e-6f : 0.0f))
 				{
 					outside[k] |= 1u << p;
 				}
@@ -880,7 +857,7 @@ private:
 			return; // all outside one plane
 		}
 
-		std::vector<u32> polygon = {0, stride, 2 * stride}, next;
+		cr::Array<u32> polygon = {0, stride, 2 * stride}, next;
 		if (outside[0] | outside[1] | outside[2])
 		{
 			for (int p = 0; p < 7 && polygon.size() >= 3; ++p)
@@ -894,7 +871,7 @@ private:
 				for (usize i = 0; i < polygon.size(); ++i)
 				{
 					const u32 a = polygon[i], b = polygon[(i + 1) % polygon.size()];
-					const float da = glm::dot(planes[p], pos(a)) - bias, db = glm::dot(planes[p], pos(b)) - bias;
+					const float da = cr::Dot(planes[p], pos(a)) - bias, db = cr::Dot(planes[p], pos(b)) - bias;
 					if (da >= 0.0f)
 					{
 						next.push_back(a);
@@ -914,9 +891,7 @@ private:
 						{
 							if (o.Flat)
 							{
-								std::memcpy(scratch + at + 4 + o.Varying,
-								            scratch + a + 4 + o.Varying,
-								            usize(o.Scalars) * 4);
+								cr::MemCopy(scratch + at + 4 + o.Varying, scratch + a + 4 + o.Varying, usize(o.Scalars) * 4);
 							}
 						}
 						next.push_back(at);
@@ -950,8 +925,8 @@ private:
 			wy[k] = float(Target.VpY) + (v[1] * invW + 1.0f) * 0.5f * float(Target.VpH);
 			t.Z[k] = (v[2] * invW + 1.0f) * 0.5f;
 			t.InvW[k] = invW;
-			t.X[k] = std::llround(double(wx[k]) * kSUB_PIXEL);
-			t.Y[k] = std::llround(double(wy[k]) * kSUB_PIXEL);
+			t.X[k] = cr::LLRound(double(wx[k]) * kSUB_PIXEL);
+			t.Y[k] = cr::LLRound(double(wy[k]) * kSUB_PIXEL);
 		}
 		i64 area = (t.X[1] - t.X[0]) * (t.Y[2] - t.Y[0]) - (t.X[2] - t.X[0]) * (t.Y[1] - t.Y[0]);
 		if (area == 0)
@@ -972,8 +947,8 @@ private:
 			const float az = t.Z[1] - t.Z[0], bz = t.Z[2] - t.Z[0];
 			const float det = ax * by - bx * ay;
 			const float dzdx = (az * by - bz * ay) / det, dzdy = (ax * bz - bx * az) / det;
-			const float maxZ = std::max({std::abs(t.Z[0]), std::abs(t.Z[1]), std::abs(t.Z[2])});
-			const float offset = inPipe.Desc.DepthBiasSlope * std::max(std::abs(dzdx), std::abs(dzdy))
+			const float maxZ = cr::Max({cr::Abs(t.Z[0]), cr::Abs(t.Z[1]), cr::Abs(t.Z[2])});
+			const float offset = inPipe.Desc.DepthBiasSlope * cr::Max(cr::Abs(dzdx), cr::Abs(dzdy))
 			                     + inPipe.Desc.DepthBiasConstant * DepthBiasUnit(Target.Depth, maxZ);
 			for (float& z : t.Z)
 			{
@@ -985,11 +960,11 @@ private:
 		u32 order[3] = {0, 1, 2};
 		if (area < 0)
 		{
-			std::swap(t.X[1], t.X[2]);
-			std::swap(t.Y[1], t.Y[2]);
-			std::swap(t.Z[1], t.Z[2]);
-			std::swap(t.InvW[1], t.InvW[2]);
-			std::swap(order[1], order[2]);
+			cr::Swap(t.X[1], t.X[2]);
+			cr::Swap(t.Y[1], t.Y[2]);
+			cr::Swap(t.Z[1], t.Z[2]);
+			cr::Swap(t.InvW[1], t.InvW[2]);
+			cr::Swap(order[1], order[2]);
 			area = -area;
 		}
 		t.Area = area;
@@ -1002,16 +977,16 @@ private:
 		}
 
 		// Pixel bounds: pixel centers (x + 0.5) inside the triangle's box, clamped to viewport and target.
-		const i64 minX = std::min({t.X[0], t.X[1], t.X[2]}), maxX = std::max({t.X[0], t.X[1], t.X[2]});
-		const i64 minY = std::min({t.Y[0], t.Y[1], t.Y[2]}), maxY = std::max({t.Y[0], t.Y[1], t.Y[2]});
-		const int clipX0 = std::max(Target.VpX, 0), clipY0 = std::max(Target.VpY, 0);
-		const int clipX1 = std::min(Target.VpX + Target.VpW, Target.BaseWidth) - 1;
-		const int clipY1 = std::min(Target.VpY + Target.VpH, Target.BaseHeight) - 1;
+		const i64 minX = cr::Min({t.X[0], t.X[1], t.X[2]}), maxX = cr::Max({t.X[0], t.X[1], t.X[2]});
+		const i64 minY = cr::Min({t.Y[0], t.Y[1], t.Y[2]}), maxY = cr::Max({t.Y[0], t.Y[1], t.Y[2]});
+		const int clipX0 = cr::Max(Target.VpX, 0), clipY0 = cr::Max(Target.VpY, 0);
+		const int clipX1 = cr::Min(Target.VpX + Target.VpW, Target.BaseWidth) - 1;
+		const int clipY1 = cr::Min(Target.VpY + Target.VpH, Target.BaseHeight) - 1;
 		auto toPixel = [](i64 inFixed) { return int((inFixed - kSUB_PIXEL / 2) >> kSUB_PIXEL_BITS); };
-		t.MinX = std::max(clipX0, toPixel(minX));
-		t.MinY = std::max(clipY0, toPixel(minY));
-		t.MaxX = std::min(clipX1, toPixel(maxX) + 1);
-		t.MaxY = std::min(clipY1, toPixel(maxY) + 1);
+		t.MinX = cr::Max(clipX0, toPixel(minX));
+		t.MinY = cr::Max(clipY0, toPixel(minY));
+		t.MaxX = cr::Min(clipX1, toPixel(maxX) + 1);
+		t.MaxY = cr::Min(clipY1, toPixel(maxY) + 1);
 		if (t.MinX > t.MaxX || t.MinY > t.MaxY)
 		{
 			Varyings.resize(t.Varyings);
@@ -1032,18 +1007,18 @@ private:
 	// Draws the binned triangles of one tile, in submission order.
 	void RasterTile(int inTile)
 	{
-		const std::vector<u32>& bin = Bins[usize(inTile)];
+		const cr::Array<u32>& bin = Bins[usize(inTile)];
 		if (bin.empty())
 		{
 			return;
 		}
 		const int tileX0 = (inTile % TilesX) * kTILE_SIZE, tileY0 = (inTile / TilesX) * kTILE_SIZE;
-		const int tileX1 = std::min(tileX0 + kTILE_SIZE, Target.BaseWidth) - 1;
-		const int tileY1 = std::min(tileY0 + kTILE_SIZE, Target.BaseHeight) - 1;
+		const int tileX1 = cr::Min(tileX0 + kTILE_SIZE, Target.BaseWidth) - 1;
+		const int tileY1 = cr::Min(tileY0 + kTILE_SIZE, Target.BaseHeight) - 1;
 
 		// One interpreter state per fragment program used in this tile.
-		std::vector<std::unique_ptr<Invocation>> invocations;
-		auto invocationFor = [&](const std::shared_ptr<const Program>& inProgram) -> Invocation&
+		cr::Array<cr::UniquePtr<Invocation>> invocations;
+		auto invocationFor = [&](const cr::SharedPtr<const Program>& inProgram) -> Invocation&
 		{
 			for (auto& inv : invocations)
 			{
@@ -1052,7 +1027,7 @@ private:
 					return *inv;
 				}
 			}
-			invocations.push_back(std::make_unique<Invocation>(inProgram));
+			invocations.push_back(cr::MakeUnique<Invocation>(inProgram));
 			return *invocations.back();
 		};
 
@@ -1070,8 +1045,8 @@ private:
 			const bool depthTest = desc.DepthTest && Target.Depth;
 			const bool shade = !fs.IsEmpty || lateDepth;
 
-			const int x0 = std::max(t.MinX, tileX0) & ~1, y0 = std::max(t.MinY, tileY0) & ~1;
-			const int x1 = std::min(t.MaxX, tileX1), y1 = std::min(t.MaxY, tileY1);
+			const int x0 = cr::Max(t.MinX, tileX0) & ~1, y0 = cr::Max(t.MinY, tileY0) & ~1;
+			const int x1 = cr::Min(t.MaxX, tileX1), y1 = cr::Min(t.MaxY, tileY1);
 
 			// Edge functions E_k(p) for the edge opposite to vertex k; inside when >= 0 (top-left rule).
 			i64 ex[3], ey[3], ec[3], bias[3];
@@ -1103,8 +1078,8 @@ private:
 						{
 							e[k] = ex[k] * sx + ey[k] * sy + ec[k];
 						}
-						if (px >= t.MinX && px <= x1 && py >= t.MinY && py <= y1 && px >= tileX0 && py >= tileY0
-						    && e[0] + bias[0] >= 0 && e[1] + bias[1] >= 0 && e[2] + bias[2] >= 0)
+						if (px >= t.MinX && px <= x1 && py >= t.MinY && py <= y1 && px >= tileX0 && py >= tileY0 && e[0] + bias[0] >= 0
+						    && e[1] + bias[1] >= 0 && e[2] + bias[2] >= 0)
 						{
 							covered |= 1u << l;
 						}
@@ -1168,12 +1143,11 @@ private:
 									const u32 v = u32(in.Varying) + s;
 									if (in.Flat)
 									{ // all three hold the provoking vertex's value
-										std::memcpy(&inv.At(in.MemOffset + s, l), &varyings[v], 4);
+										cr::MemCopy(&inv.At(in.MemOffset + s, l), &varyings[v], 4);
 									}
 									else
 									{
-										inv.At(in.MemOffset + s, l).F = w[0] * varyings[v] + w[1] * varyings[nv + v]
-										                                + w[2] * varyings[2 * nv + v];
+										inv.At(in.MemOffset + s, l).F = w[0] * varyings[v] + w[1] * varyings[nv + v] + w[2] * varyings[2 * nv + v];
 									}
 								}
 							}
@@ -1224,10 +1198,7 @@ private:
 							{
 								continue;
 							}
-							glm::vec4 color(inv.At(at, l).F,
-							                inv.At(at + 1, l).F,
-							                inv.At(at + 2, l).F,
-							                inv.At(at + 3, l).F);
+							cr::Float4 color(inv.At(at, l).F, inv.At(at + 1, l).F, inv.At(at + 2, l).F, inv.At(at + 3, l).F);
 							WriteColor(*Target.Colors[c], px, py, color, desc.Blend);
 						}
 					}
@@ -1239,27 +1210,27 @@ private:
 	float StoredDepth(int inX, int inY) const
 	{
 		float z;
-		std::memcpy(&z, Target.Depth->Texel(0, Target.DepthLayer, inX, inY), 4);
+		cr::MemCopy(&z, Target.Depth->Texel(0, Target.DepthLayer, inX, inY), 4);
 		return z;
 	}
 
-	void WriteColor(SwTexture& inoutTarget, int inX, int inY, glm::vec4 inColor, BlendMode inBlend)
+	void WriteColor(SwTexture& inoutTarget, int inX, int inY, cr::Float4 inColor, BlendMode inBlend)
 	{
 		if (inBlend != BlendMode::eOPAQUE)
 		{
-			const glm::vec4 dst = inoutTarget.Fetch(0, Target.ColorLayer, inX, inY);
-			if (inoutTarget.Format == Format::eRGB_A8 || inoutTarget.Format == Format::eRGB_A8_S_RGB)
+			const cr::Float4 dst = inoutTarget.Fetch(0, Target.ColorLayer, inX, inY);
+			if (inoutTarget.Format == PixelFormat::eRGB_A8 || inoutTarget.Format == PixelFormat::eRGB_A8_S_RGB)
 			{
-				inColor = glm::clamp(inColor, 0.0f, 1.0f);
+				inColor = cr::Clamp(inColor, 0.0f, 1.0f);
 			}
 			inColor = inBlend == BlendMode::eALPHA ? inColor * inColor.a + dst * (1.0f - inColor.a) : inColor + dst;
 		}
-		if (inoutTarget.Format == Format::eRGB_A8)
+		if (inoutTarget.Format == PixelFormat::eRGB_A8)
 		{ // fast path: the back buffer
 			u8* p = inoutTarget.Texel(0, Target.ColorLayer, inX, inY);
 			for (int i = 0; i < 4; ++i)
 			{
-				p[i] = u8(std::lround(std::clamp(inColor[i], 0.0f, 1.0f) * 255.0f));
+				p[i] = u8(cr::LRound(cr::Clamp(inColor[i], 0.0f, 1.0f) * 255.0f));
 			}
 			return;
 		}
@@ -1272,32 +1243,32 @@ private:
 	bool Warned = false;
 
 	HandlePool<SwBuffer> Buffers;
-	HandlePool<std::shared_ptr<SwTexture>> Textures;
-	HandlePool<std::shared_ptr<SwSampler>> Samplers;
+	HandlePool<cr::SharedPtr<SwTexture>> Textures;
+	HandlePool<cr::SharedPtr<SwSampler>> Samplers;
 	HandlePool<SwShader> Shaders;
-	HandlePool<std::shared_ptr<const SwPipeline>> Pipelines;
+	HandlePool<cr::SharedPtr<const SwPipeline>> Pipelines;
 	HandlePool<SwFramebuffer> Framebuffers;
 
 	SwTexture BackColor, BackDepth;
-	std::vector<u32> Present;
+	cr::Array<u32> Present;
 
 	// Bound state.
-	std::shared_ptr<const SwPipeline> Pipeline;
+	cr::SharedPtr<const SwPipeline> Pipeline;
 	BufferBinding VertexBuffer, IndexBuffer;
 	IndexType IndexType = IndexType::eU_INT32;
-	std::array<BufferBinding, sw::kMAX_BINDINGS> Uniforms{}, Storage{};
-	std::array<TextureBinding, sw::kMAX_BINDINGS> Sampled{};
+	cr::StaticArray<BufferBinding, sw::kMAX_BINDINGS> Uniforms{}, Storage{};
+	cr::StaticArray<TextureBinding, sw::kMAX_BINDINGS> Sampled{};
 
 	// Current pass.
 	bool InPass = false;
 	Target Target;
-	std::vector<std::shared_ptr<SwTexture>> KeepTarget;
-	std::vector<DrawState> Draws;
-	std::vector<Triangle> Triangles;
-	std::vector<float> Varyings;
-	std::vector<std::vector<u32>> Bins;
+	cr::Array<cr::SharedPtr<SwTexture>> KeepTarget;
+	cr::Array<DrawState> Draws;
+	cr::Array<Triangle> Triangles;
+	cr::Array<float> Varyings;
+	cr::Array<cr::Array<u32>> Bins;
 	int TilesX = 0, TilesY = 0;
-	std::vector<float> ClipScratch;
+	cr::Array<float> ClipScratch;
 };
 
 } // namespace

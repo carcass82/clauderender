@@ -4,54 +4,49 @@
 #include "Spirv.h"
 #include "GlslCompiler.h"
 #include <cr/Types.h>
-
-#include <glm/glm.hpp>
-
-#include <cmath>
-#include <cstdio>
-#include <cstring>
-#include <string>
+#include <cr/base/Containers.h>
+#include <cr/base/Math.h>
+#include <cr/base/MathTypes.h>
+#include <cr/base/Memory.h>
+#include <cr/base/String.h>
 
 namespace
 {
 
 int GFailures = 0;
 
-void Check(bool inOk, const char* inTest, const std::string& inDetail)
+void Check(bool inOk, const char* inTest, const cr::String& inDetail)
 {
 	if (!inOk)
 	{
 		++GFailures;
-		std::printf("FAIL %s: %s\n", inTest, inDetail.c_str());
+		cr::Print("FAIL %s: %s\n", inTest, inDetail.c_str());
 	}
 }
 
 bool Near(float inA, float inB)
 {
-	return std::abs(inA - inB) <= 1e-4f * std::max(1.0f, std::abs(inB));
+	return cr::Abs(inA - inB) <= 1e-4f * cr::Max(1.0f, cr::Abs(inB));
 }
 
-std::shared_ptr<sw::Program> Build(const char* inBody)
+cr::SharedPtr<sw::Program> Build(const char* inBody)
 {
-	std::string source = std::string("#version 450 core\n")
-	                     + "layout(location = 0) in vec4 v;\n"
-	                       "layout(location = 0) out vec4 o;\n"
-	                     + inBody;
-	std::vector<u32> spirv = CompileGlsl(source, ShaderStage::eFRAGMENT, "test", nullptr, true);
-	std::string error;
+	cr::String source = cr::String("#version 450 core\n")
+	                    + "layout(location = 0) in vec4 v;\n"
+	                      "layout(location = 0) out vec4 o;\n"
+	                    + inBody;
+	cr::Array<u32> spirv = CompileGlsl(source, ShaderStage::eFRAGMENT, "test", nullptr, true);
+	cr::String error;
 	auto program = spirv.empty() ? nullptr : sw::Program::Load(spirv, error);
 	if (!program)
 	{
-		std::printf("load error: %s\n", error.c_str());
+		cr::Print("load error: %s\n", error.c_str());
 	}
 	return program;
 }
 
 // Runs `program` with input v[lane] and returns the discard mask; outputs in out[lane].
-u32 Run(const std::shared_ptr<sw::Program>& inProgram,
-        const glm::vec4 inV[4],
-        glm::vec4 inOut[4],
-        const sw::Resources& inResources = {})
+u32 Run(const cr::SharedPtr<sw::Program>& inProgram, const cr::Float4 inV[4], cr::Float4 inOut[4], const sw::Resources& inResources = {})
 {
 	sw::Invocation inv(inProgram);
 	const sw::Interface& in = inProgram->Inputs.at(0);
@@ -91,13 +86,13 @@ void TestDivergentLoop()
 	{
 		return Check(false, "loop", "build");
 	}
-	glm::vec4 in[4] = {{0, 0, 0, 0}, {3, 0, 0, 0}, {5, 0, 0, 0}, {10, 0, 0, 0}}, out[4];
+	cr::Float4 in[4] = {{0, 0, 0, 0}, {3, 0, 0, 0}, {5, 0, 0, 0}, {10, 0, 0, 0}}, out[4];
 	Run(p, in, out);
 	const float expected[4] = {0, 1, 8, 43};
 	for (int l = 0; l < 4; ++l)
 	{
-		Check(Near(out[l].x, expected[l]), "loop", std::to_string(out[l].x) + " != " + std::to_string(expected[l]));
-		Check(Near(out[l].y, in[l].x > 2 ? 1.0f : -1.0f), "loop select", std::to_string(out[l].y));
+		Check(Near(out[l].x, expected[l]), "loop", cr::ToString(out[l].x) + " != " + cr::ToString(expected[l]));
+		Check(Near(out[l].y, in[l].x > 2 ? 1.0f : -1.0f), "loop select", cr::ToString(out[l].y));
 	}
 }
 
@@ -117,13 +112,13 @@ void TestDiscardAndReturn()
 	{
 		return Check(false, "discard", "build");
 	}
-	glm::vec4 in[4] = {{-3, 0, 0, 0}, {1, 0, 0, 0}, {2, 1, 0, 0}, {7, 0, 0, 0}}, out[4];
+	cr::Float4 in[4] = {{-3, 0, 0, 0}, {1, 0, 0, 0}, {2, 1, 0, 0}, {7, 0, 0, 0}}, out[4];
 	const u32 discarded = Run(p, in, out);
-	Check(discarded == 4, "discard", "mask " + std::to_string(discarded));
+	Check(discarded == 4, "discard", "mask " + cr::ToString(discarded));
 	const float expected[4] = {-1, 10, 0, 14};
 	for (int l : {0, 1, 3})
 	{
-		Check(Near(out[l].x, expected[l]), "function", std::to_string(out[l].x));
+		Check(Near(out[l].x, expected[l]), "function", cr::ToString(out[l].x));
 	}
 }
 
@@ -143,8 +138,8 @@ void TestUniformsAndMatrices()
 		return Check(false, "uniforms", "build");
 	}
 	// std140: m at 0 (64 bytes), lights at 64 (4 x 32), scale at 192, n at 208 (3 columns x 16).
-	std::vector<float> data(64, 0.0f);
-	glm::mat4 m(1.0f);
+	cr::Array<float> data(64, 0.0f);
+	cr::Float4x4 m(1.0f);
 	for (int c = 0; c < 4; ++c)
 	{
 		for (int r = 0; r < 4; ++r)
@@ -152,13 +147,13 @@ void TestUniformsAndMatrices()
 			m[c][r] = float(c * 4 + r) * 0.25f - 1.0f;
 		}
 	}
-	std::memcpy(data.data(), &m, 64);
+	cr::MemCopy(data.data(), &m, 64);
 	for (int i = 0; i < 4; ++i)
 	{
 		data[usize(16 + i * 8 + 5)] = float(i + 1) * 10.0f; // lights[i].b.y
 	}
 	data[48] = 0.5f;
-	glm::mat3 n(0.0f);
+	cr::Float3x3 n(0.0f);
 	for (int c = 0; c < 3; ++c)
 	{
 		for (int r = 0; r < 3; ++r)
@@ -169,19 +164,18 @@ void TestUniformsAndMatrices()
 	}
 	sw::Resources res;
 	res.Uniforms[0] = {reinterpret_cast<const u8*>(data.data()), data.size() * 4};
-	glm::vec4 in[4] = {{1, 2, 3, 0}, {-1, 0.5f, 2, 1}, {0, 0, 1, 2}, {4, -2, 1, 3}}, out[4];
+	cr::Float4 in[4] = {{1, 2, 3, 0}, {-1, 0.5f, 2, 1}, {0, 0, 1, 2}, {4, -2, 1, 3}}, out[4];
 	Run(p, in, out, res);
 	for (int l = 0; l < 4; ++l)
 	{
-		const glm::vec4 t = m * in[l];
-		const glm::vec3 r = glm::mat3(m) * glm::vec3(in[l]) + n * glm::vec3(in[l].z, in[l].y, in[l].x);
-		const glm::vec4 e(t.x + r.y, float(int(in[l].w) + 1) * 10.0f * 0.5f, glm::dot(t, in[l]), glm::length(r));
+		const cr::Float4 t = m * in[l];
+		const cr::Float3 r = cr::Float3x3(m) * cr::Float3(in[l]) + n * cr::Float3(in[l].z, in[l].y, in[l].x);
+		const cr::Float4 e(t.x + r.y, float(int(in[l].w) + 1) * 10.0f * 0.5f, cr::Dot(t, in[l]), cr::Length(r));
 		for (int s = 0; s < 4; ++s)
 		{
 			Check(Near(out[l][s], e[s]),
 			      "uniforms",
-			      "lane " + std::to_string(l) + " comp " + std::to_string(s) + ": " + std::to_string(out[l][s])
-			          + " != " + std::to_string(e[s]));
+			      "lane " + cr::ToString(l) + " comp " + cr::ToString(s) + ": " + cr::ToString(out[l][s]) + " != " + cr::ToString(e[s]));
 		}
 	}
 }
@@ -195,13 +189,13 @@ void TestDerivatives()
 		return Check(false, "derivatives", "build");
 	}
 	// v.x = 2x + 3y over the quad.
-	glm::vec4 in[4] = {{0, 0, 0, 0}, {2, 0, 0, 0}, {3, 0, 0, 0}, {5, 0, 0, 0}}, out[4];
+	cr::Float4 in[4] = {{0, 0, 0, 0}, {2, 0, 0, 0}, {3, 0, 0, 0}, {5, 0, 0, 0}}, out[4];
 	Run(p, in, out);
 	for (int l = 0; l < 4; ++l)
 	{
-		Check(Near(out[l].x, 2.0f), "dFdx", std::to_string(out[l].x));
-		Check(Near(out[l].y, 3.0f), "dFdy", std::to_string(out[l].y));
-		Check(Near(out[l].z, 5.0f), "fwidth", std::to_string(out[l].z));
+		Check(Near(out[l].x, 2.0f), "dFdx", cr::ToString(out[l].x));
+		Check(Near(out[l].y, 3.0f), "dFdy", cr::ToString(out[l].y));
+		Check(Near(out[l].z, 5.0f), "fwidth", cr::ToString(out[l].z));
 	}
 }
 
@@ -220,7 +214,7 @@ void TestCubeMap()
 	      "cube",
 	      "textureGrad must be rejected");
 	sw::SwTexture texture;
-	texture.Create({.Type = cr::TextureType::eCUBE, .Format = cr::Format::eRGB_A32_F, .Width = 2, .Height = 2});
+	texture.Create({.Type = cr::TextureType::eCUBE, .Format = cr::PixelFormat::eRGB_A32_F, .Width = 2, .Height = 2});
 	for (int face = 0; face < 6; ++face)
 	{
 		for (int i = 0; i < 4; ++i)
@@ -232,13 +226,13 @@ void TestCubeMap()
 	sw::Resources res;
 	res.Textures[0] = &texture;
 	res.Samplers[0] = &sampler;
-	glm::vec4 in[4] = {{1, 0, 0, 0}, {0, -1, 0, 0}, {0, 0, 1, 0}, {1, 0, 1, 0}}, out[4];
+	cr::Float4 in[4] = {{1, 0, 0, 0}, {0, -1, 0, 0}, {0, 0, 1, 0}, {1, 0, 1, 0}}, out[4];
 	Run(p, in, out, res);
 	// The last direction lies on the edge between +Z (4) and +X (0): seamless filtering averages them.
 	const float expected[4] = {0.0f, 3.0f, 4.0f, 2.0f};
 	for (int l = 0; l < 4; ++l)
 	{
-		Check(Near(out[l].x, expected[l]), "cube", std::to_string(out[l].x));
+		Check(Near(out[l].x, expected[l]), "cube", cr::ToString(out[l].x));
 	}
 }
 
@@ -251,6 +245,6 @@ int main()
 	TestUniformsAndMatrices();
 	TestDerivatives();
 	TestCubeMap();
-	std::printf(GFailures ? "%d check(s) failed\n" : "all SPIR-V interpreter checks passed\n", GFailures);
+	cr::Print(GFailures ? "%d check(s) failed\n" : "all SPIR-V interpreter checks passed\n", GFailures);
 	return GFailures ? 1 : 0;
 }

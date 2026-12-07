@@ -10,11 +10,9 @@
 
 #include "SwTexture.h"
 #include <cr/Types.h>
-
-#include <cstdint>
-#include <memory>
-#include <string>
-#include <vector>
+#include <cr/base/Containers.h>
+#include <cr/base/Memory.h>
+#include <cr/base/String.h>
 
 namespace sw
 {
@@ -64,11 +62,11 @@ public:
 	};
 
 	// Decodes the module. Returns null and fills `error` on unsupported SPIR-V.
-	static std::shared_ptr<Program> Load(const std::vector<u32>& inSpirv, std::string& outError);
+	static cr::SharedPtr<Program> Load(const cr::Array<u32>& inSpirv, cr::String& outError);
 
 	Stage Stage = Stage::eVERTEX;
-	std::vector<Interface> Inputs;  // by location
-	std::vector<Interface> Outputs; // by location
+	cr::Array<Interface> Inputs;  // by location
+	cr::Array<Interface> Outputs; // by location
 	// Builtins: memory offset or UINT32_MAX when unused.
 	u32 Position = UINT32_MAX;    // gl_Position (vec4 out)
 	u32 FragCoord = UINT32_MAX;   // gl_FragCoord (vec4 in)
@@ -80,14 +78,14 @@ public:
 	bool IsEmpty = false;       // no instruction but return: fragment work can be skipped
 
 	struct Impl;
-	std::shared_ptr<Impl> Data;
+	cr::SharedPtr<Impl> Data;
 };
 
 // Per-thread execution state of one Program. Reused across runs (constants stay loaded).
 class Invocation
 {
 public:
-	explicit Invocation(std::shared_ptr<const Program> inProgram);
+	explicit Invocation(cr::SharedPtr<const Program> inProgram);
 	~Invocation();
 	Invocation(const Invocation&) = delete;
 	Invocation& operator=(const Invocation&) = delete;
@@ -103,10 +101,10 @@ public:
 	u32 Run(const Resources& inResources, u32 inLaneMask);
 
 private:
-	std::shared_ptr<const Program> Source;
-	std::vector<Word> Regs;
-	std::vector<Word> MemoryWords;
-	std::vector<Word> PhiTemp;
+	cr::SharedPtr<const Program> Source;
+	cr::Array<Word> Regs;
+	cr::Array<Word> MemoryWords;
+	cr::Array<Word> PhiTemp;
 };
 
 } // namespace sw

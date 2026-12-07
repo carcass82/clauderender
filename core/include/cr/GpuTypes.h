@@ -1,12 +1,9 @@
 #pragma once
 
 #include "cr/Types.h"
-#include <glm/vec4.hpp>
-
-#include <cstddef>
-#include <cstdint>
-#include <string>
-#include <vector>
+#include "cr/base/Containers.h"
+#include "cr/base/MathTypes.h"
+#include "cr/base/String.h"
 
 namespace cr
 {
@@ -47,7 +44,7 @@ struct BufferDesc
 	usize Size = 0;
 	const void* Data = nullptr; // optional initial contents
 	bool Dynamic = false;       // true if updated often with UpdateBuffer()
-	std::string DebugName;
+	cr::String DebugName;
 };
 
 // ---------------------------------------------------------------------------
@@ -60,7 +57,7 @@ enum class TextureType
 	eCUBE
 };
 
-enum class Format
+enum class PixelFormat
 {
 	eUNKNOWN,
 	eR8,
@@ -78,9 +75,9 @@ enum class Format
 	eDEPTH24_STENCIL8,
 };
 
-inline bool IsDepthFormat(Format inF)
+inline bool IsDepthFormat(PixelFormat inF)
 {
-	return inF == Format::eDEPTH32_F || inF == Format::eDEPTH24_STENCIL8;
+	return inF == PixelFormat::eDEPTH32_F || inF == PixelFormat::eDEPTH24_STENCIL8;
 }
 
 enum class TextureUsage : u32
@@ -104,14 +101,14 @@ constexpr bool HasUsage(TextureUsage inFlags, TextureUsage inBit)
 struct TextureDesc
 {
 	TextureType Type = TextureType::eTEX2_D;
-	Format Format = Format::eRGB_A8;
+	PixelFormat Format = PixelFormat::eRGB_A8;
 	int Width = 1;
 	int Height = 1;
 	int Layers = 1;    // array layers (Tex2DArray), 6 for cube maps
 	int MipLevels = 1; // 0 = full mip chain
 	TextureUsage Usage = TextureUsage::eSAMPLED;
 	const void* Data = nullptr; // optional mip 0 / layer 0 contents
-	std::string DebugName;
+	cr::String DebugName;
 };
 
 enum class Filter
@@ -147,7 +144,7 @@ struct SamplerDesc
 	float MaxAnisotropy = 1.0f;
 	bool Compare = false; // depth comparison (shadow samplers)
 	CompareOp CompareOp = CompareOp::eLESS_EQUAL;
-	glm::vec4 BorderColor{1.0f};
+	cr::Float4 BorderColor{1.0f};
 };
 
 // ---------------------------------------------------------------------------
@@ -157,10 +154,10 @@ struct SamplerDesc
 // A graphics shader has vertex + fragment, a compute shader only compute.
 struct ShaderDesc
 {
-	std::string Vertex;
-	std::string Fragment;
-	std::string Compute;
-	std::string DebugName;
+	cr::String Vertex;
+	cr::String Fragment;
+	cr::String Compute;
+	cr::String DebugName;
 };
 
 enum class VertexFormat
@@ -180,7 +177,7 @@ struct VertexAttribute
 
 struct VertexLayout
 {
-	std::vector<VertexAttribute> Attributes;
+	cr::Array<VertexAttribute> Attributes;
 	u32 Stride = 0;
 };
 
@@ -216,7 +213,7 @@ struct PipelineDesc
 	bool ColorWrite = true;
 	float DepthBiasConstant = 0.0f; // polygon offset units
 	float DepthBiasSlope = 0.0f;    // polygon offset factor
-	std::string DebugName;
+	cr::String DebugName;
 };
 
 // ---------------------------------------------------------------------------
@@ -224,10 +221,10 @@ struct PipelineDesc
 // ---------------------------------------------------------------------------
 struct FramebufferDesc
 {
-	std::vector<TextureHandle> Colors;
+	cr::Array<TextureHandle> Colors;
 	TextureHandle Depth;
 	int DepthLayer = -1; // >= 0: attach a single layer of an array/cube depth texture
-	std::string DebugName;
+	cr::String DebugName;
 };
 
 struct Viewport
@@ -240,10 +237,10 @@ struct PassDesc
 	FramebufferHandle Framebuffer; // invalid = the window back buffer
 	bool ClearColor = true;
 	bool ClearDepth = true;
-	glm::vec4 Color{0.0f, 0.0f, 0.0f, 1.0f};
+	cr::Float4 Color{0.0f, 0.0f, 0.0f, 1.0f};
 	float Depth = 1.0f;
 	Viewport Viewport;
-	std::string DebugName;
+	cr::String DebugName;
 };
 
 enum class IndexType
@@ -254,8 +251,8 @@ enum class IndexType
 
 struct DeviceCaps
 {
-	std::string ApiName;
-	std::string DeviceName;
+	cr::String ApiName;
+	cr::String DeviceName;
 	bool Rasterization = false; // implements the raster part of IRenderDevice
 	bool ComputeShaders = false;
 	int MaxTextureSize = 0;

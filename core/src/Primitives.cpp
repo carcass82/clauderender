@@ -1,11 +1,12 @@
 #include "cr/Primitives.h"
+
 #include "cr/Log.h"
 #include "cr/Types.h"
-
-#include <glm/ext/matrix_transform.hpp>
-#include <glm/gtc/constants.hpp>
-
-#include <cmath>
+#include "cr/base/Math.h"
+#include "cr/base/MathTransform.h"
+#include "cr/base/MathTypes.h"
+#include "cr/base/Memory.h"
+#include "cr/base/String.h"
 
 namespace cr
 {
@@ -28,14 +29,14 @@ MeshData MakeCube(float inSize)
 	MeshData mesh;
 	float h = inSize * 0.5f;
 	// One face per axis direction, 4 vertices each so normals stay flat.
-	const glm::vec3 normals[6] = {{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}};
-	for (const glm::vec3& n : normals)
+	const cr::Float3 normals[6] = {{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}};
+	for (const cr::Float3& n : normals)
 	{
-		glm::vec3 up = std::abs(n.y) > 0.5f ? glm::vec3(0, 0, 1) : glm::vec3(0, 1, 0);
-		glm::vec3 right = glm::cross(up, n);
+		cr::Float3 up = cr::Abs(n.y) > 0.5f ? cr::Float3(0, 0, 1) : cr::Float3(0, 1, 0);
+		cr::Float3 right = cr::Cross(up, n);
 		auto base = u32(mesh.Vertices.size());
-		const glm::vec2 corners[4] = {{-1, -1}, {1, -1}, {1, 1}, {-1, 1}};
-		for (const glm::vec2& c : corners)
+		const cr::Float2 corners[4] = {{-1, -1}, {1, -1}, {1, 1}, {-1, 1}};
+		for (const cr::Float2& c : corners)
 		{
 			Vertex v;
 			v.Position = (n + right * c.x + up * c.y) * h;
@@ -53,12 +54,12 @@ MeshData MakePlane(float inSize, float inUvScale)
 {
 	MeshData mesh;
 	float h = inSize * 0.5f;
-	const glm::vec2 corners[4] = {{-1, 1}, {1, 1}, {1, -1}, {-1, -1}};
-	for (const glm::vec2& c : corners)
+	const cr::Float2 corners[4] = {{-1, 1}, {1, 1}, {1, -1}, {-1, -1}};
+	for (const cr::Float2& c : corners)
 	{
 		Vertex v;
-		v.Position = glm::vec3(c.x * h, 0.0f, c.y * h);
-		v.Normal = glm::vec3(0, 1, 0);
+		v.Position = cr::Float3(c.x * h, 0.0f, c.y * h);
+		v.Normal = cr::Float3(0, 1, 0);
 		v.Uv = (c * 0.5f + 0.5f) * inUvScale;
 		mesh.Vertices.push_back(v);
 	}
@@ -70,13 +71,13 @@ MeshData MakePlane(float inSize, float inUvScale)
 MeshData MakeQuad(float inWidth, float inHeight)
 {
 	MeshData mesh;
-	const glm::vec2 corners[4] = {{-1, -1}, {1, -1}, {1, 1}, {-1, 1}};
-	for (const glm::vec2& c : corners)
+	const cr::Float2 corners[4] = {{-1, -1}, {1, -1}, {1, 1}, {-1, 1}};
+	for (const cr::Float2& c : corners)
 	{
 		Vertex v;
-		v.Position = glm::vec3(c.x * inWidth * 0.5f, c.y * inHeight * 0.5f, 0.0f);
-		v.Normal = glm::vec3(0, 0, 1);
-		v.Uv = glm::vec2(c.x * 0.5f + 0.5f, 0.5f - c.y * 0.5f);
+		v.Position = cr::Float3(c.x * inWidth * 0.5f, c.y * inHeight * 0.5f, 0.0f);
+		v.Normal = cr::Float3(0, 0, 1);
+		v.Uv = cr::Float2(c.x * 0.5f + 0.5f, 0.5f - c.y * 0.5f);
 		mesh.Vertices.push_back(v);
 	}
 	mesh.Indices = {0, 1, 2, 0, 2, 3};
@@ -90,16 +91,16 @@ MeshData MakeSphere(float inRadius, int inSegments, int inRings)
 	for (int r = 0; r <= inRings; ++r)
 	{
 		float v = float(r) / inRings;
-		float phi = v * glm::pi<float>();
+		float phi = v * cr::kPI;
 		for (int s = 0; s <= inSegments; ++s)
 		{
 			float u = float(s) / inSegments;
-			float theta = u * glm::two_pi<float>();
-			glm::vec3 n(std::sin(phi) * std::cos(theta), std::cos(phi), -std::sin(phi) * std::sin(theta));
+			float theta = u * cr::kTWO_PI;
+			cr::Float3 n(cr::Sin(phi) * cr::Cos(theta), cr::Cos(phi), -cr::Sin(phi) * cr::Sin(theta));
 			Vertex vert;
 			vert.Position = n * inRadius;
 			vert.Normal = n;
-			vert.Uv = glm::vec2(u, v);
+			vert.Uv = cr::Float2(u, v);
 			mesh.Vertices.push_back(vert);
 		}
 	}
@@ -138,57 +139,49 @@ Scene MakeDemoScene()
 			p[3] = 255;
 		}
 	}
-	scene.Images.push_back(std::move(checker));
+	scene.Images.push_back(cr::Move(checker));
 
-	Material ground{.Name = "ground",
-	                .Diffuse = glm::vec3(1.0f),
-	                .Specular = glm::vec3(0.1f),
-	                .Shininess = 16.0f,
-	                .DiffuseTexture = 0};
-	Material red{.Name = "red", .Diffuse = {0.8f, 0.15f, 0.1f}, .Specular = glm::vec3(0.5f), .Shininess = 64.0f};
-	Material blue{.Name = "blue", .Diffuse = {0.1f, 0.3f, 0.85f}, .Specular = glm::vec3(0.6f), .Shininess = 128.0f};
+	Material ground{.Name = "ground", .Diffuse = cr::Float3(1.0f), .Specular = cr::Float3(0.1f), .Shininess = 16.0f, .DiffuseTexture = 0};
+	Material red{.Name = "red", .Diffuse = {0.8f, 0.15f, 0.1f}, .Specular = cr::Float3(0.5f), .Shininess = 64.0f};
+	Material blue{.Name = "blue", .Diffuse = {0.1f, 0.3f, 0.85f}, .Specular = cr::Float3(0.6f), .Shininess = 128.0f};
 	// UV-checker on the spheres: tests texture import (file -> GPU / path tracer) and sphere UVs.
-	Image uvChecker = Image::Load(std::string(CR_ASSET_DIR) + "/textures/uv_checker.png");
+	Image uvChecker = Image::Load(cr::String(CR_ASSET_DIR) + "/textures/uv_checker.png");
 	if (uvChecker.IsValid())
 	{
 		blue = {.Name = "uv_checker",
-		        .Diffuse = glm::vec3(1.0f),
-		        .Specular = glm::vec3(0.15f),
+		        .Diffuse = cr::Float3(1.0f),
+		        .Specular = cr::Float3(0.15f),
 		        .Shininess = 64.0f,
 		        .DiffuseTexture = int(scene.Images.size())};
-		scene.Images.push_back(std::move(uvChecker));
+		scene.Images.push_back(cr::Move(uvChecker));
 	}
 	else
 	{
 		LogWarning("Demo scene: uv_checker.png not found, spheres stay untextured");
 	}
-	Material white{.Name = "white", .Diffuse = glm::vec3(0.85f), .Specular = glm::vec3(0.3f), .Shininess = 32.0f};
+	Material white{.Name = "white", .Diffuse = cr::Float3(0.85f), .Specular = cr::Float3(0.3f), .Shininess = 32.0f};
 	scene.Materials = {ground, red, blue, white};
 	scene.Meshes[0].SubMeshes[0].MaterialIndex = 0;
 	scene.Meshes[1].SubMeshes[0].MaterialIndex = 1;
 	scene.Meshes[2].SubMeshes[0].MaterialIndex = 2;
 
-	scene.Instances.push_back({0, glm::mat4(1.0f)});
+	scene.Instances.push_back({0, cr::Float4x4(1.0f)});
 	for (int i = 0; i < 5; ++i)
 	{
 		float x = -4.0f + 2.0f * i;
-		glm::mat4 box = glm::translate(glm::mat4(1.0f), glm::vec3(x, 0.5f + 0.25f * i, -1.5f));
-		box = glm::rotate(box, 0.3f * i, glm::vec3(0, 1, 0));
-		box = glm::scale(box, glm::vec3(1.0f, 1.0f + 0.5f * i, 1.0f));
+		cr::Float4x4 box = cr::Translate(cr::Float4x4(1.0f), cr::Float3(x, 0.5f + 0.25f * i, -1.5f));
+		box = cr::Rotate(box, 0.3f * i, cr::Float3(0, 1, 0));
+		box = cr::Scale(box, cr::Float3(1.0f, 1.0f + 0.5f * i, 1.0f));
 		scene.Instances.push_back({1, box});
-		scene.Instances.push_back({2, glm::translate(glm::mat4(1.0f), glm::vec3(x, 0.6f, 1.0f))});
+		scene.Instances.push_back({2, cr::Translate(cr::Float4x4(1.0f), cr::Float3(x, 0.6f, 1.0f))});
 	}
 	// A tall pillar using a second material: duplicate the cube mesh with another material.
 	MeshData pillar = MakeCube(1.0f);
 	pillar.SubMeshes[0].MaterialIndex = 3;
-	scene.Meshes.push_back(std::move(pillar));
-	scene.Instances.push_back(
-		{3, glm::scale(glm::translate(glm::mat4(1.0f), glm::vec3(0, 2.0f, -5.0f)), glm::vec3(0.8f, 4.0f, 0.8f))});
+	scene.Meshes.push_back(cr::Move(pillar));
+	scene.Instances.push_back({3, cr::Scale(cr::Translate(cr::Float4x4(1.0f), cr::Float3(0, 2.0f, -5.0f)), cr::Float3(0.8f, 4.0f, 0.8f))});
 
-	scene.Lights.push_back({.Type = LightType::eDIRECTIONAL,
-	                        .Color = {1.0f, 0.95f, 0.85f},
-	                        .Intensity = 2.0f,
-	                        .Direction = {-0.5f, -1.0f, -0.35f}});
+	scene.Lights.push_back({.Type = LightType::eDIRECTIONAL, .Color = {1.0f, 0.95f, 0.85f}, .Intensity = 2.0f, .Direction = {-0.5f, -1.0f, -0.35f}});
 	scene.Lights.push_back({.Type = LightType::ePOINT,
 	                        .Color = {1.0f, 0.5f, 0.2f},
 	                        .Intensity = 3.0f,

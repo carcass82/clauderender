@@ -4,11 +4,10 @@
 #include "cr/Renderer.h"
 #include "cr/Types.h"
 #include "cr/Window.h"
-
-#include <cstdint>
-#include <memory>
-#include <string>
-#include <vector>
+#include "cr/base/Containers.h"
+#include "cr/base/MathTypes.h"
+#include "cr/base/Memory.h"
+#include "cr/base/String.h"
 
 namespace cr
 {
@@ -34,9 +33,9 @@ public:
 	virtual void Shutdown() = 0;
 	virtual const DeviceCaps& Caps() const = 0;
 	// Folder name under shaders/ holding this backend's shaders ("glsl", "spirv", ...).
-	virtual std::string ShaderLanguage() const = 0;
+	virtual cr::String ShaderLanguage() const = 0;
 	// Kernels that render scenes their own way (not through rasterization) return their renderer here.
-	virtual std::unique_ptr<IRenderer> CreateRenderer() { return nullptr; }
+	virtual cr::UniquePtr<IRenderer> CreateRenderer() { return nullptr; }
 
 	// --- Resources ---
 	virtual BufferHandle CreateBuffer(const BufferDesc& inDesc) = 0;
@@ -64,7 +63,7 @@ public:
 	// --- Frame ---
 	virtual void BeginFrame() = 0;
 	virtual void EndFrame() = 0; // presents to the window
-	virtual glm::ivec2 BackbufferSize() const = 0;
+	virtual cr::Int2 BackbufferSize() const = 0;
 
 	virtual void BeginPass(const PassDesc& inPass) = 0;
 	virtual void EndPass() = 0;
@@ -87,7 +86,7 @@ public:
 	virtual void Barrier() = 0;
 
 	// Reads the last rendered back buffer as RGBA8, top row first.
-	virtual bool ReadBackbuffer(std::vector<u8>& outRgba, int& outWidth, int& outHeight) = 0;
+	virtual bool ReadBackbuffer(cr::Array<u8>& outRgba, int& outWidth, int& outHeight) = 0;
 };
 
 } // namespace cr

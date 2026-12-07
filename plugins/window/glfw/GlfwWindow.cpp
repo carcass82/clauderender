@@ -5,6 +5,9 @@
 #include <cr/Plugin.h>
 #include <cr/Types.h>
 #include <cr/Window.h>
+#include <cr/base/Containers.h>
+#include <cr/base/MathTypes.h>
+#include <cr/base/String.h>
 
 #define GLFW_INCLUDE_NONE
 #ifdef CR_GLFW_VULKAN
@@ -113,8 +116,7 @@ public:
 
 	bool Create(const cr::WindowDesc& inDesc) override
 	{
-		glfwSetErrorCallback([](int inCode, const char* inMessage)
-		                     { cr::LogError("GLFW error {}: {}", inCode, inMessage); });
+		glfwSetErrorCallback([](int inCode, const char* inMessage) { cr::LogError("GLFW error {}: {}", inCode, inMessage); });
 		if (!glfwInit())
 		{
 			return false;
@@ -175,14 +177,14 @@ public:
 		Input = nullptr;
 	}
 
-	glm::ivec2 GetFramebufferSize() const override
+	cr::Int2 GetFramebufferSize() const override
 	{
 		int w = 0, h = 0;
 		glfwGetFramebufferSize(Window, &w, &h);
 		return {w, h};
 	}
 
-	void SetTitle(const std::string& inTitle) override { glfwSetWindowTitle(Window, inTitle.c_str()); }
+	void SetTitle(const cr::String& inTitle) override { glfwSetWindowTitle(Window, inTitle.c_str()); }
 
 	void SetRelativeMouse(bool inEnabled) override
 	{
@@ -217,7 +219,7 @@ public:
 		{
 			p.TexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, inWidth, inHeight, GL_RGBA, GL_UNSIGNED_BYTE, inRgba);
 		}
-		const glm::ivec2 size = GetFramebufferSize();
+		const cr::Int2 size = GetFramebufferSize();
 		p.BindFramebuffer(GL_READ_FRAMEBUFFER, p.Framebuffer);
 		p.BindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
 		// Source rows go bottom-up in GL, so swapping the source y range flips the image upright.
@@ -235,28 +237,21 @@ public:
 	}
 
 #ifdef CR_GLFW_VULKAN
-	std::vector<const char*> GetVulkanInstanceExtensions() const override
+	cr::Array<const char*> GetVulkanInstanceExtensions() const override
 	{
 		u32 count = 0;
 		const char** names = glfwGetRequiredInstanceExtensions(&count);
-		return names ? std::vector<const char*>(names, names + count) : std::vector<const char*>{};
+		return names ? cr::Array<const char*>(names, names + count) : cr::Array<const char*>{};
 	}
 
 	bool CreateVulkanSurface(void* inInstance, void* inSurface) override
 	{
-		return glfwCreateWindowSurface(static_cast<VkInstance>(inInstance),
-		                               Window,
-		                               nullptr,
-		                               static_cast<VkSurfaceKHR*>(inSurface))
-		       == VK_SUCCESS;
+		return glfwCreateWindowSurface(static_cast<VkInstance>(inInstance), Window, nullptr, static_cast<VkSurfaceKHR*>(inSurface)) == VK_SUCCESS;
 	}
 #endif
 
 private:
-	static GlfwWindow& Self(GLFWwindow* inWindow)
-	{
-		return *static_cast<GlfwWindow*>(glfwGetWindowUserPointer(inWindow));
-	}
+	static GlfwWindow& Self(GLFWwindow* inWindow) { return *static_cast<GlfwWindow*>(glfwGetWindowUserPointer(inWindow)); }
 
 	void InstallCallbacks()
 	{
@@ -284,7 +279,7 @@ private:
 		                         [](GLFWwindow* inW, double inX, double inY)
 		                         {
 									 GlfwWindow& self = Self(inW);
-									 const glm::vec2 position{float(inX), float(inY)};
+									 const cr::Float2 position{float(inX), float(inY)};
 									 if (cr::InputState* in = self.Input)
 									 {
 										 in->MousePosition = position;
@@ -348,9 +343,8 @@ private:
 
 		bool Load()
 		{
-			if (!(Get(GenTextures, "glGenTextures") && Get(DeleteTextures, "glDeleteTextures")
-			      && Get(BindTexture, "glBindTexture") && Get(TexImage2D, "glTexImage2D")
-			      && Get(TexSubImage2D, "glTexSubImage2D") && Get(TexParameteri, "glTexParameteri")
+			if (!(Get(GenTextures, "glGenTextures") && Get(DeleteTextures, "glDeleteTextures") && Get(BindTexture, "glBindTexture")
+			      && Get(TexImage2D, "glTexImage2D") && Get(TexSubImage2D, "glTexSubImage2D") && Get(TexParameteri, "glTexParameteri")
 			      && Get(GenFramebuffers, "glGenFramebuffers") && Get(DeleteFramebuffers, "glDeleteFramebuffers")
 			      && Get(BindFramebuffer, "glBindFramebuffer") && Get(FramebufferTexture2D, "glFramebufferTexture2D")
 			      && Get(BlitFramebuffer, "glBlitFramebuffer")))
@@ -373,7 +367,7 @@ private:
 	GLFWwindow* Window = nullptr;
 	bool Initialized = false;
 	cr::InputState* Input = nullptr; // valid during PollEvents()
-	glm::vec2 Cursor{0.0f};
+	cr::Float2 Cursor{0.0f};
 	bool HasCursor = false;
 	Present PresentGl;
 };

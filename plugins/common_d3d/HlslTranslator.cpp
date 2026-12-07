@@ -2,12 +2,11 @@
 
 #include <cr/Log.h>
 #include <cr/Types.h>
+#include <cr/base/Containers.h>
+#include <cr/base/Memory.h>
+#include <cr/base/String.h>
 
 #include <spirv_cross/spirv_hlsl.hpp>
-
-#include <exception>
-#include <utility>
-#include <vector>
 
 namespace
 {
@@ -32,20 +31,16 @@ void RemoveBindingRanges(spirv_cross::CompilerHLSL& inCompiler, const spirv_cros
 
 } // namespace
 
-bool TranslateGlslToHlsl(const std::string& inGlsl,
-                         ShaderStage inStage,
-                         const std::string& inName,
-                         const HlslOptions& inOptions,
-                         std::string& outHlsl)
+bool TranslateGlslToHlsl(const cr::String& inGlsl, ShaderStage inStage, const cr::String& inName, const HlslOptions& inOptions, cr::String& outHlsl)
 {
-	std::vector<u32> spirv = CompileGlsl(inGlsl, inStage, inName);
+	cr::Array<u32> spirv = CompileGlsl(inGlsl, inStage, inName);
 	if (spirv.empty())
 	{
 		return false;
 	}
 	try
 	{
-		spirv_cross::CompilerHLSL compiler(std::move(spirv));
+		spirv_cross::CompilerHLSL compiler(cr::Move(spirv));
 		RemoveBindingRanges(compiler, compiler.get_shader_resources());
 
 		spirv_cross::CompilerGLSL::Options common = compiler.get_common_options();
@@ -60,7 +55,7 @@ bool TranslateGlslToHlsl(const std::string& inGlsl,
 		outHlsl = compiler.compile();
 		return true;
 	}
-	catch (const std::exception& e)
+	catch (const cr::Exception& e)
 	{
 		cr::LogError("HLSL translation of '{}' failed: {}", inName, e.what());
 		return false;

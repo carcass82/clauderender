@@ -1,7 +1,9 @@
 #include "cr/ThreadPool.h"
-#include "cr/Types.h"
 
-#include <algorithm>
+#include "cr/Types.h"
+#include "cr/base/Containers.h"
+#include "cr/base/Math.h"
+#include "cr/base/Thread.h"
 
 namespace cr
 {
@@ -10,11 +12,11 @@ ThreadPool::ThreadPool(unsigned inThreadCount)
 {
 	if (inThreadCount == 0)
 	{
-		inThreadCount = std::max(1u, std::thread::hardware_concurrency());
+		inThreadCount = cr::Max(1u, cr::HardwareThreadCount());
 	}
 	for (unsigned i = 1; i < inThreadCount; ++i) // the caller is the last thread
 	{
-		Workers.emplace_back([this](std::stop_token inStop) { WorkerLoop(inStop); });
+		Workers.emplace_back([this](cr::StopToken inStop) { WorkerLoop(inStop); });
 	}
 }
 
@@ -28,7 +30,7 @@ ThreadPool::~ThreadPool()
 	Workers.clear(); // joins
 }
 
-void ThreadPool::RunItems(const std::function<void(int)>& inFn)
+void ThreadPool::RunItems(const cr::Function<void(int)>& inFn)
 {
 	for (int i = Next.fetch_add(1); i < Count; i = Next.fetch_add(1))
 	{
@@ -36,14 +38,14 @@ void ThreadPool::RunItems(const std::function<void(int)>& inFn)
 	}
 }
 
-void ThreadPool::ParallelFor(int inCount, const std::function<void(int)>& inFn)
+void ThreadPool::ParallelFor(int inCount, const cr::Function<void(int)>& inFn)
 {
 	if (inCount <= 0)
 	{
 		return;
 	}
 	{
-		std::lock_guard lock(Mutex);
+		cr::LockGuard lock(Mutex);
 		Job = &inFn;
 		Count = inCount;
 		Next = 0;
@@ -53,19 +55,19 @@ void ThreadPool::ParallelFor(int inCount, const std::function<void(int)>& inFn)
 	Wake.notify_all();
 	RunItems(inFn);
 
-	std::unique_lock lock(Mutex);
+	cr::UniqueLock lock(Mutex);
 	Done.wait(lock, [this] { return Busy == 0; });
 	Job = nullptr;
 }
 
-void ThreadPool::WorkerLoop(std::stop_token inStop)
+void ThreadPool::WorkerLoop(cr::StopToken inStop)
 {
 	u64 seen = 0;
 	while (true)
 	{
-		const std::function<void(int)>* job = nullptr;
+		const cr::Function<void(int)>* job = nullptr;
 		{
-			std::unique_lock lock(Mutex);
+			cr::UniqueLock lock(Mutex);
 			if (!Wake.wait(lock, inStop, [&] { return Generation != seen; }))
 			{
 				return; // stop requested
@@ -74,7 +76,7 @@ void ThreadPool::WorkerLoop(std::stop_token inStop)
 			job = Job;
 		}
 		RunItems(*job);
-		std::lock_guard lock(Mutex);
+		cr::LockGuard lock(Mutex);
 		if (--Busy == 0)
 		{
 			Done.notify_one();

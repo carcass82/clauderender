@@ -1,8 +1,7 @@
 #pragma once
 
 #include "GlslCompiler.h"
-
-#include <string>
+#include <cr/base/String.h>
 
 // GLSL (the framework's shaders in shaders/glsl/) -> HLSL for the Direct3D render kernels.
 // Path: CompileGlsl (SPIR-V) -> SPIRV-Cross. The HLSL follows the framework's GL conventions:
@@ -19,8 +18,4 @@ struct HlslOptions
 };
 
 // Returns false (logged with `name`) if a stage cannot be translated.
-bool TranslateGlslToHlsl(const std::string& inGlsl,
-                         ShaderStage inStage,
-                         const std::string& inName,
-                         const HlslOptions& inOptions,
-                         std::string& outHlsl);
+bool TranslateGlslToHlsl(const cr::String& inGlsl, ShaderStage inStage, const cr::String& inName, const HlslOptions& inOptions, cr::String& outHlsl);

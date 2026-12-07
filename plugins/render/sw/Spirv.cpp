@@ -1,22 +1,17 @@
 #include "Spirv.h"
 #include <cr/Types.h>
+#include <cr/base/Containers.h>
+#include <cr/base/Math.h>
+#include <cr/base/MathTransform.h>
+#include <cr/base/MathTypes.h>
+#include <cr/base/Memory.h>
+#include <cr/base/String.h>
 
 #include "GlslCompiler.h"
 
 #define SPV_ENABLE_UTILITY_CODE
 #include <spirv/unified1/GLSL.std.450.h>
 #include <spirv/unified1/spirv.hpp>
-
-#include <glm/glm.hpp>
-#include <glm/gtc/packing.hpp>
-
-#include <algorithm>
-#include <array>
-#include <cmath>
-#include <cstring>
-#include <format>
-#include <limits>
-#include <unordered_map>
 
 namespace sw
 {
@@ -55,9 +50,9 @@ struct Type
 	u32 Count = 0;   // vector size, matrix columns, array length
 	bool IsSigned = false;
 	u32 Storage = 0; // pointer storage class
-	std::vector<u32> Members;
-	std::vector<u32> MemberScalar; // flattened offset of each struct member
-	u32 Dim = 0;                   // image
+	cr::Array<u32> Members;
+	cr::Array<u32> MemberScalar; // flattened offset of each struct member
+	u32 Dim = 0;                 // image
 	bool Arrayed = false;
 };
 
@@ -76,7 +71,7 @@ struct Deco
 	int BuiltIn = -1;
 	u32 ArrayStride = 0;
 	bool Flat = false, NoPerspective = false, Block = false, BufferBlock = false;
-	std::vector<MemberDeco> Members;
+	cr::Array<MemberDeco> Members;
 };
 
 // Where a pointer points. The per-lane value in the register is the dynamic part:
@@ -136,22 +131,22 @@ struct Phi
 };
 
 // Image sampling flags (Instr::m).
-constexpr u32 kSAMPLE_EXPLICIT_LOD = 1, kSAMPLE_GRAD = 2, kSAMPLE_BIAS = 4, kSAMPLE_DREF = 8, kSAMPLE_PROJ = 16,
-			  kSAMPLE_ARRAYED = 32, kSAMPLE_CUBE = 64;
+constexpr u32 kSAMPLE_EXPLICIT_LOD = 1, kSAMPLE_GRAD = 2, kSAMPLE_BIAS = 4, kSAMPLE_DREF = 8, kSAMPLE_PROJ = 16, kSAMPLE_ARRAYED = 32,
+			  kSAMPLE_CUBE = 64;
 
 } // namespace
 
 struct Program::Impl
 {
-	std::vector<Word> RegTemplate; // constants and static pointers filled in
+	cr::Array<Word> RegTemplate; // constants and static pointers filled in
 	u32 MemoryScalars = 0;
-	std::vector<Block> Blocks;
-	std::vector<Instr> Code;
-	std::vector<Phi> Phis;
-	std::vector<u32> Extra;
-	std::vector<std::pair<u32, u16>> Cases; // switch literal -> block
+	cr::Array<Block> Blocks;
+	cr::Array<Instr> Code;
+	cr::Array<Phi> Phis;
+	cr::Array<u32> Extra;
+	cr::Array<cr::Pair<u32, u16>> Cases; // switch literal -> block
 	// Variables with an initializer, set at the start of every run: (memory scalar, constant register, scalars).
-	std::vector<std::array<u32, 3>> Initializers;
+	cr::Array<cr::StaticArray<u32, 3>> Initializers;
 	u32 MaxPhiScalars = 0;
 };
 
@@ -164,14 +159,14 @@ namespace
 class Loader
 {
 public:
-	Loader(const std::vector<u32>& inWords, Program& inProgram)
+	Loader(const cr::Array<u32>& inWords, Program& inProgram)
 		: W(inWords)
 		, Prog(inProgram)
 		, ProgImpl(*inProgram.Data)
 	{
 	}
 
-	bool Load(std::string& outError)
+	bool Load(cr::String& outError)
 	{
 		if (W.size() < 5 || W[0] != spv::MagicNumber)
 		{
@@ -193,16 +188,16 @@ public:
 	}
 
 private:
-	bool Fail(std::string& outError, const std::string& inMessage)
+	bool Fail(cr::String& outError, const cr::String& inMessage)
 	{
 		outError = inMessage;
 		return false;
 	}
-	bool Error(std::string inMessage)
+	bool Error(cr::String inMessage)
 	{
 		if (ErrorText.empty())
 		{
-			ErrorText = std::move(inMessage);
+			ErrorText = cr::Move(inMessage);
 		}
 		return false;
 	}
@@ -234,15 +229,15 @@ private:
 				case spv::OpCapability:
 				{
 					const auto cap = spv::Capability(inOperands[1]);
-					if (cap == spv::CapabilityFloat64 || cap == spv::CapabilityInt64 || cap == spv::CapabilityFloat16
-				        || cap == spv::CapabilityInt16 || cap == spv::CapabilityInt8)
+					if (cap == spv::CapabilityFloat64 || cap == spv::CapabilityInt64 || cap == spv::CapabilityFloat16 || cap == spv::CapabilityInt16
+				        || cap == spv::CapabilityInt8)
 					{
-						ok = Error(std::format("unsupported capability {}", spv::CapabilityToString(cap)));
+						ok = Error(cr::FormatString("unsupported capability {}", spv::CapabilityToString(cap)));
 					}
 					break;
 				}
 				case spv::OpExtInstImport:
-					if (std::strcmp(reinterpret_cast<const char*>(&inOperands[2]), "GLSL.std.450") == 0)
+					if (cr::StrCompare(reinterpret_cast<const char*>(&inOperands[2]), "GLSL.std.450") == 0)
 					{
 						GlslSet = inOperands[1];
 					}
@@ -256,8 +251,7 @@ private:
 							ok = Error("only vertex and fragment shaders are supported");
 							break;
 						}
-						Prog.Stage = model == spv::ExecutionModelVertex ? Program::Stage::eVERTEX
-						                                                : Program::Stage::eFRAGMENT;
+						Prog.Stage = model == spv::ExecutionModelVertex ? Program::Stage::eVERTEX : Program::Stage::eFRAGMENT;
 						Entry = inOperands[2];
 					}
 					break;
@@ -340,7 +334,7 @@ private:
 	u32 AllocRegs(u32 inId, u32 inScalars)
 	{
 		u32 reg = u32(ProgImpl.RegTemplate.size());
-		ProgImpl.RegTemplate.resize(ProgImpl.RegTemplate.size() + usize(std::max(inScalars, 1u)) * kLANES, Word{.U = 0});
+		ProgImpl.RegTemplate.resize(ProgImpl.RegTemplate.size() + usize(cr::Max(inScalars, 1u)) * kLANES, Word{.U = 0});
 		RegMap[inId] = reg;
 		return reg;
 	}
@@ -352,7 +346,7 @@ private:
 		{
 			return it->second;
 		}
-		Error(std::format("use of undefined id %{}", inId));
+		Error(cr::FormatString("use of undefined id %{}", inId));
 		return 0;
 	}
 
@@ -406,10 +400,7 @@ private:
 					T(inOperands[1]) = {.Kind = Kind::eFLOAT, .Scalars = 1};
 					break;
 				case spv::OpTypeVector:
-					T(inOperands[1]) = {.Kind = Kind::eVECTOR,
-					                    .Scalars = inOperands[3],
-					                    .Element = inOperands[2],
-					                    .Count = inOperands[3]};
+					T(inOperands[1]) = {.Kind = Kind::eVECTOR, .Scalars = inOperands[3], .Element = inOperands[2], .Count = inOperands[3]};
 					break;
 				case spv::OpTypeMatrix:
 					T(inOperands[1]) = {.Kind = Kind::eMATRIX,
@@ -420,10 +411,7 @@ private:
 				case spv::OpTypeArray:
 				{
 					const u32 length = ConstantU32(inOperands[3]);
-					T(inOperands[1]) = {.Kind = Kind::eARRAY,
-					                    .Scalars = length * Scalars(inOperands[2]),
-					                    .Element = inOperands[2],
-					                    .Count = length};
+					T(inOperands[1]) = {.Kind = Kind::eARRAY, .Scalars = length * Scalars(inOperands[2]), .Element = inOperands[2], .Count = length};
 					break;
 				}
 				case spv::OpTypeRuntimeArray:
@@ -438,20 +426,14 @@ private:
 						t.MemberScalar.push_back(t.Scalars);
 						t.Scalars += Scalars(inOperands[i]);
 					}
-					T(inOperands[1]) = std::move(t);
+					T(inOperands[1]) = cr::Move(t);
 					break;
 				}
 				case spv::OpTypePointer:
-					T(inOperands[1]) = {.Kind = Kind::ePOINTER,
-					                    .Scalars = 1,
-					                    .Element = inOperands[3],
-					                    .Storage = inOperands[2]};
+					T(inOperands[1]) = {.Kind = Kind::ePOINTER, .Scalars = 1, .Element = inOperands[3], .Storage = inOperands[2]};
 					break;
 				case spv::OpTypeImage:
-					T(inOperands[1]) = {.Kind = Kind::eIMAGE,
-					                    .Scalars = 1,
-					                    .Dim = inOperands[3],
-					                    .Arrayed = inOperands[5] != 0};
+					T(inOperands[1]) = {.Kind = Kind::eIMAGE, .Scalars = 1, .Dim = inOperands[3], .Arrayed = inOperands[5] != 0};
 					break;
 				case spv::OpTypeSampledImage:
 				{
@@ -514,9 +496,8 @@ private:
 				default:
 					break;
 				}
-				if (spv::Op(inOp) == spv::OpConstant || inOp == spv::OpSpecConstant || inOp == spv::OpConstantTrue
-			        || inOp == spv::OpConstantFalse || inOp == spv::OpSpecConstantTrue
-			        || inOp == spv::OpSpecConstantFalse || inOp == spv::OpConstantNull || inOp == spv::OpUndef
+				if (spv::Op(inOp) == spv::OpConstant || inOp == spv::OpSpecConstant || inOp == spv::OpConstantTrue || inOp == spv::OpConstantFalse
+			        || inOp == spv::OpSpecConstantTrue || inOp == spv::OpSpecConstantFalse || inOp == spv::OpConstantNull || inOp == spv::OpUndef
 			        || inOp == spv::OpConstantComposite || inOp == spv::OpSpecConstantComposite)
 				{
 					TypeOf[inOperands[2]] = inOperands[1];
@@ -556,7 +537,7 @@ private:
 			const bool storageBuffer = storage == spv::StorageClassStorageBuffer || typeDeco.BufferBlock;
 			p.Space = storageBuffer ? Space::eSTORAGE : Space::eUNIFORM;
 			const int base = storageBuffer ? int(kSTORAGE_BUFFER_BINDING_BASE) : int(kUNIFORM_BINDING_BASE);
-			p.Buffer = u32(std::max(deco.Binding - base, 0));
+			p.Buffer = u32(cr::Max(deco.Binding - base, 0));
 			if (p.Buffer >= kMAX_BINDINGS)
 			{
 				Error("buffer binding out of range");
@@ -566,7 +547,7 @@ private:
 		case spv::StorageClassUniformConstant:
 		{
 			p.Space = Space::eBINDING;
-			p.Buffer = u32(std::max(deco.Binding - int(kTEXTURE_BINDING_BASE), 0));
+			p.Buffer = u32(cr::Max(deco.Binding - int(kTEXTURE_BINDING_BASE), 0));
 			u32 t = pointee;
 			while (T(t).Kind == Kind::eARRAY)
 			{
@@ -591,7 +572,7 @@ private:
 		default:
 		{ // Input, Output, Private, Function: invocation memory
 			const u32 base = ProgImpl.MemoryScalars;
-			ProgImpl.MemoryScalars += std::max(Scalars(pointee), 1u);
+			ProgImpl.MemoryScalars += cr::Max(Scalars(pointee), 1u);
 			SetConstant(reg, 0, base);
 			if (inOperands[0] >> 16 > 4)
 			{ // initializer
@@ -638,7 +619,7 @@ private:
 			case spv::BuiltInCullDistance:
 				break; // written but not used
 			default:
-				Error(std::format("unsupported builtin {}", spv::BuiltInToString(spv::BuiltIn(inWhich))));
+				Error(cr::FormatString("unsupported builtin {}", spv::BuiltInToString(spv::BuiltIn(inWhich))));
 			}
 		};
 		if (deco.BuiltIn >= 0)
@@ -672,8 +653,7 @@ private:
 	}
 
 	// Byte offsets of every scalar of `type` stored in a buffer (std140/std430 decorations).
-	void BufferPlan(
-		u32 inType, u32 inMatrixStride, bool inRowMajor, u32 inVectorStride, u32 inBase, std::vector<u32>& outPlan)
+	void BufferPlan(u32 inType, u32 inMatrixStride, bool inRowMajor, u32 inVectorStride, u32 inBase, cr::Array<u32>& outPlan)
 	{
 		const Type& t = T(inType);
 		switch (t.Kind)
@@ -722,7 +702,7 @@ private:
 		}
 	}
 
-	u32 PushExtra(std::initializer_list<u32> inValues)
+	u32 PushExtra(cr::InitList<u32> inValues)
 	{
 		u32 at = u32(ProgImpl.Extra.size());
 		ProgImpl.Extra.insert(ProgImpl.Extra.end(), inValues);
@@ -735,15 +715,15 @@ private:
 	struct RawBlock
 	{
 		u32 Label = 0;
-		std::vector<usize> Instructions; // word offsets, terminator last
+		cr::Array<usize> Instructions; // word offsets, terminator last
 		u32 Merge = 0, ContinueTarget = 0;
-		std::vector<u32> Successors;
+		cr::Array<u32> Successors;
 	};
 
 	bool Body()
 	{
 		// Collect the blocks of the entry point. Other functions must have been inlined.
-		std::vector<RawBlock> raw;
+		cr::Array<RawBlock> raw;
 		bool inEntry = false;
 		for (usize i = 5; i < W.size();)
 		{
@@ -811,17 +791,17 @@ private:
 
 		// Structured order: reverse post-order, visiting merge and continue blocks first so they come
 		// after the blocks of their construct. Lanes then always reconverge at merge blocks.
-		std::unordered_map<u32, usize> byLabel;
+		cr::HashMap<u32, usize> byLabel;
 		for (usize i = 0; i < raw.size(); ++i)
 		{
 			byLabel[raw[i].Label] = i;
 		}
-		std::vector<usize> postOrder;
-		std::vector<u8> visited(raw.size(), 0);
+		cr::Array<usize> postOrder;
+		cr::Array<u8> visited(raw.size(), 0);
 		auto visit = [&](auto&& inSelf, usize inB) -> void
 		{
 			visited[inB] = 1;
-			std::vector<u32> next;
+			cr::Array<u32> next;
 			if (raw[inB].Merge)
 			{
 				next.push_back(raw[inB].Merge);
@@ -849,7 +829,7 @@ private:
 		{
 			return Error("too many blocks");
 		}
-		std::vector<usize> order(postOrder.rbegin(), postOrder.rend());
+		cr::Array<usize> order(postOrder.rbegin(), postOrder.rend());
 		for (usize i = 0; i < order.size(); ++i)
 		{
 			BlockIndexMap[raw[order[i]].Label] = u16(i);
@@ -1019,7 +999,7 @@ private:
 			ins.B = p.Buffer;
 			if (p.Space == Space::eUNIFORM || p.Space == Space::eSTORAGE)
 			{
-				std::vector<u32> plan;
+				cr::Array<u32> plan;
 				BufferPlan(p.Pointee, p.MatrixStride, p.RowMajor, p.VectorStride, 0, plan);
 				ins.Extra = u32(ProgImpl.Extra.size());
 				ins.Count = u32(plan.size());
@@ -1308,7 +1288,7 @@ private:
 			return ExtInst(inOperands, inCount, ins);
 
 		default:
-			return Error(std::format("unsupported instruction {}", spv::OpToString(inOp)));
+			return Error(cr::FormatString("unsupported instruction {}", spv::OpToString(inOp)));
 		}
 		ProgImpl.Code.push_back(ins);
 		return ErrorText.empty();
@@ -1319,7 +1299,7 @@ private:
 		auto it = Pointers.find(inId);
 		if (it == Pointers.end())
 		{
-			Error(std::format("unknown pointer %{}", inId));
+			Error(cr::FormatString("unknown pointer %{}", inId));
 			static Pointer none;
 			return none;
 		}
@@ -1333,10 +1313,7 @@ private:
 		Pointer p = PointerOf(inOperands[3]);
 		const bool memory = p.Space == Space::eMEMORY || p.Space == Space::eBINDING;
 		u32 current = p.Pointee, staticOffset = 0;
-		Instr ins{.Op = spv::OpAccessChain,
-		          .Dst = Reg(id),
-		          .A = Reg(inOperands[3]),
-		          .Extra = u32(ProgImpl.Extra.size())};
+		Instr ins{.Op = spv::OpAccessChain, .Dst = Reg(id), .A = Reg(inOperands[3]), .Extra = u32(ProgImpl.Extra.size())};
 		for (u32 k = 4; k < inCount; ++k)
 		{
 			const Type& t = T(current);
@@ -1414,11 +1391,9 @@ private:
 	bool ImageSample(spv::Op inOp, const u32* inOperands, u32 inCount, Instr& outInstr)
 	{
 		const bool dref = inOp == spv::OpImageSampleDrefImplicitLod || inOp == spv::OpImageSampleDrefExplicitLod
-		                  || inOp == spv::OpImageSampleProjDrefImplicitLod
-		                  || inOp == spv::OpImageSampleProjDrefExplicitLod;
+		                  || inOp == spv::OpImageSampleProjDrefImplicitLod || inOp == spv::OpImageSampleProjDrefExplicitLod;
 		const bool proj = inOp == spv::OpImageSampleProjImplicitLod || inOp == spv::OpImageSampleProjExplicitLod
-		                  || inOp == spv::OpImageSampleProjDrefImplicitLod
-		                  || inOp == spv::OpImageSampleProjDrefExplicitLod;
+		                  || inOp == spv::OpImageSampleProjDrefImplicitLod || inOp == spv::OpImageSampleProjDrefExplicitLod;
 		const Type& image = T(TypeOf[inOperands[3]]);
 		outInstr.Op = spv::OpImageSampleImplicitLod; // one implementation, flags below
 		outInstr.A = Reg(inOperands[3]);
@@ -1428,8 +1403,7 @@ private:
 		             | (image.Dim == spv::DimCube ? kSAMPLE_CUBE : 0);
 		// Cube maps: explicit LOD only (no derivative-based level selection yet).
 		if (image.Dim == spv::DimCube
-		    && (inOp != spv::OpImageSampleExplicitLod || image.Arrayed || inCount <= 5
-		        || (inOperands[5] & spv::ImageOperandsGradMask)))
+		    && (inOp != spv::OpImageSampleExplicitLod || image.Arrayed || inCount <= 5 || (inOperands[5] & spv::ImageOperandsGradMask)))
 		{
 			return Error("cube maps support only textureLod on samplerCube");
 		}
@@ -1556,22 +1530,22 @@ private:
 		case GLSLstd450UnpackUnorm4x8:
 			break;
 		default:
-			return Error(std::format("unsupported GLSL.std.450 instruction {}", glsl));
+			return Error(cr::FormatString("unsupported GLSL.std.450 instruction {}", glsl));
 		}
 		ProgImpl.Code.push_back(outInstr);
 		return ErrorText.empty();
 	}
 
-	const std::vector<u32>& W;
+	const cr::Array<u32>& W;
 	Program& Prog;
 	Program::Impl& ProgImpl;
-	std::string ErrorText;
+	cr::String ErrorText;
 	u32 Entry = 0, GlslSet = kNONE;
-	std::unordered_map<u32, Type> Types;
-	std::unordered_map<u32, Deco> Decos;
-	std::unordered_map<u32, u32> RegMap, TypeOf, Constants;
-	std::unordered_map<u32, Pointer> Pointers;
-	std::unordered_map<u32, u16> BlockIndexMap;
+	cr::HashMap<u32, Type> Types;
+	cr::HashMap<u32, Deco> Decos;
+	cr::HashMap<u32, u32> RegMap, TypeOf, Constants;
+	cr::HashMap<u32, Pointer> Pointers;
+	cr::HashMap<u32, u16> BlockIndexMap;
 };
 
 // ------------------------------------------------------------------------------------------------
@@ -1602,11 +1576,11 @@ i32 FloatToInt(float inF)
 	}
 	if (inF >= 2147483647.0f)
 	{
-		return std::numeric_limits<i32>::max();
+		return cr::MaxValue<i32>();
 	}
 	if (inF <= -2147483648.0f)
 	{
-		return std::numeric_limits<i32>::min();
+		return cr::Lowest<i32>();
 	}
 	return i32(inF);
 }
@@ -1619,7 +1593,7 @@ u32 FloatToUint(float inF)
 	}
 	if (inF >= 4294967295.0f)
 	{
-		return std::numeric_limits<u32>::max();
+		return cr::MaxValue<u32>();
 	}
 	return u32(inF);
 }
@@ -1631,10 +1605,10 @@ float Sign(float inX)
 
 } // namespace
 
-std::shared_ptr<Program> Program::Load(const std::vector<u32>& inSpirv, std::string& outError)
+cr::SharedPtr<Program> Program::Load(const cr::Array<u32>& inSpirv, cr::String& outError)
 {
-	auto program = std::make_shared<Program>();
-	program->Data = std::make_shared<Impl>();
+	auto program = cr::MakeShared<Program>();
+	program->Data = cr::MakeShared<Impl>();
 	Loader loader(inSpirv, *program);
 	if (!loader.Load(outError))
 	{
@@ -1643,8 +1617,8 @@ std::shared_ptr<Program> Program::Load(const std::vector<u32>& inSpirv, std::str
 	return program;
 }
 
-Invocation::Invocation(std::shared_ptr<const Program> inProgram)
-	: Source(std::move(inProgram))
+Invocation::Invocation(cr::SharedPtr<const Program> inProgram)
+	: Source(cr::Move(inProgram))
 {
 	Regs = Source->Data->RegTemplate;
 	MemoryWords.assign(usize(Source->Data->MemoryScalars) * kLANES, Word{.U = 0});
@@ -1690,7 +1664,7 @@ u32 Invocation::Run(const Resources& inRes, u32 inLaneMask)
 		u16 b = kDONE;
 		for (int l = 0; l < kLANES; ++l)
 		{
-			b = std::min(b, block[l]);
+			b = cr::Min(b, block[l]);
 		}
 		if (b == kDONE)
 		{
@@ -1774,8 +1748,7 @@ u32 Invocation::Run(const Resources& inRes, u32 inLaneMask)
 				case Space::eUNIFORM:
 				case Space::eSTORAGE:
 				{
-					const Resources::Buffer& buf = Space(in.M) == Space::eUNIFORM ? inRes.Uniforms[in.B]
-					                                                              : inRes.Storage[in.B];
+					const Resources::Buffer& buf = Space(in.M) == Space::eUNIFORM ? inRes.Uniforms[in.B] : inRes.Storage[in.B];
 					LANES
 					{
 						const u32 base = R[a + l].U;
@@ -1785,7 +1758,7 @@ u32 Invocation::Run(const Resources& inRes, u32 inLaneMask)
 							Word v{.U = 0};
 							if (buf.Data && at + 4 <= buf.Size)
 							{
-								std::memcpy(&v, buf.Data + at, 4);
+								cr::MemCopy(&v, buf.Data + at, 4);
 							}
 							V(d, s) = v;
 						}
@@ -1824,7 +1797,7 @@ u32 Invocation::Run(const Resources& inRes, u32 inLaneMask)
 				}
 				break;
 			case spv::OpCopyObject:
-				LANES for (u32 s = 0; s < std::max(n, 1u); ++s) V(d, s) = V(a, s);
+				LANES for (u32 s = 0; s < cr::Max(n, 1u); ++s) V(d, s) = V(a, s);
 				break;
 
 			// --- composites ---
@@ -1886,8 +1859,7 @@ u32 Invocation::Run(const Resources& inRes, u32 inLaneMask)
 			case spv::OpTranspose:
 			{ // result: rows = in.m (source columns), columns = n / rows
 				const u32 rows = in.M, cols = n / rows;
-				LANES for (u32 col = 0; col < cols; ++col) for (u32 r = 0; r < rows; ++r)
-					V(d, col * rows + r) = V(a, r * cols + col);
+				LANES for (u32 col = 0; col < cols; ++col) for (u32 r = 0; r < rows; ++r) V(d, col * rows + r) = V(a, r * cols + col);
 				break;
 			}
 			case spv::OpSelect:
@@ -1915,9 +1887,9 @@ u32 Invocation::Run(const Resources& inRes, u32 inLaneMask)
 				UNARY(OpUConvert, x)
 				UNARY(OpSConvert, x)
 				UNARY(OpFConvert, x)
-				UNARY(OpQuantizeToF16, F(glm::unpackHalf1x16(glm::packHalf1x16(x.F))))
-				UNARY(OpIsNan, B(std::isnan(x.F)))
-				UNARY(OpIsInf, B(std::isinf(x.F)))
+				UNARY(OpQuantizeToF16, F(cr::UnpackHalf(cr::PackHalf(x.F))))
+				UNARY(OpIsNan, B(cr::IsNan(x.F)))
+				UNARY(OpIsInf, B(cr::IsInf(x.F)))
 #undef UNARY
 			case spv::OpAny:
 				LANES
@@ -1965,7 +1937,7 @@ u32 Invocation::Run(const Resources& inRes, u32 inLaneMask)
 					LANES
 					{
 						const float ddx = v[(l & 2) | 1] - v[l & 2], ddy = v[2 | (l & 1)] - v[l & 1];
-						V(d, s) = F(!fragment ? 0.0f : width ? std::abs(ddx) + std::abs(ddy) : dx ? ddx : ddy);
+						V(d, s) = F(!fragment ? 0.0f : width ? cr::Abs(ddx) + cr::Abs(ddy) : dx ? ddx : ddy);
 					}
 				}
 				break;
@@ -1984,12 +1956,12 @@ u32 Invocation::Run(const Resources& inRes, u32 inLaneMask)
 				BINARY(OpFSub, F(x.F - y.F))
 				BINARY(OpFMul, F(x.F * y.F))
 				BINARY(OpFDiv, F(x.F / y.F))
-				BINARY(OpFMod, F(x.F - y.F * std::floor(x.F / y.F)))
-				BINARY(OpFRem, F(std::fmod(x.F, y.F)))
+				BINARY(OpFMod, F(x.F - y.F * cr::Floor(x.F / y.F)))
+				BINARY(OpFRem, F(cr::FMod(x.F, y.F)))
 				BINARY(OpIAdd, U(x.U + y.U))
 				BINARY(OpISub, U(x.U - y.U))
 				BINARY(OpIMul, U(x.U * y.U))
-				BINARY(OpSDiv, I(y.I == 0 || (y.I == -1 && x.I == std::numeric_limits<i32>::min()) ? 0 : x.I / y.I))
+				BINARY(OpSDiv, I(y.I == 0 || (y.I == -1 && x.I == cr::Lowest<i32>()) ? 0 : x.I / y.I))
 				BINARY(OpUDiv, U(y.U == 0 ? 0 : x.U / y.U))
 				BINARY(OpSRem, I(y.I == 0 || y.I == -1 ? 0 : x.I % y.I))
 				BINARY(OpSMod, I(y.I == 0 || y.I == -1 ? 0 : ((x.I % y.I) + y.I) % y.I))
@@ -2015,7 +1987,7 @@ u32 Invocation::Run(const Resources& inRes, u32 inLaneMask)
 				BINARY(OpUGreaterThan, B(x.U > y.U))
 				BINARY(OpUGreaterThanEqual, B(x.U >= y.U))
 				BINARY(OpFOrdEqual, B(x.F == y.F))
-				BINARY(OpFOrdNotEqual, B(x.F != y.F && !std::isnan(x.F) && !std::isnan(y.F)))
+				BINARY(OpFOrdNotEqual, B(x.F != y.F && !cr::IsNan(x.F) && !cr::IsNan(y.F)))
 				BINARY(OpFOrdLessThan, B(x.F < y.F))
 				BINARY(OpFOrdLessThanEqual, B(x.F <= y.F))
 				BINARY(OpFOrdGreaterThan, B(x.F > y.F))
@@ -2127,12 +2099,10 @@ u32 Invocation::Run(const Resources& inRes, u32 inLaneMask)
 					{
 						const u32 slot = R[a + l].U;
 						const SwTexture* tex = slot < kMAX_BINDINGS ? inRes.Textures[slot] : nullptr;
-						glm::vec4 result(0.0f, 0.0f, 0.0f, 1.0f);
+						cr::Float4 result(0.0f, 0.0f, 0.0f, 1.0f);
 						if (tex && tex->Layers == 6)
 						{
-							result = SampleCube(*tex,
-							                    {R[bb + l].F, R[bb + kLANES + l].F, R[bb + 2 * kLANES + l].F},
-							                    R[lodReg + l].F);
+							result = SampleCube(*tex, {R[bb + l].F, R[bb + kLANES + l].F, R[bb + 2 * kLANES + l].F}, R[lodReg + l].F);
 						}
 						for (u32 s = 0; s < n; ++s)
 						{
@@ -2142,7 +2112,7 @@ u32 Invocation::Run(const Resources& inRes, u32 inLaneMask)
 					break;
 				}
 				// Coordinates of all lanes (derivatives need the whole quad).
-				glm::vec2 uv[kLANES];
+				cr::Float2 uv[kLANES];
 				float layer[kLANES], ref[kLANES];
 				for (int l = 0; l < kLANES; ++l)
 				{
@@ -2161,10 +2131,10 @@ u32 Invocation::Run(const Resources& inRes, u32 inLaneMask)
 					const u32 slot = R[a + l].U;
 					const SwTexture* tex = slot < kMAX_BINDINGS ? inRes.Textures[slot] : nullptr;
 					const SwSampler* smp = slot < kMAX_BINDINGS ? inRes.Samplers[slot] : nullptr;
-					glm::vec4 result(0.0f, 0.0f, 0.0f, 1.0f);
+					cr::Float4 result(0.0f, 0.0f, 0.0f, 1.0f);
 					if (tex && smp)
 					{
-						glm::vec2 ddx(0.0f), ddy(0.0f);
+						cr::Float2 ddx(0.0f), ddy(0.0f);
 						if (in.M & kSAMPLE_GRAD)
 						{
 							ddx = {R[gradX + l].F, R[gradX + kLANES + l].F};
@@ -2177,18 +2147,10 @@ u32 Invocation::Run(const Resources& inRes, u32 inLaneMask)
 						}
 						const bool explicitLod = in.M & kSAMPLE_EXPLICIT_LOD;
 						const float lod = explicitLod ? R[lodReg + l].F : 0.0f;
-						const int layerIndex = int(std::floor(layer[l] + 0.5f));
+						const int layerIndex = int(cr::Floor(layer[l] + 0.5f));
 						if (dref)
 						{
-							result.x = SampleCompare(*tex,
-							                         *smp,
-							                         uv[l],
-							                         layerIndex,
-							                         ref[l],
-							                         ddx,
-							                         ddy,
-							                         explicitLod || !fragment,
-							                         lod);
+							result.x = SampleCompare(*tex, *smp, uv[l], layerIndex, ref[l], ddx, ddy, explicitLod || !fragment, lod);
 						}
 						else if (explicitLod || (!fragment && !(in.M & kSAMPLE_GRAD)))
 						{
@@ -2212,14 +2174,14 @@ u32 Invocation::Run(const Resources& inRes, u32 inLaneMask)
 				{
 					const u32 slot = R[a + l].U;
 					const SwTexture* tex = slot < kMAX_BINDINGS ? inRes.Textures[slot] : nullptr;
-					glm::vec4 result(0.0f, 0.0f, 0.0f, 1.0f);
+					cr::Float4 result(0.0f, 0.0f, 0.0f, 1.0f);
 					if (tex)
 					{
 						const int mip = c == kNONE ? 0 : R[c + l].I;
 						const int x = R[bb + l].I, y = R[bb + kLANES + l].I;
 						const int layer = (in.M & kSAMPLE_ARRAYED) ? R[bb + 2 * kLANES + l].I : 0;
-						if (mip >= 0 && mip < tex->Mips && x >= 0 && y >= 0 && x < tex->Width(mip)
-						    && y < tex->Height(mip) && layer >= 0 && layer < tex->Layers)
+						if (mip >= 0 && mip < tex->Mips && x >= 0 && y >= 0 && x < tex->Width(mip) && y < tex->Height(mip) && layer >= 0
+						    && layer < tex->Layers)
 						{
 							result = tex->Fetch(mip, layer, x, y);
 						}
@@ -2294,61 +2256,61 @@ u32 Invocation::Run(const Resources& inRes, u32 inLaneMask)
 		break;
 				switch (in.Op - kEXT_BASE)
 				{
-					EXT1(Round, F(std::round(x.F)))
-					EXT1(RoundEven, F(std::nearbyint(x.F)))
-					EXT1(Trunc, F(std::trunc(x.F)))
-					EXT1(FAbs, F(std::abs(x.F)))
+					EXT1(Round, F(cr::Round(x.F)))
+					EXT1(RoundEven, F(cr::NearbyInt(x.F)))
+					EXT1(Trunc, F(cr::Trunc(x.F)))
+					EXT1(FAbs, F(cr::Abs(x.F)))
 					EXT1(SAbs, I(x.I < 0 ? i32(0u - x.U) : x.I))
 					EXT1(FSign, F(Sign(x.F)))
 					EXT1(SSign, I(x.I > 0 ? 1 : x.I < 0 ? -1 : 0))
-					EXT1(Floor, F(std::floor(x.F)))
-					EXT1(Ceil, F(std::ceil(x.F)))
-					EXT1(Fract, F(x.F - std::floor(x.F)))
-					EXT1(Radians, F(glm::radians(x.F)))
-					EXT1(Degrees, F(glm::degrees(x.F)))
-					EXT1(Sin, F(std::sin(x.F)))
-					EXT1(Cos, F(std::cos(x.F)))
-					EXT1(Tan, F(std::tan(x.F)))
-					EXT1(Asin, F(std::asin(x.F)))
-					EXT1(Acos, F(std::acos(x.F)))
-					EXT1(Atan, F(std::atan(x.F)))
-					EXT1(Sinh, F(std::sinh(x.F)))
-					EXT1(Cosh, F(std::cosh(x.F)))
-					EXT1(Tanh, F(std::tanh(x.F)))
-					EXT1(Asinh, F(std::asinh(x.F)))
-					EXT1(Acosh, F(std::acosh(x.F)))
-					EXT1(Atanh, F(std::atanh(x.F)))
-					EXT2(Atan2, F(std::atan2(x.F, y.F)))
-					EXT2(Pow, F(std::pow(x.F, y.F)))
-					EXT1(Exp, F(std::exp(x.F)))
-					EXT1(Log, F(std::log(x.F)))
-					EXT1(Exp2, F(std::exp2(x.F)))
-					EXT1(Log2, F(std::log2(x.F)))
-					EXT1(Sqrt, F(std::sqrt(x.F)))
-					EXT1(InverseSqrt, F(1.0f / std::sqrt(x.F)))
-					EXT2(FMin, F(std::min(x.F, y.F)))
-					EXT2(UMin, U(std::min(x.U, y.U)))
-					EXT2(SMin, I(std::min(x.I, y.I)))
-					EXT2(FMax, F(std::max(x.F, y.F)))
-					EXT2(UMax, U(std::max(x.U, y.U)))
-					EXT2(SMax, I(std::max(x.I, y.I)))
-					EXT2(NMin, F(std::fmin(x.F, y.F)))
-					EXT2(NMax, F(std::fmax(x.F, y.F)))
-					EXT3(FClamp, F(std::min(std::max(x.F, y.F), z.F)))
-					EXT3(NClamp, F(std::fmin(std::fmax(x.F, y.F), z.F)))
-					EXT3(UClamp, U(std::min(std::max(x.U, y.U), z.U)))
-					EXT3(SClamp, I(std::min(std::max(x.I, y.I), z.I)))
+					EXT1(Floor, F(cr::Floor(x.F)))
+					EXT1(Ceil, F(cr::Ceil(x.F)))
+					EXT1(Fract, F(x.F - cr::Floor(x.F)))
+					EXT1(Radians, F(cr::Radians(x.F)))
+					EXT1(Degrees, F(cr::Degrees(x.F)))
+					EXT1(Sin, F(cr::Sin(x.F)))
+					EXT1(Cos, F(cr::Cos(x.F)))
+					EXT1(Tan, F(cr::Tan(x.F)))
+					EXT1(Asin, F(cr::Asin(x.F)))
+					EXT1(Acos, F(cr::Acos(x.F)))
+					EXT1(Atan, F(cr::Atan(x.F)))
+					EXT1(Sinh, F(cr::Sinh(x.F)))
+					EXT1(Cosh, F(cr::Cosh(x.F)))
+					EXT1(Tanh, F(cr::Tanh(x.F)))
+					EXT1(Asinh, F(cr::Asinh(x.F)))
+					EXT1(Acosh, F(cr::Acosh(x.F)))
+					EXT1(Atanh, F(cr::Atanh(x.F)))
+					EXT2(Atan2, F(cr::Atan2(x.F, y.F)))
+					EXT2(Pow, F(cr::Pow(x.F, y.F)))
+					EXT1(Exp, F(cr::Exp(x.F)))
+					EXT1(Log, F(cr::Log(x.F)))
+					EXT1(Exp2, F(cr::Exp2(x.F)))
+					EXT1(Log2, F(cr::Log2(x.F)))
+					EXT1(Sqrt, F(cr::Sqrt(x.F)))
+					EXT1(InverseSqrt, F(1.0f / cr::Sqrt(x.F)))
+					EXT2(FMin, F(cr::Min(x.F, y.F)))
+					EXT2(UMin, U(cr::Min(x.U, y.U)))
+					EXT2(SMin, I(cr::Min(x.I, y.I)))
+					EXT2(FMax, F(cr::Max(x.F, y.F)))
+					EXT2(UMax, U(cr::Max(x.U, y.U)))
+					EXT2(SMax, I(cr::Max(x.I, y.I)))
+					EXT2(NMin, F(cr::FMin(x.F, y.F)))
+					EXT2(NMax, F(cr::FMax(x.F, y.F)))
+					EXT3(FClamp, F(cr::Min(cr::Max(x.F, y.F), z.F)))
+					EXT3(NClamp, F(cr::FMin(cr::FMax(x.F, y.F), z.F)))
+					EXT3(UClamp, U(cr::Min(cr::Max(x.U, y.U), z.U)))
+					EXT3(SClamp, I(cr::Min(cr::Max(x.I, y.I), z.I)))
 					EXT3(FMix, F(x.F * (1.0f - z.F) + y.F * z.F))
 					EXT2(Step, F(y.F < x.F ? 0.0f : 1.0f))
 					EXT3(SmoothStep,
 					     F(
 							 [&]
 							 {
-								 float t = std::clamp((z.F - x.F) / (y.F - x.F), 0.0f, 1.0f);
+								 float t = cr::Clamp((z.F - x.F) / (y.F - x.F), 0.0f, 1.0f);
 								 return t * t * (3.0f - 2.0f * t);
 							 }()))
 					EXT3(Fma, F(x.F * y.F + z.F))
-					EXT2(Ldexp, F(std::ldexp(x.F, y.I)))
+					EXT2(Ldexp, F(cr::LdExp(x.F, y.I)))
 				case GLSLstd450Length:
 					LANES
 					{
@@ -2357,7 +2319,7 @@ u32 Invocation::Run(const Resources& inRes, u32 inLaneMask)
 						{
 							sum += V(a, s).F * V(a, s).F;
 						}
-						V(d, 0) = F(std::sqrt(sum));
+						V(d, 0) = F(cr::Sqrt(sum));
 					}
 					break;
 				case GLSLstd450Distance:
@@ -2369,7 +2331,7 @@ u32 Invocation::Run(const Resources& inRes, u32 inLaneMask)
 							const float t = V(a, s).F - V(bb, s).F;
 							sum += t * t;
 						}
-						V(d, 0) = F(std::sqrt(sum));
+						V(d, 0) = F(cr::Sqrt(sum));
 					}
 					break;
 				case GLSLstd450Normalize:
@@ -2380,7 +2342,7 @@ u32 Invocation::Run(const Resources& inRes, u32 inLaneMask)
 						{
 							sum += V(a, s).F * V(a, s).F;
 						}
-						const float inv = 1.0f / std::sqrt(sum);
+						const float inv = 1.0f / cr::Sqrt(sum);
 						for (u32 s = 0; s < n; ++s)
 						{
 							V(d, s) = F(V(a, s).F * inv);
@@ -2390,8 +2352,8 @@ u32 Invocation::Run(const Resources& inRes, u32 inLaneMask)
 				case GLSLstd450Cross:
 					LANES
 					{
-						const glm::vec3 x(V(a, 0).F, V(a, 1).F, V(a, 2).F), y(V(bb, 0).F, V(bb, 1).F, V(bb, 2).F);
-						const glm::vec3 r = glm::cross(x, y);
+						const cr::Float3 x(V(a, 0).F, V(a, 1).F, V(a, 2).F), y(V(bb, 0).F, V(bb, 1).F, V(bb, 2).F);
+						const cr::Float3 r = cr::Cross(x, y);
 						for (int s = 0; s < 3; ++s)
 						{
 							V(d, s) = F(r[s]);
@@ -2438,19 +2400,18 @@ u32 Invocation::Run(const Resources& inRes, u32 inLaneMask)
 						const float k = 1.0f - eta * eta * (1.0f - dot * dot);
 						for (u32 s = 0; s < n; ++s)
 						{
-							V(d, s) = F(k < 0.0f ? 0.0f : eta * V(a, s).F - (eta * dot + std::sqrt(k)) * V(bb, s).F);
+							V(d, s) = F(k < 0.0f ? 0.0f : eta * V(a, s).F - (eta * dot + cr::Sqrt(k)) * V(bb, s).F);
 						}
 					}
 					break;
 				case GLSLstd450Determinant:
 				case GLSLstd450MatrixInverse:
 				{
-					const u32 size = in.Op - kEXT_BASE == GLSLstd450Determinant
-					                     ? u32(std::lround(std::sqrt(double(in.M))))
-					                     : u32(std::lround(std::sqrt(double(n))));
+					const u32 size = in.Op - kEXT_BASE == GLSLstd450Determinant ? u32(cr::LRound(cr::Sqrt(double(in.M))))
+					                                                            : u32(cr::LRound(cr::Sqrt(double(n))));
 					LANES
 					{
-						glm::mat4 m(1.0f);
+						cr::Float4x4 m(1.0f);
 						for (u32 col = 0; col < size; ++col)
 						{
 							for (u32 row = 0; row < size; ++row)
@@ -2460,15 +2421,15 @@ u32 Invocation::Run(const Resources& inRes, u32 inLaneMask)
 						}
 						if (in.Op - kEXT_BASE == GLSLstd450Determinant)
 						{
-							V(d, 0) = F(size == 2   ? glm::determinant(glm::mat2(m))
-							            : size == 3 ? glm::determinant(glm::mat3(m))
-							                        : glm::determinant(m));
+							V(d, 0) = F(size == 2   ? cr::Determinant(cr::Float2x2(m))
+							            : size == 3 ? cr::Determinant(cr::Float3x3(m))
+							                        : cr::Determinant(m));
 						}
 						else
 						{
-							glm::mat4 inv = size == 2   ? glm::mat4(glm::inverse(glm::mat2(m)))
-							                : size == 3 ? glm::mat4(glm::inverse(glm::mat3(m)))
-							                            : glm::inverse(m);
+							cr::Float4x4 inv = size == 2   ? cr::Float4x4(cr::Inverse(cr::Float2x2(m)))
+							                   : size == 3 ? cr::Float4x4(cr::Inverse(cr::Float3x3(m)))
+							                               : cr::Inverse(m);
 							for (u32 col = 0; col < size; ++col)
 							{
 								for (u32 row = 0; row < size; ++row)
@@ -2481,23 +2442,23 @@ u32 Invocation::Run(const Resources& inRes, u32 inLaneMask)
 					break;
 				}
 				case GLSLstd450PackHalf2x16:
-					LANES V(d, 0) = U(glm::packHalf2x16({V(a, 0).F, V(a, 1).F}));
+					LANES V(d, 0) = U(cr::PackHalf2({V(a, 0).F, V(a, 1).F}));
 					break;
 				case GLSLstd450UnpackHalf2x16:
 					LANES
 					{
-						const glm::vec2 v = glm::unpackHalf2x16(V(a, 0).U);
+						const cr::Float2 v = cr::UnpackHalf2(V(a, 0).U);
 						V(d, 0) = F(v.x);
 						V(d, 1) = F(v.y);
 					}
 					break;
 				case GLSLstd450PackUnorm4x8:
-					LANES V(d, 0) = U(glm::packUnorm4x8({V(a, 0).F, V(a, 1).F, V(a, 2).F, V(a, 3).F}));
+					LANES V(d, 0) = U(cr::PackUnorm8x4({V(a, 0).F, V(a, 1).F, V(a, 2).F, V(a, 3).F}));
 					break;
 				case GLSLstd450UnpackUnorm4x8:
 					LANES
 					{
-						const glm::vec4 v = glm::unpackUnorm4x8(V(a, 0).U);
+						const cr::Float4 v = cr::UnpackUnorm8x4(V(a, 0).U);
 						for (int s = 0; s < 4; ++s)
 						{
 							V(d, s) = F(v[s]);

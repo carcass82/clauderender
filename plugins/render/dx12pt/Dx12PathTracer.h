@@ -5,12 +5,11 @@
 #include <cr/RendererOnlyDevice.h>
 #include <cr/Types.h>
 #include <cr/Window.h>
+#include <cr/base/Containers.h>
+#include <cr/base/String.h>
 
 #include <d3d12.h>
 #include <wrl/client.h>
-
-#include <array>
-#include <cstdint>
 
 // What the renderer needs from the device (owned by Dx12PtDevice, which outlives the renderer).
 struct Dx12PtContext
@@ -32,7 +31,7 @@ public:
 	bool Init() override;
 	void SetScene(const cr::Scene& inScene) override;
 	void Render(const cr::Camera& inCamera) override;
-	std::string Status() const override;
+	cr::String Status() const override;
 
 private:
 	template<typename T>
@@ -65,8 +64,7 @@ private:
 	bool UploadBuffer(ComPtr<ID3D12Resource>& outBuffer, const void* inData, UINT64 inSize);
 	template<typename Record>
 	bool Submit(Record&& inRecord); // records, executes and waits
-	bool BuildAccel(ComPtr<ID3D12Resource>& outAccel,
-	                const D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_INPUTS& inInputs);
+	bool BuildAccel(ComPtr<ID3D12Resource>& outAccel, const D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_INPUTS& inInputs);
 	bool CreatePipeline();
 
 	const Dx12PtContext& Context;
@@ -83,7 +81,7 @@ private:
 	ComPtr<ID3D12Resource> ShaderTable;
 
 	cr::PtScene Scene;
-	std::array<ComPtr<ID3D12Resource>, kSLOT_COUNT> Buffers;
+	cr::StaticArray<ComPtr<ID3D12Resource>, kSLOT_COUNT> Buffers;
 	ComPtr<ID3D12Resource> Accum, Pixels, Readback; // accumulation, packed output, host copy
 	ComPtr<ID3D12Resource> Blas, Tlas;
 	UINT64 LightCapacity = 0;

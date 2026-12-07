@@ -6,10 +6,10 @@
 
 #include <cr/Plugin.h>
 #include <cr/Types.h>
+#include <cr/base/Memory.h>
+#include <cr/base/String.h>
 
 #include <dxgi1_6.h>
-
-#include <string>
 
 namespace
 {
@@ -17,10 +17,10 @@ namespace
 using namespace cr;
 using Microsoft::WRL::ComPtr;
 
-std::string Narrow(const wchar_t* inText)
+cr::String Narrow(const wchar_t* inText)
 {
 	const int size = WideCharToMultiByte(CP_UTF8, 0, inText, -1, nullptr, 0, nullptr, nullptr);
-	std::string out(size > 1 ? usize(size) - 1 : 0, '\0');
+	cr::String out(size > 1 ? usize(size) - 1 : 0, '\0');
 	if (size > 1)
 	{
 		WideCharToMultiByte(CP_UTF8, 0, inText, -1, out.data(), size, nullptr, nullptr);
@@ -29,7 +29,7 @@ std::string Narrow(const wchar_t* inText)
 }
 
 // Empty string if the adapter can run this kernel, otherwise the reason it cannot.
-std::string CheckAdapter(IDXGIAdapter1* inAdapter)
+cr::String CheckAdapter(IDXGIAdapter1* inAdapter)
 {
 	DXGI_ADAPTER_DESC1 desc{};
 	inAdapter->GetDesc1(&desc);
@@ -43,20 +43,17 @@ std::string CheckAdapter(IDXGIAdapter1* inAdapter)
 		return "no Direct3D 12 (feature level 12_0)";
 	}
 	D3D12_FEATURE_DATA_D3D12_OPTIONS5 rt{};
-	if (FAILED(device->CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS5, &rt, sizeof(rt)))
-	    || rt.RaytracingTier < D3D12_RAYTRACING_TIER_1_0)
+	if (FAILED(device->CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS5, &rt, sizeof(rt))) || rt.RaytracingTier < D3D12_RAYTRACING_TIER_1_0)
 	{
 		return "no DXR ray tracing";
 	}
 	D3D12_FEATURE_DATA_D3D12_OPTIONS1 options1{};
-	if (FAILED(device->CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS1, &options1, sizeof(options1)))
-	    || !options1.Int64ShaderOps)
+	if (FAILED(device->CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS1, &options1, sizeof(options1))) || !options1.Int64ShaderOps)
 	{
 		return "missing 64-bit shader integers";
 	}
 	D3D12_FEATURE_DATA_SHADER_MODEL model{D3D_SHADER_MODEL_6_3};
-	if (FAILED(device->CheckFeatureSupport(D3D12_FEATURE_SHADER_MODEL, &model, sizeof(model)))
-	    || model.HighestShaderModel < D3D_SHADER_MODEL_6_3)
+	if (FAILED(device->CheckFeatureSupport(D3D12_FEATURE_SHADER_MODEL, &model, sizeof(model))) || model.HighestShaderModel < D3D_SHADER_MODEL_6_3)
 	{
 		return "needs shader model 6.3";
 	}
@@ -91,10 +88,7 @@ public:
 		Context = {};
 	}
 
-	std::unique_ptr<IRenderer> CreateRenderer() override
-	{
-		return std::make_unique<Dx12PathTracer>(Context, *Window, Framebuffer());
-	}
+	cr::UniquePtr<IRenderer> CreateRenderer() override { return cr::MakeUnique<Dx12PathTracer>(Context, *Window, Framebuffer()); }
 
 private:
 	// --gpu <n>, else the first suitable adapter in high-performance order.
@@ -123,18 +117,14 @@ private:
 		for (UINT i = 0;; ++i)
 		{
 			ComPtr<IDXGIAdapter1> adapter;
-			if (factory->EnumAdapterByGpuPreference(i, DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE, IID_PPV_ARGS(&adapter))
-			    == DXGI_ERROR_NOT_FOUND)
+			if (factory->EnumAdapterByGpuPreference(i, DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE, IID_PPV_ARGS(&adapter)) == DXGI_ERROR_NOT_FOUND)
 			{
 				break;
 			}
 			DXGI_ADAPTER_DESC1 desc{};
 			adapter->GetDesc1(&desc);
-			const std::string problem = CheckAdapter(adapter.Get());
-			LogInfo("Direct3D 12 GPU {}: {}{}",
-			        i,
-			        Narrow(desc.Description),
-			        problem.empty() ? "" : " (unusable: " + problem + ")");
+			const cr::String problem = CheckAdapter(adapter.Get());
+			LogInfo("Direct3D 12 GPU {}: {}{}", i, Narrow(desc.Description), problem.empty() ? "" : " (unusable: " + problem + ")");
 			if (inGpuIndex >= 0 ? int(i) == inGpuIndex : (problem.empty() && !chosen))
 			{
 				if (!problem.empty())

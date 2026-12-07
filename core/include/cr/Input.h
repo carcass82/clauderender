@@ -2,11 +2,8 @@
 
 #include "cr/Platform.h"
 #include "cr/Types.h"
-
-#include <glm/vec2.hpp>
-
-#include <array>
-#include <cstdint>
+#include "cr/base/Containers.h"
+#include "cr/base/MathTypes.h"
 
 namespace cr
 {
@@ -91,11 +88,11 @@ enum class MouseButton : u8
 // Snapshot of the input for the current frame. The window plugin fills it in PollEvents().
 struct CR_API InputState
 {
-	std::array<bool, usize(Key::eCOUNT)> KeyDown{};
-	std::array<bool, usize(Key::eCOUNT)> KeyPressed{}; // went down this frame
-	std::array<bool, usize(MouseButton::eCOUNT)> MouseDown{};
-	glm::vec2 MousePosition{0.0f};
-	glm::vec2 MouseDelta{0.0f};
+	cr::StaticArray<bool, usize(Key::eCOUNT)> KeyDown{};
+	cr::StaticArray<bool, usize(Key::eCOUNT)> KeyPressed{}; // went down this frame
+	cr::StaticArray<bool, usize(MouseButton::eCOUNT)> MouseDown{};
+	cr::Float2 MousePosition{0.0f};
+	cr::Float2 MouseDelta{0.0f};
 	float WheelDelta = 0.0f;
 	bool QuitRequested = false;
 	bool Resized = false;

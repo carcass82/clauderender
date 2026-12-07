@@ -4,6 +4,9 @@
 #include <cr/Plugin.h>
 #include <cr/Types.h>
 #include <cr/Window.h>
+#include <cr/base/Containers.h>
+#include <cr/base/MathTypes.h>
+#include <cr/base/String.h>
 
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_vulkan.h>
@@ -154,7 +157,7 @@ public:
 				break;
 			case SDL_EVENT_MOUSE_MOTION:
 				inoutInput.MousePosition = {e.motion.x, e.motion.y};
-				inoutInput.MouseDelta += glm::vec2(e.motion.xrel, e.motion.yrel);
+				inoutInput.MouseDelta += cr::Float2(e.motion.xrel, e.motion.yrel);
 				break;
 			case SDL_EVENT_MOUSE_BUTTON_DOWN:
 			case SDL_EVENT_MOUSE_BUTTON_UP:
@@ -181,21 +184,18 @@ public:
 		}
 	}
 
-	glm::ivec2 GetFramebufferSize() const override
+	cr::Int2 GetFramebufferSize() const override
 	{
 		int w = 0, h = 0;
 		SDL_GetWindowSizeInPixels(Window, &w, &h);
 		return {w, h};
 	}
 
-	void SetTitle(const std::string& inTitle) override { SDL_SetWindowTitle(Window, inTitle.c_str()); }
+	void SetTitle(const cr::String& inTitle) override { SDL_SetWindowTitle(Window, inTitle.c_str()); }
 
 	void SetRelativeMouse(bool inEnabled) override { SDL_SetWindowRelativeMouseMode(Window, inEnabled); }
 
-	void* GetGLProcAddress(const char* inName) override
-	{
-		return reinterpret_cast<void*>(SDL_GL_GetProcAddress(inName));
-	}
+	void* GetGLProcAddress(const char* inName) override { return reinterpret_cast<void*>(SDL_GL_GetProcAddress(inName)); }
 
 	void SwapBuffers() override { SDL_GL_SwapWindow(Window); }
 
@@ -203,11 +203,7 @@ public:
 	void PresentPixels(const u32* inRgba, int inWidth, int inHeight) override
 	{
 		SDL_Surface* target = SDL_GetWindowSurface(Window);
-		SDL_Surface* source = SDL_CreateSurfaceFrom(inWidth,
-		                                            inHeight,
-		                                            SDL_PIXELFORMAT_RGBA32,
-		                                            const_cast<u32*>(inRgba),
-		                                            inWidth * 4);
+		SDL_Surface* source = SDL_CreateSurfaceFrom(inWidth, inHeight, SDL_PIXELFORMAT_RGBA32, const_cast<u32*>(inRgba), inWidth * 4);
 		if (!target || !source)
 		{
 			cr::LogError("PresentPixels failed: {}", SDL_GetError());
@@ -229,19 +225,16 @@ public:
 #endif
 	}
 
-	std::vector<const char*> GetVulkanInstanceExtensions() const override
+	cr::Array<const char*> GetVulkanInstanceExtensions() const override
 	{
 		Uint32 count = 0;
 		const char* const* names = SDL_Vulkan_GetInstanceExtensions(&count);
-		return names ? std::vector<const char*>(names, names + count) : std::vector<const char*>{};
+		return names ? cr::Array<const char*>(names, names + count) : cr::Array<const char*>{};
 	}
 
 	bool CreateVulkanSurface(void* inInstance, void* inSurface) override
 	{
-		return SDL_Vulkan_CreateSurface(Window,
-		                                static_cast<VkInstance>(inInstance),
-		                                nullptr,
-		                                static_cast<VkSurfaceKHR*>(inSurface));
+		return SDL_Vulkan_CreateSurface(Window, static_cast<VkInstance>(inInstance), nullptr, static_cast<VkSurfaceKHR*>(inSurface));
 	}
 
 private:

@@ -1,9 +1,8 @@
 #pragma once
 
 #include <cr/Types.h>
-#include <cstdint>
-#include <string>
-#include <vector>
+#include <cr/base/Containers.h>
+#include <cr/base/String.h>
 
 enum class ShaderStage
 {
@@ -30,8 +29,5 @@ inline constexpr u32 kSLOTS_PER_KIND = 8;
 // locations (used to drop vertex attributes the shader does not read, which GL ignores silently).
 // `optimize` runs SPIRV-Tools passes that inline every function and turn local variables into SSA
 // values (the software rasterizer's interpreter expects that); the Vulkan kernel leaves it to the driver.
-std::vector<u32> CompileGlsl(const std::string& inSource,
-                             ShaderStage inStage,
-                             const std::string& inName,
-                             std::vector<u32>* outInputLocations = nullptr,
-                             bool inOptimize = false);
+cr::Array<u32> CompileGlsl(
+	const cr::String& inSource, ShaderStage inStage, const cr::String& inName, cr::Array<u32>* outInputLocations = nullptr, bool inOptimize = false);

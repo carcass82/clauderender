@@ -2,8 +2,9 @@
 
 #include "cr/Log.h"
 #include "cr/Types.h"
-
-#include <algorithm>
+#include "cr/base/Algorithm.h"
+#include "cr/base/Containers.h"
+#include "cr/base/Math.h"
 
 bool VulkanSwapchain::Create(const VulkanContext& inCtx, u32 inWidth, u32 inHeight, bool inVsync)
 {
@@ -12,7 +13,7 @@ bool VulkanSwapchain::Create(const VulkanContext& inCtx, u32 inWidth, u32 inHeig
 
 	u32 count = 0;
 	vkGetPhysicalDeviceSurfaceFormatsKHR(inCtx.PhysicalDevice, inCtx.Surface, &count, nullptr);
-	std::vector<VkSurfaceFormatKHR> formats(count);
+	cr::Array<VkSurfaceFormatKHR> formats(count);
 	vkGetPhysicalDeviceSurfaceFormatsKHR(inCtx.PhysicalDevice, inCtx.Surface, &count, formats.data());
 	if (formats.empty())
 	{
@@ -22,8 +23,7 @@ bool VulkanSwapchain::Create(const VulkanContext& inCtx, u32 inWidth, u32 inHeig
 	VkSurfaceFormatKHR chosen{VK_FORMAT_UNDEFINED, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR};
 	for (const VkSurfaceFormatKHR& f : formats)
 	{
-		if ((f.format == VK_FORMAT_B8G8R8A8_UNORM || f.format == VK_FORMAT_R8G8B8A8_UNORM)
-		    && f.colorSpace == VK_COLOR_SPACE_SRGB_NONLINEAR_KHR)
+		if ((f.format == VK_FORMAT_B8G8R8A8_UNORM || f.format == VK_FORMAT_R8G8B8A8_UNORM) && f.colorSpace == VK_COLOR_SPACE_SRGB_NONLINEAR_KHR)
 		{
 			chosen = f;
 			break;
@@ -37,9 +37,9 @@ bool VulkanSwapchain::Create(const VulkanContext& inCtx, u32 inWidth, u32 inHeig
 	}
 
 	vkGetPhysicalDeviceSurfacePresentModesKHR(inCtx.PhysicalDevice, inCtx.Surface, &count, nullptr);
-	std::vector<VkPresentModeKHR> modes(count);
+	cr::Array<VkPresentModeKHR> modes(count);
 	vkGetPhysicalDeviceSurfacePresentModesKHR(inCtx.PhysicalDevice, inCtx.Surface, &count, modes.data());
-	auto has = [&](VkPresentModeKHR inM) { return std::find(modes.begin(), modes.end(), inM) != modes.end(); };
+	auto has = [&](VkPresentModeKHR inM) { return cr::Find(modes.begin(), modes.end(), inM) != modes.end(); };
 	VkPresentModeKHR mode = VK_PRESENT_MODE_FIFO_KHR; // always available, = vsync
 	if (!inVsync)
 	{
@@ -50,13 +50,13 @@ bool VulkanSwapchain::Create(const VulkanContext& inCtx, u32 inWidth, u32 inHeig
 
 	// On Wayland the surface has no size of its own (0xFFFFFFFF): use the window's.
 	Extent = caps.currentExtent.width != UINT32_MAX ? caps.currentExtent : VkExtent2D{inWidth, inHeight};
-	Extent.width = std::clamp(Extent.width, caps.minImageExtent.width, caps.maxImageExtent.width);
-	Extent.height = std::clamp(Extent.height, caps.minImageExtent.height, caps.maxImageExtent.height);
+	Extent.width = cr::Clamp(Extent.width, caps.minImageExtent.width, caps.maxImageExtent.width);
+	Extent.height = cr::Clamp(Extent.height, caps.minImageExtent.height, caps.maxImageExtent.height);
 
 	u32 imageCount = caps.minImageCount + 1;
 	if (caps.maxImageCount > 0)
 	{
-		imageCount = std::min(imageCount, caps.maxImageCount);
+		imageCount = cr::Min(imageCount, caps.maxImageCount);
 	}
 
 	VkSwapchainCreateInfoKHR info{VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR};

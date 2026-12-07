@@ -2,10 +2,10 @@
 
 #include <cr/Log.h>
 #include <cr/Types.h>
-
-#include <algorithm>
-#include <chrono>
-#include <format>
+#include <cr/base/Math.h>
+#include <cr/base/MathTypes.h>
+#include <cr/base/String.h>
+#include <cr/base/Time.h>
 
 PathTracer::PathTracer(cr::IWindow& inWindow, cr::CpuFramebuffer& inFramebuffer)
 	: Window(inWindow)
@@ -23,7 +23,7 @@ void PathTracer::SetScene(const cr::Scene& inScene)
 void PathTracer::RenderTile(int inTileIndex, int inTilesX, const cr::PtSceneView& inScene)
 {
 	const int x0 = (inTileIndex % inTilesX) * kTILE_SIZE, y0 = (inTileIndex / inTilesX) * kTILE_SIZE;
-	const int x1 = std::min(x0 + kTILE_SIZE, View.Width), y1 = std::min(y0 + kTILE_SIZE, View.Height);
+	const int x1 = cr::Min(x0 + kTILE_SIZE, View.Width), y1 = cr::Min(y0 + kTILE_SIZE, View.Height);
 	for (int y = y0; y < y1; ++y)
 	{
 		for (int x = x0; x < x1; ++x)
@@ -36,7 +36,7 @@ void PathTracer::RenderTile(int inTileIndex, int inTilesX, const cr::PtSceneView
 
 void PathTracer::Render(const cr::Camera& inCamera)
 {
-	glm::ivec2 size = Window.GetFramebufferSize();
+	cr::Int2 size = Window.GetFramebufferSize();
 	if (!Scene.Source || size.x <= 0 || size.y <= 0)
 	{
 		return;
@@ -50,7 +50,7 @@ void PathTracer::Render(const cr::Camera& inCamera)
 	if (!(view == View))
 	{ // camera moved or window resized: restart accumulation
 		View = view;
-		Accum.assign(usize(size.x) * size.y, glm::vec3(0.0f));
+		Accum.assign(usize(size.x) * size.y, cr::Float3(0.0f));
 		Framebuffer.Width = size.x;
 		Framebuffer.Height = size.y;
 		Framebuffer.Pixels.assign(Accum.size(), 0xff000000u);
@@ -58,22 +58,22 @@ void PathTracer::Render(const cr::Camera& inCamera)
 		TotalMs = 0.0;
 	}
 
-	auto start = std::chrono::steady_clock::now();
+	auto start = cr::Now();
 	const cr::PtSceneView scene = Scene.HostView();
 	const int tilesX = (size.x + kTILE_SIZE - 1) / kTILE_SIZE;
 	const int tilesY = (size.y + kTILE_SIZE - 1) / kTILE_SIZE;
 	Pool.ParallelFor(tilesX * tilesY, [&](int inTile) { RenderTile(inTile, tilesX, scene); });
 	++SampleCount;
 
-	double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+	double ms = cr::ElapsedMs(start);
 	TotalMs += ms;
 }
 
-std::string PathTracer::Status() const
+cr::String PathTracer::Status() const
 {
 	if (SampleCount == 0)
 	{
 		return {};
 	}
-	return std::format("{} spp - {:.1f} ms/spp", SampleCount, TotalMs / SampleCount);
+	return cr::FormatString("{} spp - {:.1f} ms/spp", SampleCount, TotalMs / SampleCount);
 }

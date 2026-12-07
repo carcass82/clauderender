@@ -1,8 +1,7 @@
 #pragma once
 
 #include "cr/Types.h"
-#include <cstdint>
-#include <vector>
+#include "cr/base/Containers.h"
 
 namespace cr
 {
@@ -56,9 +55,9 @@ public:
 	void Clear() { *this = {}; }
 
 private:
-	std::vector<T> Items;
-	std::vector<bool> Alive;
-	std::vector<u32> Free;
+	cr::Array<T> Items;
+	cr::Array<bool> Alive;
+	cr::Array<u32> Free;
 };
 
 } // namespace cr

@@ -5,13 +5,13 @@
 #include <cr/Plugin.h>
 #include <cr/RenderDevice.h>
 #include <cr/Types.h>
+#include <cr/base/Containers.h>
+#include <cr/base/Math.h>
+#include <cr/base/MathTypes.h>
+#include <cr/base/Memory.h>
+#include <cr/base/String.h>
 
 #include <GL/glew.h>
-
-#include <algorithm>
-#include <bit>
-#include <cstring>
-#include <vector>
 
 namespace
 {
@@ -50,35 +50,35 @@ struct FormatInfo
 	GLenum Internal, Format, Type;
 };
 
-FormatInfo ToGL(Format inF)
+FormatInfo ToGL(PixelFormat inF)
 {
 	switch (inF)
 	{
-	case Format::eR8:
+	case PixelFormat::eR8:
 		return {GL_R8, GL_RED, GL_UNSIGNED_BYTE};
-	case Format::eR_G8:
+	case PixelFormat::eR_G8:
 		return {GL_RG8, GL_RG, GL_UNSIGNED_BYTE};
-	case Format::eRGB_A8:
+	case PixelFormat::eRGB_A8:
 		return {GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE};
-	case Format::eRGB_A8_S_RGB:
+	case PixelFormat::eRGB_A8_S_RGB:
 		return {GL_SRGB8_ALPHA8, GL_RGBA, GL_UNSIGNED_BYTE};
-	case Format::eR16_F:
+	case PixelFormat::eR16_F:
 		return {GL_R16F, GL_RED, GL_HALF_FLOAT};
-	case Format::eR_G16_F:
+	case PixelFormat::eR_G16_F:
 		return {GL_RG16F, GL_RG, GL_HALF_FLOAT};
-	case Format::eRGB_A16_F:
+	case PixelFormat::eRGB_A16_F:
 		return {GL_RGBA16F, GL_RGBA, GL_HALF_FLOAT};
-	case Format::eR32_F:
+	case PixelFormat::eR32_F:
 		return {GL_R32F, GL_RED, GL_FLOAT};
-	case Format::eR_G32_F:
+	case PixelFormat::eR_G32_F:
 		return {GL_RG32F, GL_RG, GL_FLOAT};
-	case Format::eRGB_A32_F:
+	case PixelFormat::eRGB_A32_F:
 		return {GL_RGBA32F, GL_RGBA, GL_FLOAT};
-	case Format::eR32_UI:
+	case PixelFormat::eR32_UI:
 		return {GL_R32UI, GL_RED_INTEGER, GL_UNSIGNED_INT};
-	case Format::eDEPTH32_F:
+	case PixelFormat::eDEPTH32_F:
 		return {GL_DEPTH_COMPONENT32F, GL_DEPTH_COMPONENT, GL_FLOAT};
-	case Format::eDEPTH24_STENCIL8:
+	case PixelFormat::eDEPTH24_STENCIL8:
 		return {GL_DEPTH24_STENCIL8, GL_DEPTH_STENCIL, GL_UNSIGNED_INT_24_8};
 	default:
 		return {GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE};
@@ -103,7 +103,7 @@ GLenum ToGL(PrimitiveType inP)
 	return kTABLE[int(inP)];
 }
 
-void SetLabel(GLenum inType, GLuint inId, const std::string& inName)
+void SetLabel(GLenum inType, GLuint inId, const cr::String& inName)
 {
 	if (!inName.empty())
 	{
@@ -111,13 +111,8 @@ void SetLabel(GLenum inType, GLuint inId, const std::string& inName)
 	}
 }
 
-void GLAPIENTRY DebugCallback(GLenum /*source*/,
-                              GLenum inType,
-                              GLuint inId,
-                              GLenum inSeverity,
-                              GLsizei /*length*/,
-                              const GLchar* inMessage,
-                              const void* /*user*/)
+void GLAPIENTRY
+DebugCallback(GLenum /*source*/, GLenum inType, GLuint inId, GLenum inSeverity, GLsizei /*length*/, const GLchar* inMessage, const void* /*user*/)
 {
 	if (inSeverity == GL_DEBUG_SEVERITY_NOTIFICATION)
 	{
@@ -133,7 +128,7 @@ void GLAPIENTRY DebugCallback(GLenum /*source*/,
 	}
 }
 
-GLuint CompileStage(GLenum inStage, const std::string& inSource, const std::string& inName)
+GLuint CompileStage(GLenum inStage, const cr::String& inSource, const cr::String& inName)
 {
 	GLuint shader = glCreateShader(inStage);
 	const char* text = inSource.c_str();
@@ -145,9 +140,7 @@ GLuint CompileStage(GLenum inStage, const std::string& inSource, const std::stri
 	{
 		char log[4096];
 		glGetShaderInfoLog(shader, sizeof(log), nullptr, log);
-		const char* kind = inStage == GL_VERTEX_SHADER     ? "vertex"
-		                   : inStage == GL_FRAGMENT_SHADER ? "fragment"
-		                                                   : "compute";
+		const char* kind = inStage == GL_VERTEX_SHADER ? "vertex" : inStage == GL_FRAGMENT_SHADER ? "fragment" : "compute";
 		LogError("Shader '{}' ({}) compile error:\n{}", inName, kind, log);
 		glDeleteShader(shader);
 		return 0;
@@ -190,7 +183,7 @@ public:
 			glDebugMessageCallback(DebugCallback, nullptr);
 		}
 
-		CapsInfo.ApiName = std::string("OpenGL ") + reinterpret_cast<const char*>(glGetString(GL_VERSION));
+		CapsInfo.ApiName = cr::String("OpenGL ") + reinterpret_cast<const char*>(glGetString(GL_VERSION));
 		CapsInfo.DeviceName = reinterpret_cast<const char*>(glGetString(GL_RENDERER));
 		CapsInfo.Rasterization = true;
 		CapsInfo.ComputeShaders = true;
@@ -220,7 +213,7 @@ public:
 	}
 
 	const DeviceCaps& Caps() const override { return CapsInfo; }
-	std::string ShaderLanguage() const override { return "glsl"; }
+	cr::String ShaderLanguage() const override { return "glsl"; }
 
 	// --- Buffers ---------------------------------------------------------------------------------
 
@@ -260,7 +253,7 @@ public:
 		tex.Desc.Data = nullptr;
 		if (tex.Desc.MipLevels <= 0)
 		{
-			tex.Desc.MipLevels = int(std::bit_width(unsigned(std::max(inDesc.Width, inDesc.Height))));
+			tex.Desc.MipLevels = int(cr::BitWidth(unsigned(cr::Max(inDesc.Width, inDesc.Height))));
 		}
 		tex.Target = inDesc.Type == TextureType::eCUBE           ? GL_TEXTURE_CUBE_MAP
 		             : inDesc.Type == TextureType::eTEX2_D_ARRAY ? GL_TEXTURE_2D_ARRAY
@@ -293,8 +286,8 @@ public:
 			return;
 		}
 		FormatInfo f = ToGL(tex->Desc.Format);
-		int w = std::max(1, tex->Desc.Width >> inMip);
-		int h = std::max(1, tex->Desc.Height >> inMip);
+		int w = cr::Max(1, tex->Desc.Width >> inMip);
+		int h = cr::Max(1, tex->Desc.Height >> inMip);
 		if (tex->Target == GL_TEXTURE_2D)
 		{
 			glTextureSubImage2D(tex->Id, inMip, 0, 0, w, h, f.Format, f.Type, inData);
@@ -326,9 +319,8 @@ public:
 	{
 		GLuint s = 0;
 		glCreateSamplers(1, &s);
-		GLenum minFilter = inDesc.MinFilter == Filter::eLINEAR
-		                       ? (inDesc.Mipmaps ? GL_LINEAR_MIPMAP_LINEAR : GL_LINEAR)
-		                       : (inDesc.Mipmaps ? GL_NEAREST_MIPMAP_NEAREST : GL_NEAREST);
+		GLenum minFilter = inDesc.MinFilter == Filter::eLINEAR ? (inDesc.Mipmaps ? GL_LINEAR_MIPMAP_LINEAR : GL_LINEAR)
+		                                                       : (inDesc.Mipmaps ? GL_NEAREST_MIPMAP_NEAREST : GL_NEAREST);
 		glSamplerParameteri(s, GL_TEXTURE_MIN_FILTER, GLint(minFilter));
 		glSamplerParameteri(s, GL_TEXTURE_MAG_FILTER, inDesc.MagFilter == Filter::eLINEAR ? GL_LINEAR : GL_NEAREST);
 		for (GLenum axis : {GL_TEXTURE_WRAP_S, GL_TEXTURE_WRAP_T, GL_TEXTURE_WRAP_R})
@@ -361,8 +353,8 @@ public:
 
 	ShaderHandle CreateShader(const ShaderDesc& inDesc) override
 	{
-		std::vector<GLuint> stages;
-		auto add = [&](GLenum inStage, const std::string& inSrc)
+		cr::Array<GLuint> stages;
+		auto add = [&](GLenum inStage, const cr::String& inSrc)
 		{
 			if (inSrc.empty())
 			{
@@ -375,8 +367,7 @@ public:
 			}
 			return s != 0;
 		};
-		bool ok = add(GL_VERTEX_SHADER, inDesc.Vertex) && add(GL_FRAGMENT_SHADER, inDesc.Fragment)
-		          && add(GL_COMPUTE_SHADER, inDesc.Compute);
+		bool ok = add(GL_VERTEX_SHADER, inDesc.Vertex) && add(GL_FRAGMENT_SHADER, inDesc.Fragment) && add(GL_COMPUTE_SHADER, inDesc.Compute);
 
 		GLuint program = 0;
 		if (ok)
@@ -473,7 +464,7 @@ public:
 			fb.Width = tex->Desc.Width;
 			fb.Height = tex->Desc.Height;
 		};
-		std::vector<GLenum> drawBuffers;
+		cr::Array<GLenum> drawBuffers;
 		for (usize i = 0; i < inDesc.Colors.size(); ++i)
 		{
 			attach(GLenum(GL_COLOR_ATTACHMENT0 + i), inDesc.Colors[i], -1);
@@ -482,7 +473,7 @@ public:
 		if (inDesc.Depth)
 		{
 			GLTexture* tex = Textures.Get(inDesc.Depth.Id);
-			bool stencil = tex && tex->Desc.Format == Format::eDEPTH24_STENCIL8;
+			bool stencil = tex && tex->Desc.Format == PixelFormat::eDEPTH24_STENCIL8;
 			attach(stencil ? GL_DEPTH_STENCIL_ATTACHMENT : GL_DEPTH_ATTACHMENT, inDesc.Depth, inDesc.DepthLayer);
 		}
 		if (drawBuffers.empty())
@@ -520,7 +511,7 @@ public:
 
 	void EndFrame() override { Window->SwapBuffers(); }
 
-	glm::ivec2 BackbufferSize() const override { return Window->GetFramebufferSize(); }
+	cr::Int2 BackbufferSize() const override { return Window->GetFramebufferSize(); }
 
 	void BeginPass(const PassDesc& inPass) override
 	{
@@ -531,7 +522,7 @@ public:
 		InDebugGroup = !inPass.DebugName.empty();
 
 		GLuint fbo = 0;
-		glm::ivec2 size = BackbufferSize();
+		cr::Int2 size = BackbufferSize();
 		if (GLFramebuffer* fb = Framebuffers.Get(inPass.Framebuffer.Id))
 		{
 			fbo = fb->Id;
@@ -674,13 +665,7 @@ public:
 	{
 		if (GLTexture* t = Textures.Get(inTexture.Id))
 		{
-			glBindImageTexture(inSlot,
-			                   t->Id,
-			                   inMip,
-			                   GL_TRUE,
-			                   0,
-			                   inWrite ? GL_READ_WRITE : GL_READ_ONLY,
-			                   ToGL(t->Desc.Format).Internal);
+			glBindImageTexture(inSlot, t->Id, inMip, GL_TRUE, 0, inWrite ? GL_READ_WRITE : GL_READ_ONLY, ToGL(t->Desc.Format).Internal);
 		}
 	}
 
@@ -691,10 +676,7 @@ public:
 		{
 			return;
 		}
-		glDrawArraysInstanced(ToGL(p->Desc.Primitive),
-		                      GLint(inFirstVertex),
-		                      GLsizei(inVertexCount),
-		                      GLsizei(inInstanceCount));
+		glDrawArraysInstanced(ToGL(p->Desc.Primitive), GLint(inFirstVertex), GLsizei(inVertexCount), GLsizei(inInstanceCount));
 	}
 
 	void DrawIndexed(u32 inIndexCount, u32 inFirstIndex, i32 inBaseVertex, u32 inInstanceCount) override
@@ -707,12 +689,7 @@ public:
 		usize indexSize = IndexType == IndexType::eU_INT32 ? 4 : 2;
 		GLenum type = IndexType == IndexType::eU_INT32 ? GL_UNSIGNED_INT : GL_UNSIGNED_SHORT;
 		auto* offset = reinterpret_cast<const void*>(IndexOffset + inFirstIndex * indexSize);
-		glDrawElementsInstancedBaseVertex(ToGL(p->Desc.Primitive),
-		                                  GLsizei(inIndexCount),
-		                                  type,
-		                                  offset,
-		                                  GLsizei(inInstanceCount),
-		                                  inBaseVertex);
+		glDrawElementsInstancedBaseVertex(ToGL(p->Desc.Primitive), GLsizei(inIndexCount), type, offset, GLsizei(inInstanceCount), inBaseVertex);
 	}
 
 	void SetComputePipeline(ShaderHandle inShader) override
@@ -728,9 +705,9 @@ public:
 
 	void Barrier() override { glMemoryBarrier(GL_ALL_BARRIER_BITS); }
 
-	bool ReadBackbuffer(std::vector<u8>& outRgba, int& outWidth, int& outHeight) override
+	bool ReadBackbuffer(cr::Array<u8>& outRgba, int& outWidth, int& outHeight) override
 	{
-		glm::ivec2 size = BackbufferSize();
+		cr::Int2 size = BackbufferSize();
 		outWidth = size.x;
 		outHeight = size.y;
 		outRgba.resize(usize(outWidth) * outHeight * 4);
@@ -738,14 +715,14 @@ public:
 		glReadBuffer(GL_BACK);
 		glReadPixels(0, 0, outWidth, outHeight, GL_RGBA, GL_UNSIGNED_BYTE, outRgba.data());
 		// GL rows start at the bottom: flip to top-first.
-		std::vector<u8> row(usize(outWidth) * 4);
+		cr::Array<u8> row(usize(outWidth) * 4);
 		for (int y = 0; y < outHeight / 2; ++y)
 		{
 			u8* a = &outRgba[usize(y) * outWidth * 4];
 			u8* b = &outRgba[usize(outHeight - 1 - y) * outWidth * 4];
-			std::memcpy(row.data(), a, row.size());
-			std::memcpy(a, b, row.size());
-			std::memcpy(b, row.data(), row.size());
+			cr::MemCopy(row.data(), a, row.size());
+			cr::MemCopy(a, b, row.size());
+			cr::MemCopy(b, row.data(), row.size());
 		}
 		return true;
 	}
@@ -766,11 +743,7 @@ private:
 		}
 		else
 		{
-			glBindBufferRange(inTarget,
-			                  inSlot,
-			                  b->Id,
-			                  GLintptr(inOffset),
-			                  GLsizeiptr(inSize ? inSize : b->Size - inOffset));
+			glBindBufferRange(inTarget, inSlot, b->Id, GLintptr(inOffset), GLsizeiptr(inSize ? inSize : b->Size - inOffset));
 		}
 	}
 

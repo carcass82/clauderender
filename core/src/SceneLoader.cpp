@@ -1,22 +1,21 @@
 #include "cr/Log.h"
 #include "cr/Scene.h"
-
-#include <algorithm>
-#include <cctype>
-#include <filesystem>
+#include "cr/base/Algorithm.h"
+#include "cr/base/FileSystem.h"
+#include "cr/base/String.h"
 
 namespace cr
 {
 
 // Implemented in loaders/*.cpp.
-bool LoadJsonScene(const std::string& inPath, Scene& outScene);
-bool LoadObj(const std::string& inPath, Scene& outScene);
-bool LoadGltf(const std::string& inPath, Scene& outScene);
+bool LoadJsonScene(const cr::String& inPath, Scene& outScene);
+bool LoadObj(const cr::String& inPath, Scene& outScene);
+bool LoadGltf(const cr::String& inPath, Scene& outScene);
 
-bool LoadScene(const std::string& inPath, Scene& outScene)
+bool LoadScene(const cr::String& inPath, Scene& outScene)
 {
-	std::string ext = std::filesystem::path(inPath).extension().string();
-	std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char inC) { return char(std::tolower(inC)); });
+	cr::String ext = cr::Path(inPath).extension().string();
+	cr::Transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char inC) { return char(cr::ToLower(inC)); });
 
 	bool ok = false;
 	if (ext == ".json")
@@ -37,11 +36,7 @@ bool LoadScene(const std::string& inPath, Scene& outScene)
 	}
 	if (ok)
 	{
-		LogInfo("Loaded '{}': {} meshes, {} materials, {} images",
-		        inPath,
-		        outScene.Meshes.size(),
-		        outScene.Materials.size(),
-		        outScene.Images.size());
+		LogInfo("Loaded '{}': {} meshes, {} materials, {} images", inPath, outScene.Meshes.size(), outScene.Materials.size(), outScene.Images.size());
 	}
 	return ok;
 }

@@ -4,9 +4,10 @@
 
 #include <cr/Log.h>
 #include <cr/Types.h>
-
-#include <chrono>
-#include <format>
+#include <cr/base/Containers.h>
+#include <cr/base/MathTypes.h>
+#include <cr/base/String.h>
+#include <cr/base/Time.h>
 
 bool CudaCheck(cudaError_t inResult, const char* inExpr)
 {
@@ -32,7 +33,7 @@ void CudaPathTracer::SetScene(const cr::Scene& inScene)
 	// Same arrays as the CPU view (PtScene::HostView), in device memory.
 	SceneReady = false;
 	const cr::PtSceneView host = Scene.HostView();
-	std::vector<cr::PtTexture> textures = Scene.Textures;
+	cr::Array<cr::PtTexture> textures = Scene.Textures;
 	Texels.clear();
 	Texels.resize(textures.size());
 	for (usize i = 0; i < textures.size(); ++i)
@@ -44,10 +45,9 @@ void CudaPathTracer::SetScene(const cr::Scene& inScene)
 		}
 		textures[i].Rgba = Texels[i].Data();
 	}
-	if (!Nodes.Upload(Scene.Bvh.Nodes()) || !BvhTriangles.Upload(Scene.Bvh.Triangles())
-	    || !Triangles.Upload(Scene.Triangles) || !Materials.Upload(Scene.Materials) || !Textures.Upload(textures)
-	    || !SrgbToLinear.Upload(Scene.SrgbToLinear) || !Environment.Upload(inScene.Environment.Texels)
-	    || !EnvironmentCdf.Upload(Scene.EnvironmentCdf))
+	if (!Nodes.Upload(Scene.Bvh.Nodes()) || !BvhTriangles.Upload(Scene.Bvh.Triangles()) || !Triangles.Upload(Scene.Triangles)
+	    || !Materials.Upload(Scene.Materials) || !Textures.Upload(textures) || !SrgbToLinear.Upload(Scene.SrgbToLinear)
+	    || !Environment.Upload(inScene.Environment.Texels) || !EnvironmentCdf.Upload(Scene.EnvironmentCdf))
 	{
 		return;
 	}
@@ -65,7 +65,7 @@ void CudaPathTracer::SetScene(const cr::Scene& inScene)
 
 void CudaPathTracer::Render(const cr::Camera& inCamera)
 {
-	glm::ivec2 size = Window.GetFramebufferSize();
+	cr::Int2 size = Window.GetFramebufferSize();
 	if (!SceneReady || size.x <= 0 || size.y <= 0)
 	{
 		return;
@@ -80,8 +80,7 @@ void CudaPathTracer::Render(const cr::Camera& inCamera)
 	if (!(view == View))
 	{ // camera moved or window resized: restart accumulation
 		View = view;
-		if (!Accum.Allocate(pixelCount) || !Pixels.Allocate(pixelCount)
-		    || !CUDA_CHECK(cudaMemset(Accum.Data(), 0, pixelCount * sizeof(glm::vec3))))
+		if (!Accum.Allocate(pixelCount) || !Pixels.Allocate(pixelCount) || !CUDA_CHECK(cudaMemset(Accum.Data(), 0, pixelCount * sizeof(cr::Float3))))
 		{
 			View = {};
 			return;
@@ -93,8 +92,8 @@ void CudaPathTracer::Render(const cr::Camera& inCamera)
 		TotalMs = 0.0;
 	}
 
-	auto start = std::chrono::steady_clock::now();
-	const std::vector<cr::Light>& lights = Scene.Source->Lights;
+	auto start = cr::Now();
+	const cr::Array<cr::Light>& lights = Scene.Source->Lights;
 	if (!Lights.Upload(lights))
 	{
 		return;
@@ -104,22 +103,21 @@ void CudaPathTracer::Render(const cr::Camera& inCamera)
 	DeviceView.LightCount = u32(lights.size());
 
 	if (!CUDA_CHECK(LaunchShadeKernel(DeviceView, View, SampleCount, Accum.Data(), Pixels.Data()))
-	    || !CUDA_CHECK(
-			cudaMemcpy(Framebuffer.Pixels.data(), Pixels.Data(), pixelCount * sizeof(u32), cudaMemcpyDeviceToHost)))
+	    || !CUDA_CHECK(cudaMemcpy(Framebuffer.Pixels.data(), Pixels.Data(), pixelCount * sizeof(u32), cudaMemcpyDeviceToHost)))
 	{
 		return;
 	}
 	++SampleCount;
 
-	double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+	double ms = cr::ElapsedMs(start);
 	TotalMs += ms;
 }
 
-std::string CudaPathTracer::Status() const
+cr::String CudaPathTracer::Status() const
 {
 	if (SampleCount == 0)
 	{
 		return {};
 	}
-	return std::format("{} spp - {:.2f} ms/spp", SampleCount, TotalMs / SampleCount);
+	return cr::FormatString("{} spp - {:.2f} ms/spp", SampleCount, TotalMs / SampleCount);
 }

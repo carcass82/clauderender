@@ -2,14 +2,8 @@
 
 #include "cr/Platform.h"
 #include "cr/Types.h"
-
-#include <atomic>
-#include <condition_variable>
-#include <cstdint>
-#include <functional>
-#include <mutex>
-#include <thread>
-#include <vector>
+#include "cr/base/Containers.h"
+#include "cr/base/Thread.h"
 
 namespace cr
 {
@@ -29,21 +23,21 @@ public:
 
 	// Calls fn(i) for every i in [0, count) and returns when all calls are done.
 	// The calling thread helps. Not reentrant: do not call ParallelFor from inside fn.
-	void ParallelFor(int inCount, const std::function<void(int)>& inFn);
+	void ParallelFor(int inCount, const cr::Function<void(int)>& inFn);
 
 private:
-	void WorkerLoop(std::stop_token inStop);
-	void RunItems(const std::function<void(int)>& inFn);
+	void WorkerLoop(cr::StopToken inStop);
+	void RunItems(const cr::Function<void(int)>& inFn);
 
-	std::mutex Mutex;
-	std::condition_variable_any Wake;
-	std::condition_variable Done;
-	const std::function<void(int)>* Job = nullptr;
-	std::atomic<int> Next{0};
+	cr::Mutex Mutex;
+	cr::ConditionVariableAny Wake;
+	cr::ConditionVariable Done;
+	const cr::Function<void(int)>* Job = nullptr;
+	cr::Atomic<int> Next{0};
 	int Count = 0;
 	unsigned Busy = 0;
 	u64 Generation = 0;
-	std::vector<std::jthread> Workers; // last: joined before the members above are destroyed
+	cr::Array<cr::Thread> Workers; // last: joined before the members above are destroyed
 };
 
 } // namespace cr

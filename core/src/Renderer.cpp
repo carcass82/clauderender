@@ -1,16 +1,18 @@
 #include "cr/Renderer.h"
+
 #include "cr/ForwardRenderer.h"
+#include "cr/base/Memory.h"
 
 namespace cr
 {
 
-std::unique_ptr<IRenderer> CreateRenderer(IRenderDevice& inDevice)
+cr::UniquePtr<IRenderer> CreateRenderer(IRenderDevice& inDevice)
 {
 	if (auto renderer = inDevice.CreateRenderer())
 	{
 		return renderer;
 	}
-	return std::make_unique<ForwardRenderer>(inDevice);
+	return cr::MakeUnique<ForwardRenderer>(inDevice);
 }
 
 } // namespace cr

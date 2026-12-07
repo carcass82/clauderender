@@ -2,18 +2,16 @@
 
 #include "CompressedImage.h"
 #include <cr/Types.h>
+#include <cr/base/Containers.h>
+#include <cr/base/Math.h>
+#include <cr/base/MathTransform.h>
+#include <cr/base/MathTypes.h>
+#include <cr/base/Memory.h>
+#include <cr/base/String.h>
 
 #define BCDEC_STATIC
 #define BCDEC_IMPLEMENTATION
 #include <bcdec.h>
-
-#include <glm/gtc/packing.hpp>
-
-#include <algorithm>
-#include <cmath>
-#include <cstring>
-#include <string_view>
-#include <vector>
 
 namespace cr
 {
@@ -150,7 +148,7 @@ void DecodeBlock(Codec inCodec, const u8* inSrc, u8 (&outRgba)[64])
 		for (int i = 0; i < 16; ++i)
 		{
 			const float x = rg[i * 2] / 127.5f - 1.0f, y = rg[i * 2 + 1] / 127.5f - 1.0f;
-			const float z = std::sqrt(std::max(0.0f, 1.0f - x * x - y * y));
+			const float z = cr::Sqrt(cr::Max(0.0f, 1.0f - x * x - y * y));
 			outRgba[i * 4] = rg[i * 2];
 			outRgba[i * 4 + 1] = rg[i * 2 + 1];
 			outRgba[i * 4 + 2] = u8((z + 1.0f) * 127.5f + 0.5f);
@@ -164,7 +162,7 @@ void DecodeBlock(Codec inCodec, const u8* inSrc, u8 (&outRgba)[64])
 		bcdec_bc6h_float(inSrc, rgb, 12, inCodec == Codec::eBC6S);
 		for (int i = 0; i < 48; ++i)
 		{
-			outRgba[i / 3 * 4 + i % 3] = u8(std::clamp(rgb[i], 0.0f, 1.0f) * 255.0f + 0.5f);
+			outRgba[i / 3 * 4 + i % 3] = u8(cr::Clamp(rgb[i], 0.0f, 1.0f) * 255.0f + 0.5f);
 		}
 		break;
 	}
@@ -197,9 +195,8 @@ u32 BlockBytes(Codec inCodec)
 
 u64 RowBytes(const Layout& inLayout, u32 inWidth, u32 inRowAlignment)
 {
-	return IsBlocks(inLayout.Codec)
-			   ? u64((inWidth + 3) / 4) * BlockBytes(inLayout.Codec)
-			   : (u64(inWidth) * inLayout.Bytes + inRowAlignment - 1) / inRowAlignment * inRowAlignment;
+	return IsBlocks(inLayout.Codec) ? u64((inWidth + 3) / 4) * BlockBytes(inLayout.Codec)
+	                                : (u64(inWidth) * inLayout.Bytes + inRowAlignment - 1) / inRowAlignment * inRowAlignment;
 }
 
 u64 Rows(const Layout& inLayout, u32 inHeight)
@@ -207,7 +204,7 @@ u64 Rows(const Layout& inLayout, u32 inHeight)
 	return IsBlocks(inLayout.Codec) ? (inHeight + 3) / 4 : inHeight;
 }
 
-bool Check(const Surfaces& inS, std::string& outError)
+bool Check(const Surfaces& inS, cr::String& outError)
 {
 	if (inS.Layout.Codec == Codec::eNONE)
 	{
@@ -223,7 +220,7 @@ bool Check(const Surfaces& inS, std::string& outError)
 }
 
 // Points `src` at face `face`, after checking that the whole face is inside the file.
-bool LocateFace(const Reader& inReader, const Surfaces& inS, int inFace, const u8*& outSrc, std::string& outError)
+bool LocateFace(const Reader& inReader, const Surfaces& inS, int inFace, const u8*& outSrc, cr::String& outError)
 {
 	const u64 bytes = RowBytes(inS.Layout, inS.Width, inS.RowAlignment) * Rows(inS.Layout, inS.Height);
 	const u64 stride = inS.FaceStride ? inS.FaceStride : (bytes + 3) / 4 * 4;
@@ -238,8 +235,7 @@ bool LocateFace(const Reader& inReader, const Surfaces& inS, int inFace, const u
 }
 
 // Decodes face `face` to RGBA8, top row first.
-bool DecodeRgba8(
-	const Reader& inReader, const Surfaces& inS, int inFace, std::vector<u8>& outPixels, std::string& outError)
+bool DecodeRgba8(const Reader& inReader, const Surfaces& inS, int inFace, cr::Array<u8>& outPixels, cr::String& outError)
 {
 	const Layout& layout = inS.Layout;
 	const u32 width = inS.Width, height = inS.Height;
@@ -267,7 +263,7 @@ bool DecodeRgba8(
 				// Blocks at the right and bottom edges may be only partly inside the image.
 				for (u32 y = 0; y < 4 && by * 4 + y < height; ++y)
 				{
-					std::memcpy(row(by * 4 + y) + bx * 16, &block[y * 16], std::min(4u, width - bx * 4) * 4);
+					cr::MemCopy(row(by * 4 + y) + bx * 16, &block[y * 16], cr::Min(4u, width - bx * 4) * 4);
 				}
 			}
 		}
@@ -296,7 +292,7 @@ bool DecodeRgba8(
 }
 
 // Decodes face `face` to linear radiance, top row first.
-bool DecodeRadiance(const Reader& inReader, const Surfaces& inS, int inFace, glm::vec3* outTexels, std::string& outError)
+bool DecodeRadiance(const Reader& inReader, const Surfaces& inS, int inFace, cr::Float3* outTexels, cr::String& outError)
 {
 	const Codec codec = inS.Layout.Codec;
 	const u32 width = inS.Width, height = inS.Height;
@@ -323,12 +319,12 @@ bool DecodeRadiance(const Reader& inReader, const Surfaces& inS, int inFace, glm
 						if (codec == Codec::eHALF)
 						{
 							u16 h;
-							std::memcpy(&h, p + 2 * k, 2);
-							row(y)[x][k] = glm::unpackHalf1x16(h);
+							cr::MemCopy(&h, p + 2 * k, 2);
+							row(y)[x][k] = cr::UnpackHalf(h);
 						}
 						else
 						{
-							std::memcpy(&row(y)[x][k], p + 4 * k, 4);
+							cr::MemCopy(&row(y)[x][k], p + 4 * k, 4);
 						}
 					}
 				}
@@ -354,7 +350,7 @@ bool DecodeRadiance(const Reader& inReader, const Surfaces& inS, int inFace, glm
 		return true;
 	}
 
-	std::vector<u8> rgba;
+	cr::Array<u8> rgba;
 	if (!DecodeRgba8(inReader, inS, inFace, rgba, outError))
 	{
 		return false;
@@ -364,7 +360,7 @@ bool DecodeRadiance(const Reader& inReader, const Surfaces& inS, int inFace, glm
 		for (int k = 0; k < 3; ++k)
 		{
 			const float c = rgba[i * 4 + k] / 255.0f; // sRGB -> linear
-			outTexels[i][k] = c <= 0.04045f ? c / 12.92f : std::pow((c + 0.055f) / 1.055f, 2.4f);
+			outTexels[i][k] = c <= 0.04045f ? c / 12.92f : cr::Pow((c + 0.055f) / 1.055f, 2.4f);
 		}
 	}
 	return true;
@@ -434,7 +430,7 @@ Layout DxgiLayout(u32 inFormat)
 	}
 }
 
-bool ParseDds(const Reader& inReader, Surfaces& outSurfaces, std::string& outError)
+bool ParseDds(const Reader& inReader, Surfaces& outSurfaces, cr::String& outError)
 {
 	if (!inReader.Has(0, 128) || inReader.U32(4) != 124 || inReader.U32(76) != 32)
 	{
@@ -504,16 +500,14 @@ bool ParseDds(const Reader& inReader, Surfaces& outSurfaces, std::string& outErr
 	const u32 caps2 = inReader.U32(112);
 	const bool dx10 = offset == 148;
 	outSurfaces = {.Width = width, .Height = height, .Layout = layout, .Offset = offset};
-	outSurfaces.Cube = dx10 ? (inReader.U32(136) & 0x4u) != 0 && inReader.U32(140) == 1
-	                        : (caps2 & 0xFE00u) == 0xFE00u; // cube flag and all six faces
+	outSurfaces.Cube = dx10 ? (inReader.U32(136) & 0x4u) != 0 && inReader.U32(140) == 1 : (caps2 & 0xFE00u) == 0xFE00u; // cube flag and all six faces
 	if (outSurfaces.Cube && Check(outSurfaces, outError))
 	{
 		// Each face is followed by its own mip chain.
-		const u32 mips = std::clamp(inReader.U32(28), 1u, 15u);
+		const u32 mips = cr::Clamp(inReader.U32(28), 1u, 15u);
 		for (u32 m = 0; m < mips; ++m)
 		{
-			outSurfaces.FaceStride += RowBytes(layout, std::max(width >> m, 1u), 1)
-			                          * Rows(layout, std::max(height >> m, 1u));
+			outSurfaces.FaceStride += RowBytes(layout, cr::Max(width >> m, 1u), 1) * Rows(layout, cr::Max(height >> m, 1u));
 		}
 	}
 	return true;
@@ -521,7 +515,7 @@ bool ParseDds(const Reader& inReader, Surfaces& outSurfaces, std::string& outErr
 
 // --- KTX ---
 // Value of `key` in a KTX key/value block (the same layout in both versions).
-std::string_view KtxValue(const Reader& inReader, u64 inOffset, u64 inLength, std::string_view inKey)
+cr::StringView KtxValue(const Reader& inReader, u64 inOffset, u64 inLength, cr::StringView inKey)
 {
 	const u64 end = inOffset + inLength; // the caller has checked the range
 	while (inOffset + 4 <= end)
@@ -532,7 +526,7 @@ std::string_view KtxValue(const Reader& inReader, u64 inOffset, u64 inLength, st
 		{
 			break;
 		}
-		const std::string_view entry(reinterpret_cast<const char*>(inReader.Data + inOffset), size);
+		const cr::StringView entry(reinterpret_cast<const char*>(inReader.Data + inOffset), size);
 		if (entry.size() > inKey.size() && entry.starts_with(inKey) && entry[inKey.size()] == '\0')
 		{
 			return entry.substr(inKey.size() + 1);
@@ -607,7 +601,7 @@ Layout GlLayout(u32 inType, u32 inFormat, u32 inInternalFormat)
 	}
 }
 
-bool ParseKtx1(Reader& inReader, Surfaces& outSurfaces, std::string& outError)
+bool ParseKtx1(Reader& inReader, Surfaces& outSurfaces, cr::String& outError)
 {
 	if (!inReader.Has(0, 64))
 	{
@@ -620,7 +614,7 @@ bool ParseKtx1(Reader& inReader, Surfaces& outSurfaces, std::string& outError)
 		outError = "invalid KTX endianness field";
 		return false;
 	}
-	const u32 width = inReader.U32(36), height = std::max(inReader.U32(40), 1u), depth = inReader.U32(44);
+	const u32 width = inReader.U32(36), height = cr::Max(inReader.U32(40), 1u), depth = inReader.U32(44);
 	const u32 keyValueBytes = inReader.U32(60);
 	if (depth > 1)
 	{
@@ -632,7 +626,7 @@ bool ParseKtx1(Reader& inReader, Surfaces& outSurfaces, std::string& outError)
 		outError = "file is truncated";
 		return false;
 	}
-	const bool bottomUp = KtxValue(inReader, 64, keyValueBytes, "KTXorientation").find("T=u") != std::string_view::npos;
+	const bool bottomUp = KtxValue(inReader, 64, keyValueBytes, "KTXorientation").find("T=u") != cr::StringView::npos;
 	const Layout layout = GlLayout(inReader.U32(16), inReader.U32(24), inReader.U32(28));
 	if (inReader.Swap && (layout.Codec == Codec::eHALF || layout.Codec == Codec::eFLOAT))
 	{
@@ -703,15 +697,14 @@ Layout VkLayout(u32 inFormat)
 	}
 }
 
-bool ParseKtx2(const Reader& inReader, Surfaces& outSurfaces, std::string& outError)
+bool ParseKtx2(const Reader& inReader, Surfaces& outSurfaces, cr::String& outError)
 {
 	if (!inReader.Has(0, 80 + 24))
 	{ // header + first level index entry
 		outError = "file is truncated";
 		return false;
 	}
-	const u32 format = inReader.U32(12), width = inReader.U32(20), height = std::max(inReader.U32(24), 1u),
-			  depth = inReader.U32(28);
+	const u32 format = inReader.U32(12), width = inReader.U32(20), height = cr::Max(inReader.U32(24), 1u), depth = inReader.U32(28);
 	if (inReader.U32(44) != 0 || format == 0)
 	{
 		outError = "supercompressed and Basis Universal textures are not supported";
@@ -728,7 +721,7 @@ bool ParseKtx2(const Reader& inReader, Surfaces& outSurfaces, std::string& outEr
 		outError = "file is truncated";
 		return false;
 	}
-	const std::string_view orientation = KtxValue(inReader, kvOffset, kvLength, "KTXorientation");
+	const cr::StringView orientation = KtxValue(inReader, kvOffset, kvLength, "KTXorientation");
 	const bool bottomUp = orientation.size() > 1 && orientation[1] == 'u';
 	outSurfaces = {.Width = width,
 	               .Height = height,
@@ -745,11 +738,11 @@ bool ParseKtx2(const Reader& inReader, Surfaces& outSurfaces, std::string& outEr
 
 bool StartsWith(const u8* inData, usize inSize, const void* inMagic, usize inLength)
 {
-	return inSize >= inLength && std::memcmp(inData, inMagic, inLength) == 0;
+	return inSize >= inLength && cr::MemCompare(inData, inMagic, inLength) == 0;
 }
 
 // Parses any of the containers; `in` may switch to big endian (KTX1).
-bool Parse(Reader& inReader, Surfaces& outSurfaces, std::string& outError)
+bool Parse(Reader& inReader, Surfaces& outSurfaces, cr::String& outError)
 {
 	bool ok = false;
 	if (StartsWith(inReader.Data, inReader.Size, "DDS ", 4))
@@ -775,11 +768,10 @@ bool Parse(Reader& inReader, Surfaces& outSurfaces, std::string& outError)
 
 bool IsDdsOrKtx(const u8* inData, usize inSize)
 {
-	return StartsWith(inData, inSize, "DDS ", 4) || StartsWith(inData, inSize, kKTX1_ID, 12)
-	       || StartsWith(inData, inSize, kKTX2_ID, 12);
+	return StartsWith(inData, inSize, "DDS ", 4) || StartsWith(inData, inSize, kKTX1_ID, 12) || StartsWith(inData, inSize, kKTX2_ID, 12);
 }
 
-bool DecodeDdsOrKtx(const u8* inData, usize inSize, Image& outImage, std::string& outError)
+bool DecodeDdsOrKtx(const u8* inData, usize inSize, Image& outImage, cr::String& outError)
 {
 	Reader in{inData, inSize};
 	Surfaces surfaces;
@@ -792,18 +784,18 @@ bool DecodeDdsOrKtx(const u8* inData, usize inSize, Image& outImage, std::string
 		outError = "float formats are only supported for environment cube maps";
 		return false;
 	}
-	std::vector<u8> pixels;
+	cr::Array<u8> pixels;
 	if (!DecodeRgba8(in, surfaces, 0, pixels, outError))
 	{
 		return false;
 	}
 	outImage.Width = int(surfaces.Width);
 	outImage.Height = int(surfaces.Height);
-	outImage.Pixels = std::move(pixels);
+	outImage.Pixels = cr::Move(pixels);
 	return true;
 }
 
-bool DecodeDdsOrKtxCube(const u8* inData, usize inSize, Environment& outEnvironment, std::string& outError)
+bool DecodeDdsOrKtxCube(const u8* inData, usize inSize, Environment& outEnvironment, cr::String& outError)
 {
 	Reader in{inData, inSize};
 	Surfaces surfaces;
@@ -827,7 +819,7 @@ bool DecodeDdsOrKtxCube(const u8* inData, usize inSize, Environment& outEnvironm
 			return false;
 		}
 	}
-	outEnvironment = std::move(result);
+	outEnvironment = cr::Move(result);
 	return true;
 }
 

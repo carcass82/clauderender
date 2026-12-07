@@ -1,6 +1,10 @@
 #include "cr/Image.h"
+
 #include "cr/Log.h"
 #include "cr/Types.h"
+#include "cr/base/Containers.h"
+#include "cr/base/FileSystem.h"
+#include "cr/base/String.h"
 #include "loaders/CompressedImage.h"
 
 #define STB_IMAGE_IMPLEMENTATION
@@ -8,35 +12,26 @@
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #include <stb_image_write.h>
 
-#include <cstring>
-#include <fstream>
-#include <iterator>
-
 namespace cr
 {
 
-Image Image::Load(const std::string& inPath)
+Image Image::Load(const cr::String& inPath)
 {
 	Image image;
 	// DDS and KTX are recognised by content; everything else goes to stb.
-	if (std::ifstream file(inPath, std::ios::binary); file)
+	u8 magic[12] = {};
+	if (IsDdsOrKtx(magic, cr::ReadFileHead(inPath, magic, sizeof(magic))))
 	{
-		u8 magic[12] = {};
-		file.read(reinterpret_cast<char*>(magic), sizeof(magic));
-		if (IsDdsOrKtx(magic, usize(file.gcount())))
+		cr::Array<u8> bytes;
+		cr::ReadFile(inPath, bytes);
+		cr::String error;
+		if (!DecodeDdsOrKtx(bytes.data(), bytes.size(), image, error))
 		{
-			file.clear();
-			file.seekg(0);
-			const std::vector<u8> bytes{std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
-			std::string error;
-			if (!DecodeDdsOrKtx(bytes.data(), bytes.size(), image, error))
-			{
-				LogError("Failed to load image '{}': {}", inPath, error);
-				return {};
-			}
-			image.Path = inPath;
-			return image;
+			LogError("Failed to load image '{}': {}", inPath, error);
+			return {};
 		}
+		image.Path = inPath;
+		return image;
 	}
 	int channels = 0;
 	stbi_uc* data = stbi_load(inPath.c_str(), &image.Width, &image.Height, &channels, 4);
@@ -59,7 +54,7 @@ Image Image::Solid(u8 inR, u8 inG, u8 inB, u8 inA)
 	return image;
 }
 
-bool Image::SavePng(const std::string& inPath) const
+bool Image::SavePng(const cr::String& inPath) const
 {
 	if (!IsValid() || !stbi_write_png(inPath.c_str(), Width, Height, 4, Pixels.data(), Width * 4))
 	{

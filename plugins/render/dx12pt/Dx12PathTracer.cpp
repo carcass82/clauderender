@@ -3,14 +3,15 @@
 #include <cr/Log.h>
 #include <cr/ShaderLibrary.h>
 #include <cr/Types.h>
+#include <cr/base/Algorithm.h>
+#include <cr/base/Containers.h>
+#include <cr/base/Math.h>
+#include <cr/base/MathTypes.h>
+#include <cr/base/Memory.h>
+#include <cr/base/String.h>
+#include <cr/base/Time.h>
 
 #include <dxcapi.h>
-
-#include <algorithm>
-#include <chrono>
-#include <cstring>
-#include <format>
-#include <vector>
 
 namespace
 {
@@ -23,20 +24,20 @@ static_assert(sizeof(cr::PtTriangle) == 19 * 4 && sizeof(cr::BvhTriangle) == 10 
 
 struct GpuMaterial
 {
-	glm::vec3 Diffuse, Specular, Emissive;
+	cr::Float3 Diffuse, Specular, Emissive;
 	float Shininess, DiffuseProbability;
 	int DiffuseTexture;
 	float Opacity;
 	int Blend;
 	float Transmission, Ior;
-	glm::vec3 Tint;
+	cr::Float3 Tint;
 };
 struct GpuLight
 {
 	int Type;
-	glm::vec3 Color;
+	cr::Float3 Color;
 	float Intensity;
-	glm::vec3 Position, Direction;
+	cr::Float3 Position, Direction;
 	float Range;
 	int CastShadows;
 };
@@ -48,15 +49,15 @@ struct GpuImage
 // Root constants: the cbuffer `Push`, where a float3 plus a scalar fill one 16-byte register.
 struct PushConstants
 {
-	glm::vec3 Position;
+	cr::Float3 Position;
 	int Width;
-	glm::vec3 Forward;
+	cr::Float3 Forward;
 	int Height;
-	glm::vec3 Right;
+	cr::Float3 Right;
 	u32 SampleIndex;
-	glm::vec3 Up;
+	cr::Float3 Up;
 	u32 LightCount;
-	glm::vec3 Background;
+	cr::Float3 Background;
 	float Epsilon;
 	int HasTranslucent;
 	int EnvironmentSize;
@@ -82,9 +83,7 @@ bool Check(HRESULT inHr, const char* inWhat)
 	return true;
 }
 
-D3D12_RESOURCE_BARRIER Transition(ID3D12Resource* inResource,
-                                  D3D12_RESOURCE_STATES inBefore,
-                                  D3D12_RESOURCE_STATES inAfter)
+D3D12_RESOURCE_BARRIER Transition(ID3D12Resource* inResource, D3D12_RESOURCE_STATES inBefore, D3D12_RESOURCE_STATES inAfter)
 {
 	D3D12_RESOURCE_BARRIER b{};
 	b.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
@@ -103,7 +102,7 @@ D3D12_RESOURCE_BARRIER UavBarrier()
 }
 
 // HLSL library (shader model 6.3) -> validated DXIL. Strict IEEE arithmetic, like the other kernels.
-ComPtr<IDxcBlob> CompileLibrary(const std::string& inSource)
+ComPtr<IDxcBlob> CompileLibrary(const cr::String& inSource)
 {
 	ComPtr<IDxcCompiler3> compiler;
 	if (!Check(DxcCreateInstance(CLSID_DxcCompiler, IID_PPV_ARGS(&compiler)), "DxcCreateInstance"))
@@ -113,8 +112,7 @@ ComPtr<IDxcBlob> CompileLibrary(const std::string& inSource)
 	const DxcBuffer buffer{inSource.data(), inSource.size(), DXC_CP_UTF8};
 	LPCWSTR arguments[] = {L"-T", L"lib_6_3", L"-Gis", L"-denorm", L"preserve"};
 	ComPtr<IDxcResult> result;
-	if (!Check(compiler->Compile(&buffer, arguments, UINT32(std::size(arguments)), nullptr, IID_PPV_ARGS(&result)),
-	           "DXC compile"))
+	if (!Check(compiler->Compile(&buffer, arguments, UINT32(cr::Size(arguments)), nullptr, IID_PPV_ARGS(&result)), "DXC compile"))
 	{
 		return nullptr;
 	}
@@ -156,16 +154,9 @@ Dx12PathTracer::~Dx12PathTracer()
 bool Dx12PathTracer::Init()
 {
 	ID3D12Device5* device = Context.Device.Get();
-	if (!Check(device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&Allocator)),
-	           "CreateCommandAllocator")
-	    || !Check(device->CreateCommandList(0,
-	                                        D3D12_COMMAND_LIST_TYPE_DIRECT,
-	                                        Allocator.Get(),
-	                                        nullptr,
-	                                        IID_PPV_ARGS(&Commands)),
-	              "CreateCommandList")
-	    || !Check(Commands->Close(), "Close")
-	    || !Check(device->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&Fence)), "CreateFence"))
+	if (!Check(device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&Allocator)), "CreateCommandAllocator")
+	    || !Check(device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, Allocator.Get(), nullptr, IID_PPV_ARGS(&Commands)), "CreateCommandList")
+	    || !Check(Commands->Close(), "Close") || !Check(device->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&Fence)), "CreateFence"))
 	{
 		return false;
 	}
@@ -178,7 +169,7 @@ bool Dx12PathTracer::CreatePipeline()
 	ID3D12Device5* device = Context.Device.Get();
 
 	// --- Root signature: constants, acceleration structure, 9 read-only and 2 read-write buffers ---
-	std::vector<D3D12_ROOT_PARAMETER> params(kPIXELS_PARAM + 1);
+	cr::Array<D3D12_ROOT_PARAMETER> params(kPIXELS_PARAM + 1);
 	params[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
 	params[0].Constants = {0, 0, kROOT_CONSTANTS};
 	for (UINT i = 1; i < kACCUM_PARAM; ++i) // t0 is the acceleration structure, t1... the buffers
@@ -201,22 +192,17 @@ bool Dx12PathTracer::CreatePipeline()
 	ComPtr<ID3DBlob> blob, errors;
 	if (FAILED(D3D12SerializeRootSignature(&rootDesc, D3D_ROOT_SIGNATURE_VERSION_1_0, &blob, &errors)))
 	{
-		cr::LogError("Direct3D 12 path tracer: root signature: {}",
-		             errors ? static_cast<const char*>(errors->GetBufferPointer()) : "failed");
+		cr::LogError("Direct3D 12 path tracer: root signature: {}", errors ? static_cast<const char*>(errors->GetBufferPointer()) : "failed");
 		return false;
 	}
-	if (!Check(device->CreateRootSignature(0,
-	                                       blob->GetBufferPointer(),
-	                                       blob->GetBufferSize(),
-	                                       IID_PPV_ARGS(&RootSignature)),
-	           "CreateRootSignature"))
+	if (!Check(device->CreateRootSignature(0, blob->GetBufferPointer(), blob->GetBufferSize(), IID_PPV_ARGS(&RootSignature)), "CreateRootSignature"))
 	{
 		return false;
 	}
 
 	// --- Pipeline: ray generation, miss, and a hit group with the closest-hit shader ---
-	const std::string dir = std::string(CR_SHADER_DIR) + "/hlsl";
-	const std::string source = cr::LoadShaderSource(dir + "/pathtrace.hlsl", dir);
+	const cr::String dir = cr::String(CR_SHADER_DIR) + "/hlsl";
+	const cr::String source = cr::LoadShaderSource(dir + "/pathtrace.hlsl", dir);
 	ComPtr<IDxcBlob> dxil = source.empty() ? nullptr : CompileLibrary(source);
 	if (!dxil)
 	{
@@ -238,9 +224,7 @@ bool Dx12PathTracer::CreatePipeline()
 		{D3D12_STATE_SUBOBJECT_TYPE_GLOBAL_ROOT_SIGNATURE, &globalRoot},
 		{D3D12_STATE_SUBOBJECT_TYPE_RAYTRACING_PIPELINE_CONFIG, &pipelineConfig},
 	};
-	D3D12_STATE_OBJECT_DESC pipelineDesc{D3D12_STATE_OBJECT_TYPE_RAYTRACING_PIPELINE,
-	                                     UINT(std::size(subobjects)),
-	                                     subobjects};
+	D3D12_STATE_OBJECT_DESC pipelineDesc{D3D12_STATE_OBJECT_TYPE_RAYTRACING_PIPELINE, UINT(cr::Size(subobjects)), subobjects};
 	if (!Check(device->CreateStateObject(&pipelineDesc, IID_PPV_ARGS(&Pipeline)), "CreateStateObject"))
 	{
 		return false;
@@ -248,8 +232,7 @@ bool Dx12PathTracer::CreatePipeline()
 
 	// --- Shader table: ray generation, miss and hit records, each table on its own alignment ---
 	ComPtr<ID3D12StateObjectProperties> properties;
-	if (!Check(Pipeline.As(&properties), "ID3D12StateObjectProperties")
-	    || !CreateBuffer(ShaderTable, 3 * kTABLE_ALIGNMENT, Heap::eUPLOAD))
+	if (!Check(Pipeline.As(&properties), "ID3D12StateObjectProperties") || !CreateBuffer(ShaderTable, 3 * kTABLE_ALIGNMENT, Heap::eUPLOAD))
 	{
 		return false;
 	}
@@ -268,23 +251,18 @@ bool Dx12PathTracer::CreatePipeline()
 			cr::LogError("Direct3D 12 path tracer: shader export missing from pathtrace.hlsl");
 			return false;
 		}
-		std::memcpy(table + i * kTABLE_ALIGNMENT, id, D3D12_SHADER_IDENTIFIER_SIZE_IN_BYTES);
+		cr::MemCopy(table + i * kTABLE_ALIGNMENT, id, D3D12_SHADER_IDENTIFIER_SIZE_IN_BYTES);
 	}
 	ShaderTable->Unmap(0, nullptr);
 	return true;
 }
 
-bool Dx12PathTracer::CreateBuffer(ComPtr<ID3D12Resource>& outBuffer,
-                                  UINT64 inSize,
-                                  Heap inHeap,
-                                  D3D12_RESOURCE_FLAGS inFlags,
-                                  D3D12_RESOURCE_STATES inState)
+bool Dx12PathTracer::CreateBuffer(
+	ComPtr<ID3D12Resource>& outBuffer, UINT64 inSize, Heap inHeap, D3D12_RESOURCE_FLAGS inFlags, D3D12_RESOURCE_STATES inState)
 {
 	outBuffer.Reset();
 	D3D12_HEAP_PROPERTIES props{};
-	props.Type = inHeap == Heap::eDEFAULT  ? D3D12_HEAP_TYPE_DEFAULT
-	             : inHeap == Heap::eUPLOAD ? D3D12_HEAP_TYPE_UPLOAD
-	                                       : D3D12_HEAP_TYPE_READBACK;
+	props.Type = inHeap == Heap::eDEFAULT ? D3D12_HEAP_TYPE_DEFAULT : inHeap == Heap::eUPLOAD ? D3D12_HEAP_TYPE_UPLOAD : D3D12_HEAP_TYPE_READBACK;
 	if (inHeap == Heap::eUPLOAD)
 	{
 		inState = D3D12_RESOURCE_STATE_GENERIC_READ;
@@ -295,25 +273,19 @@ bool Dx12PathTracer::CreateBuffer(ComPtr<ID3D12Resource>& outBuffer,
 	}
 	D3D12_RESOURCE_DESC desc{};
 	desc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
-	desc.Width = std::max<UINT64>(inSize, 256); // empty arrays still need a bindable buffer
+	desc.Width = cr::Max<UINT64>(inSize, 256); // empty arrays still need a bindable buffer
 	desc.Height = desc.DepthOrArraySize = desc.MipLevels = 1;
 	desc.SampleDesc = {1, 0};
 	desc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
 	desc.Flags = inFlags;
-	return Check(Context.Device->CreateCommittedResource(&props,
-	                                                     D3D12_HEAP_FLAG_NONE,
-	                                                     &desc,
-	                                                     inState,
-	                                                     nullptr,
-	                                                     IID_PPV_ARGS(&outBuffer)),
+	return Check(Context.Device->CreateCommittedResource(&props, D3D12_HEAP_FLAG_NONE, &desc, inState, nullptr, IID_PPV_ARGS(&outBuffer)),
 	             "CreateCommittedResource");
 }
 
 template<typename Record>
 bool Dx12PathTracer::Submit(Record&& inRecord)
 {
-	if (!Check(Allocator->Reset(), "command allocator reset")
-	    || !Check(Commands->Reset(Allocator.Get(), nullptr), "command list reset"))
+	if (!Check(Allocator->Reset(), "command allocator reset") || !Check(Commands->Reset(Allocator.Get(), nullptr), "command list reset"))
 	{
 		return false;
 	}
@@ -349,25 +321,20 @@ bool Dx12PathTracer::UploadBuffer(ComPtr<ID3D12Resource>& outBuffer, const void*
 	{
 		return false;
 	}
-	std::memcpy(mapped, inData, inSize);
+	cr::MemCopy(mapped, inData, inSize);
 	staging->Unmap(0, nullptr);
 	return Submit(
 		[&](ID3D12GraphicsCommandList4* inCommands)
 		{
-			D3D12_RESOURCE_BARRIER to = Transition(outBuffer.Get(),
-			                                       D3D12_RESOURCE_STATE_COMMON,
-			                                       D3D12_RESOURCE_STATE_COPY_DEST);
+			D3D12_RESOURCE_BARRIER to = Transition(outBuffer.Get(), D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_COPY_DEST);
 			inCommands->ResourceBarrier(1, &to);
 			inCommands->CopyBufferRegion(outBuffer.Get(), 0, staging.Get(), 0, inSize);
-			D3D12_RESOURCE_BARRIER from = Transition(outBuffer.Get(),
-			                                         D3D12_RESOURCE_STATE_COPY_DEST,
-			                                         D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+			D3D12_RESOURCE_BARRIER from = Transition(outBuffer.Get(), D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
 			inCommands->ResourceBarrier(1, &from);
 		});
 }
 
-bool Dx12PathTracer::BuildAccel(ComPtr<ID3D12Resource>& outAccel,
-                                const D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_INPUTS& inInputs)
+bool Dx12PathTracer::BuildAccel(ComPtr<ID3D12Resource>& outAccel, const D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_INPUTS& inInputs)
 {
 	D3D12_RAYTRACING_ACCELERATION_STRUCTURE_PREBUILD_INFO sizes{};
 	Context.Device->GetRaytracingAccelerationStructurePrebuildInfo(&inInputs, &sizes);
@@ -392,9 +359,7 @@ bool Dx12PathTracer::BuildAccel(ComPtr<ID3D12Resource>& outAccel,
 	return Submit(
 		[&](ID3D12GraphicsCommandList4* inCommands)
 		{
-			D3D12_RESOURCE_BARRIER to = Transition(scratch.Get(),
-			                                       D3D12_RESOURCE_STATE_COMMON,
-			                                       D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+			D3D12_RESOURCE_BARRIER to = Transition(scratch.Get(), D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
 			inCommands->ResourceBarrier(1, &to);
 			inCommands->BuildRaytracingAccelerationStructure(&build, 0, nullptr);
 			D3D12_RESOURCE_BARRIER done = UavBarrier();
@@ -409,19 +374,19 @@ void Dx12PathTracer::SetScene(const cr::Scene& inScene)
 	SceneReady = false;
 
 	// Triangle edges in the order of PtScene::triangles, which is the primitive order of the BLAS.
-	std::vector<cr::BvhTriangle> edges(Scene.Bvh.TriangleCount());
+	cr::Array<cr::BvhTriangle> edges(Scene.Bvh.TriangleCount());
 	for (const cr::BvhTriangle& tri : Scene.Bvh.Triangles())
 	{
 		edges[tri.Id] = tri;
 	}
-	std::vector<glm::vec3> positions;
+	cr::Array<cr::Float3> positions;
 	positions.reserve(edges.size() * 3);
 	for (const cr::BvhTriangle& tri : edges)
 	{
 		positions.insert(positions.end(), {tri.V0, tri.V0 + tri.Edge1, tri.V0 + tri.Edge2});
 	}
 
-	std::vector<GpuMaterial> materials;
+	cr::Array<GpuMaterial> materials;
 	for (const cr::PtMaterial& m : Scene.Materials)
 	{
 		materials.push_back({m.Diffuse,
@@ -437,8 +402,8 @@ void Dx12PathTracer::SetScene(const cr::Scene& inScene)
 		                     m.Tint});
 	}
 
-	std::vector<GpuImage> images;
-	std::vector<u32> texels;
+	cr::Array<GpuImage> images;
+	cr::Array<u32> texels;
 	for (const cr::PtTexture& t : Scene.Textures)
 	{
 		images.push_back({t.Width, t.Height, u32(texels.size())});
@@ -446,22 +411,21 @@ void Dx12PathTracer::SetScene(const cr::Scene& inScene)
 		texels.resize(texels.size() + count);
 		if (count)
 		{
-			std::memcpy(texels.data() + texels.size() - count, t.Rgba, count * 4);
+			cr::MemCopy(texels.data() + texels.size() - count, t.Rgba, count * 4);
 		}
 	}
 
-	auto upload = [&](u32 inSlot, const auto& inData)
-	{ return UploadBuffer(Buffers[inSlot], inData.data(), inData.size() * sizeof(inData[0])); };
-	if (!upload(kTRIANGLES, Scene.Triangles) || !upload(kEDGES, edges) || !upload(kMATERIALS, materials)
-	    || !upload(kIMAGES, images) || !upload(kTEXELS, texels) || !upload(kSRGB, Scene.SrgbToLinear)
-	    || !upload(kENVIRONMENT, inScene.Environment.Texels) || !upload(kENVIRONMENT_CDF, Scene.EnvironmentCdf))
+	auto upload = [&](u32 inSlot, const auto& inData) { return UploadBuffer(Buffers[inSlot], inData.data(), inData.size() * sizeof(inData[0])); };
+	if (!upload(kTRIANGLES, Scene.Triangles) || !upload(kEDGES, edges) || !upload(kMATERIALS, materials) || !upload(kIMAGES, images)
+	    || !upload(kTEXELS, texels) || !upload(kSRGB, Scene.SrgbToLinear) || !upload(kENVIRONMENT, inScene.Environment.Texels)
+	    || !upload(kENVIRONMENT_CDF, Scene.EnvironmentCdf))
 	{
 		return;
 	}
 
 	// --- Acceleration structures: one BLAS with every world-space triangle, one instance of it ---
 	ComPtr<ID3D12Resource> vertices, instances;
-	if (!UploadBuffer(vertices, positions.data(), positions.size() * sizeof(glm::vec3)))
+	if (!UploadBuffer(vertices, positions.data(), positions.size() * sizeof(cr::Float3)))
 	{
 		return;
 	}
@@ -470,7 +434,7 @@ void Dx12PathTracer::SetScene(const cr::Scene& inScene)
 	geometry.Flags = D3D12_RAYTRACING_GEOMETRY_FLAG_OPAQUE; // transparency is handled by the integrator
 	geometry.Triangles.VertexFormat = DXGI_FORMAT_R32G32B32_FLOAT;
 	geometry.Triangles.VertexCount = UINT(positions.size());
-	geometry.Triangles.VertexBuffer = {vertices->GetGPUVirtualAddress(), sizeof(glm::vec3)};
+	geometry.Triangles.VertexBuffer = {vertices->GetGPUVirtualAddress(), sizeof(cr::Float3)};
 	D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_INPUTS inputs{};
 	inputs.Type = D3D12_RAYTRACING_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL;
 	inputs.Flags = D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAG_PREFER_FAST_TRACE;
@@ -502,7 +466,7 @@ void Dx12PathTracer::SetScene(const cr::Scene& inScene)
 
 void Dx12PathTracer::Render(const cr::Camera& inCamera)
 {
-	glm::ivec2 size = Window.GetFramebufferSize();
+	cr::Int2 size = Window.GetFramebufferSize();
 	if (!SceneReady || size.x <= 0 || size.y <= 0)
 	{
 		return;
@@ -519,15 +483,14 @@ void Dx12PathTracer::Render(const cr::Camera& inCamera)
 	{
 		View = {};
 		const D3D12_RESOURCE_FLAGS uav = D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
-		if (!CreateBuffer(Accum, pixelCount * sizeof(glm::vec3), Heap::eDEFAULT, uav)
+		if (!CreateBuffer(Accum, pixelCount * sizeof(cr::Float3), Heap::eDEFAULT, uav)
 		    || !CreateBuffer(Pixels, pixelCount * sizeof(u32), Heap::eDEFAULT, uav)
 		    || !CreateBuffer(Readback, pixelCount * sizeof(u32), Heap::eREADBACK)
 		    || !Submit(
 				[&](ID3D12GraphicsCommandList4* inCommands)
 				{
-					const D3D12_RESOURCE_BARRIER to[]
-			            = {Transition(Accum.Get(), D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_UNORDERED_ACCESS),
-			               Transition(Pixels.Get(), D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_UNORDERED_ACCESS)};
+					const D3D12_RESOURCE_BARRIER to[] = {Transition(Accum.Get(), D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_UNORDERED_ACCESS),
+					                                     Transition(Pixels.Get(), D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_UNORDERED_ACCESS)};
 					inCommands->ResourceBarrier(2, to);
 				}))
 		{
@@ -541,17 +504,12 @@ void Dx12PathTracer::Render(const cr::Camera& inCamera)
 		TotalMs = 0.0;
 	}
 
-	auto start = std::chrono::steady_clock::now();
-	std::vector<GpuLight> lights; // re-uploaded every frame: lights may change
+	auto start = cr::Now();
+	cr::Array<GpuLight> lights; // re-uploaded every frame: lights may change
 	for (const cr::Light& l : Scene.Source->Lights)
 	{
-		lights.push_back({l.Type == cr::LightType::eDIRECTIONAL ? 0 : 1,
-		                  l.Color,
-		                  l.Intensity,
-		                  l.Position,
-		                  l.Direction,
-		                  l.Range,
-		                  l.CastShadows ? 1 : 0});
+		lights.push_back(
+			{l.Type == cr::LightType::eDIRECTIONAL ? 0 : 1, l.Color, l.Intensity, l.Position, l.Direction, l.Range, l.CastShadows ? 1 : 0});
 	}
 	const UINT64 lightBytes = lights.size() * sizeof(GpuLight);
 	ComPtr<ID3D12Resource>& lightBuffer = Buffers[kLIGHTS];
@@ -570,7 +528,7 @@ void Dx12PathTracer::Render(const cr::Camera& inCamera)
 		{
 			return;
 		}
-		std::memcpy(mapped, lights.data(), lightBytes);
+		cr::MemCopy(mapped, lights.data(), lightBytes);
 		lightBuffer->Unmap(0, nullptr);
 	}
 
@@ -612,14 +570,10 @@ void Dx12PathTracer::Render(const cr::Camera& inCamera)
 			dispatch.Depth = 1;
 			inCommands->DispatchRays(&dispatch);
 
-			D3D12_RESOURCE_BARRIER toCopy = Transition(Pixels.Get(),
-			                                           D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
-			                                           D3D12_RESOURCE_STATE_COPY_SOURCE);
+			D3D12_RESOURCE_BARRIER toCopy = Transition(Pixels.Get(), D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_COPY_SOURCE);
 			inCommands->ResourceBarrier(1, &toCopy);
 			inCommands->CopyBufferRegion(Readback.Get(), 0, Pixels.Get(), 0, pixelCount * sizeof(u32));
-			D3D12_RESOURCE_BARRIER toUav = Transition(Pixels.Get(),
-			                                          D3D12_RESOURCE_STATE_COPY_SOURCE,
-			                                          D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+			D3D12_RESOURCE_BARRIER toUav = Transition(Pixels.Get(), D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
 			inCommands->ResourceBarrier(1, &toUav);
 		});
 	if (!ok)
@@ -632,18 +586,18 @@ void Dx12PathTracer::Render(const cr::Camera& inCamera)
 	{
 		return;
 	}
-	std::memcpy(Framebuffer.Pixels.data(), mapped, pixelCount * sizeof(u32));
+	cr::MemCopy(Framebuffer.Pixels.data(), mapped, pixelCount * sizeof(u32));
 	Readback->Unmap(0, nullptr);
 	++SampleCount;
 
-	TotalMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+	TotalMs += cr::ElapsedMs(start);
 }
 
-std::string Dx12PathTracer::Status() const
+cr::String Dx12PathTracer::Status() const
 {
 	if (SampleCount == 0)
 	{
 		return {};
 	}
-	return std::format("{} spp - {:.2f} ms/spp", SampleCount, TotalMs / SampleCount);
+	return cr::FormatString("{} spp - {:.2f} ms/spp", SampleCount, TotalMs / SampleCount);
 }

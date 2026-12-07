@@ -1,13 +1,11 @@
 #include "cr/Bvh.h"
+
 #include "cr/BvhTraversal.h"
 #include "cr/Types.h"
-
-#include <glm/common.hpp>
-#include <glm/geometric.hpp>
-
-#include <algorithm>
-#include <array>
-#include <cmath>
+#include "cr/base/Algorithm.h"
+#include "cr/base/Containers.h"
+#include "cr/base/Math.h"
+#include "cr/base/MathTypes.h"
 
 namespace cr
 {
@@ -21,22 +19,22 @@ constexpr u32 kFORCE_LEAF_SIZE = 16; // larger nodes are always split
 
 struct Aabb
 {
-	glm::vec3 Min{std::numeric_limits<float>::infinity()};
-	glm::vec3 Max{-std::numeric_limits<float>::infinity()};
+	cr::Float3 Min{cr::Infinity<float>()};
+	cr::Float3 Max{-cr::Infinity<float>()};
 
-	void Grow(const glm::vec3& inP)
+	void Grow(const cr::Float3& inP)
 	{
-		Min = glm::min(Min, inP);
-		Max = glm::max(Max, inP);
+		Min = cr::Min(Min, inP);
+		Max = cr::Max(Max, inP);
 	}
 	void Grow(const Aabb& inB)
 	{
-		Min = glm::min(Min, inB.Min);
-		Max = glm::max(Max, inB.Max);
+		Min = cr::Min(Min, inB.Min);
+		Max = cr::Max(Max, inB.Max);
 	}
 	float Area() const
 	{
-		glm::vec3 e = Max - Min;
+		cr::Float3 e = Max - Min;
 		return e.x < 0.0f ? 0.0f : e.x * e.y + e.y * e.z + e.z * e.x;
 	}
 };
@@ -44,13 +42,13 @@ struct Aabb
 struct BuildTriangle
 {
 	Aabb Bounds;
-	glm::vec3 Centroid;
+	cr::Float3 Centroid;
 };
 
 struct Builder
 {
-	const std::vector<BuildTriangle>& Tris;
-	std::vector<u32>& Order; // triangle indices, partitioned in place
+	const cr::Array<BuildTriangle>& Tris;
+	cr::Array<u32>& Order; // triangle indices, partitioned in place
 
 	struct Result
 	{
@@ -75,7 +73,7 @@ struct Builder
 		}
 
 		// Binned SAH on every axis: cost = area(left) * n(left) + area(right) * n(right).
-		float bestCost = std::numeric_limits<float>::infinity();
+		float bestCost = cr::Infinity<float>();
 		int bestAxis = -1, bestBin = 0;
 		for (int axis = 0; axis < 3; ++axis)
 		{
@@ -84,19 +82,19 @@ struct Builder
 			{
 				continue;
 			}
-			std::array<Aabb, kBINS> bins;
-			std::array<u32, kBINS> counts{};
+			cr::StaticArray<Aabb, kBINS> bins;
+			cr::StaticArray<u32, kBINS> counts{};
 			float scale = kBINS / extent;
 			for (u32 i = inFirst; i < inFirst + inCount; ++i)
 			{
 				const BuildTriangle& t = Tris[Order[i]];
-				int b = std::min(kBINS - 1, int((t.Centroid[axis] - lo) * scale));
+				int b = cr::Min(kBINS - 1, int((t.Centroid[axis] - lo) * scale));
 				bins[b].Grow(t.Bounds);
 				counts[b]++;
 			}
 			// Sweep from the right to get the right-side areas, then from the left.
-			std::array<float, kBINS - 1> rightArea;
-			std::array<u32, kBINS - 1> rightCount;
+			cr::StaticArray<float, kBINS - 1> rightArea;
+			cr::StaticArray<u32, kBINS - 1> rightCount;
 			Aabb acc;
 			u32 n = 0;
 			for (int b = kBINS - 1; b > 0; --b)
@@ -138,13 +136,9 @@ struct Builder
 		{
 			float lo = centroids.Min[bestAxis];
 			float scale = kBINS / (centroids.Max[bestAxis] - lo);
-			auto midIt = std::partition(begin,
-			                            end,
-			                            [&](u32 inId)
-			                            {
-											return std::min(kBINS - 1, int((Tris[inId].Centroid[bestAxis] - lo) * scale))
-				                                   <= bestBin;
-										});
+			auto midIt = cr::Partition(begin,
+			                           end,
+			                           [&](u32 inId) { return cr::Min(kBINS - 1, int((Tris[inId].Centroid[bestAxis] - lo) * scale)) <= bestBin; });
 			r.Mid = u32(midIt - Order.begin());
 		}
 		else
@@ -159,7 +153,7 @@ struct Builder
 
 } // namespace
 
-void TriangleBvh::Build(const std::vector<glm::vec3>& inPositions)
+void TriangleBvh::Build(const cr::Array<cr::Float3>& inPositions)
 {
 	const auto count = u32(inPositions.size() / 3);
 	BvhNodes.clear();
@@ -169,8 +163,8 @@ void TriangleBvh::Build(const std::vector<glm::vec3>& inPositions)
 		return;
 	}
 
-	std::vector<BuildTriangle> tris(count);
-	std::vector<u32> order(count);
+	cr::Array<BuildTriangle> tris(count);
+	cr::Array<u32> order(count);
 	for (u32 i = 0; i < count; ++i)
 	{
 		for (int k = 0; k < 3; ++k)
@@ -190,7 +184,7 @@ void TriangleBvh::Build(const std::vector<glm::vec3>& inPositions)
 	{
 		u32 Node, First, Count;
 	};
-	std::vector<Task> stack{{0, 0, count}};
+	cr::Array<Task> stack{{0, 0, count}};
 	while (!stack.empty())
 	{
 		Task task = stack.back();
@@ -219,7 +213,7 @@ void TriangleBvh::Build(const std::vector<glm::vec3>& inPositions)
 	for (u32 i = 0; i < count; ++i)
 	{
 		u32 id = order[i];
-		const glm::vec3& v0 = inPositions[id * 3];
+		const cr::Float3& v0 = inPositions[id * 3];
 		BvhTriangles[i] = {v0, inPositions[id * 3 + 1] - v0, inPositions[id * 3 + 2] - v0, id};
 	}
 }

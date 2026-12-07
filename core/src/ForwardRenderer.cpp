@@ -1,20 +1,16 @@
 #include "cr/ForwardRenderer.h"
+
 #include "cr/Types.h"
+#include "cr/base/Algorithm.h"
+#include "cr/base/Containers.h"
+#include "cr/base/Math.h"
+#include "cr/base/MathTransform.h"
+#include "cr/base/MathTypes.h"
+#include "cr/base/Memory.h"
 
 #include "Ibl.h"
 #include "cr/Log.h"
 #include "cr/ShaderLibrary.h"
-
-#include <glm/exponential.hpp>
-#include <glm/ext/matrix_clip_space.hpp>
-#include <glm/ext/matrix_transform.hpp>
-#include <glm/gtc/packing.hpp>
-#include <glm/matrix.hpp>
-
-#include <algorithm>
-#include <cmath>
-#include <cstddef>
-#include <cstring>
 
 namespace cr
 {
@@ -27,51 +23,51 @@ namespace
 constexpr usize kUNIFORM_ALIGN = 256;
 
 // RGBA16F texels (alpha 1) for UpdateTexture.
-void PackHalf(const glm::vec3* inColors, usize inCount, std::vector<u16>& outHalves)
+void PackHalf(const cr::Float3* inColors, usize inCount, cr::Array<u16>& outHalves)
 {
 	outHalves.resize(inCount * 4);
 	for (usize i = 0; i < inCount; ++i)
 	{
-		const u64 packed = glm::packHalf4x16(glm::vec4(inColors[i], 1.0f));
-		std::memcpy(&outHalves[i * 4], &packed, sizeof(packed));
+		const u64 packed = cr::PackHalf4(cr::Float4(inColors[i], 1.0f));
+		cr::MemCopy(&outHalves[i * 4], &packed, sizeof(packed));
 	}
 }
 
 // --- std140 layouts, mirrored in shaders/glsl/common.glsl ---
 struct FrameData
 {
-	glm::mat4 View;
-	glm::mat4 Projection;
-	glm::mat4 ViewProj;
-	glm::mat4 SunViewProj;
-	glm::vec4 CameraPosition; // xyz
-	glm::vec4 Ambient;        // rgb, w = exposure
-	glm::vec4 SunDirection;   // xyz = direction the light travels
-	glm::vec4 SunColor;       // rgb = color * intensity, w = 1 if there is a sun
-	glm::vec4 ShadowParams;   // x = 1 / shadow map size, y = point light count, w = shadows enabled
-	glm::mat4 InvViewProj;
-	glm::vec4 Ibl; // x = 1 when lit by the environment; yzw: constants of Ibl.h
+	cr::Float4x4 View;
+	cr::Float4x4 Projection;
+	cr::Float4x4 ViewProj;
+	cr::Float4x4 SunViewProj;
+	cr::Float4 CameraPosition; // xyz
+	cr::Float4 Ambient;        // rgb, w = exposure
+	cr::Float4 SunDirection;   // xyz = direction the light travels
+	cr::Float4 SunColor;       // rgb = color * intensity, w = 1 if there is a sun
+	cr::Float4 ShadowParams;   // x = 1 / shadow map size, y = point light count, w = shadows enabled
+	cr::Float4x4 InvViewProj;
+	cr::Float4 Ibl; // x = 1 when lit by the environment; yzw: constants of Ibl.h
 };
 
 struct ObjectData
 {
-	glm::mat4 Model;
-	glm::mat4 NormalMatrix;
-	glm::vec4 BoundingSphere; // world centre, w = radius
+	cr::Float4x4 Model;
+	cr::Float4x4 NormalMatrix;
+	cr::Float4 BoundingSphere; // world centre, w = radius
 };
 
 struct MaterialData
 {
-	glm::vec4 Diffuse;  // rgb, a = opacity
-	glm::vec4 Specular; // rgb, a = shininess
-	glm::vec4 Emissive; // rgb
-	glm::vec4 Params;   // x = transmission, y = ior, z = 1 if alpha blended
+	cr::Float4 Diffuse;  // rgb, a = opacity
+	cr::Float4 Specular; // rgb, a = shininess
+	cr::Float4 Emissive; // rgb
+	cr::Float4 Params;   // x = transmission, y = ior, z = 1 if alpha blended
 };
 
 struct PointLightData
 {
-	glm::vec4 PositionRange;  // xyz, w = range
-	glm::vec4 ColorIntensity; // rgb * intensity
+	cr::Float4 PositionRange;  // xyz, w = range
+	cr::Float4 ColorIntensity; // rgb * intensity
 };
 
 struct LightsData
@@ -84,7 +80,7 @@ static_assert(sizeof(ObjectData) <= kUNIFORM_ALIGN && sizeof(MaterialData) <= kU
 TextureHandle CreateTextureFromImage(IRenderDevice& inDevice, const Image& inImage, bool inSrgb)
 {
 	TextureDesc desc;
-	desc.Format = inSrgb ? Format::eRGB_A8_S_RGB : Format::eRGB_A8;
+	desc.Format = inSrgb ? PixelFormat::eRGB_A8_S_RGB : PixelFormat::eRGB_A8;
 	desc.Width = inImage.Width;
 	desc.Height = inImage.Height;
 	desc.MipLevels = 0;
@@ -161,12 +157,8 @@ bool ForwardRenderer::Init()
 	WhiteTexture = CreateTextureFromImage(Device, white, false);
 	FlatNormalTexture = CreateTextureFromImage(Device, flatNormal, false);
 	// Cube slots need a cube even without an environment.
-	BlackCube = Device.CreateTexture({.Type = TextureType::eCUBE,
-	                                  .Format = Format::eRGB_A16_F,
-	                                  .Width = 1,
-	                                  .Height = 1,
-	                                  .Layers = 6,
-	                                  .DebugName = "BlackCube"});
+	BlackCube = Device.CreateTexture(
+		{.Type = TextureType::eCUBE, .Format = PixelFormat::eRGB_A16_F, .Width = 1, .Height = 1, .Layers = 6, .DebugName = "BlackCube"});
 	const u16 black[4] = {};
 	for (int face = 0; face < 6; ++face)
 	{
@@ -179,7 +171,7 @@ bool ForwardRenderer::Init()
 	                                      .Address = AddressMode::eCLAMP_TO_BORDER,
 	                                      .Compare = true,
 	                                      .CompareOp = CompareOp::eLESS_EQUAL,
-	                                      .BorderColor = glm::vec4(1.0f)});
+	                                      .BorderColor = cr::Float4(1.0f)});
 
 	FrameBuffer = Device.CreateBuffer({BufferType::eUNIFORM, sizeof(FrameData), nullptr, true, "FrameData"});
 	LightsBuffer = Device.CreateBuffer({BufferType::eUNIFORM, sizeof(LightsData), nullptr, true, "LightsData"});
@@ -247,16 +239,14 @@ void ForwardRenderer::SetScene(const Scene& inScene)
 	for (const MeshData& mesh : inScene.Meshes)
 	{
 		GpuMesh gpu;
-		gpu.VertexBuffer = Device.CreateBuffer(
-			{BufferType::eVERTEX, mesh.Vertices.size() * sizeof(Vertex), mesh.Vertices.data(), false, mesh.Name});
-		gpu.IndexBuffer = Device.CreateBuffer(
-			{BufferType::eINDEX, mesh.Indices.size() * sizeof(u32), mesh.Indices.data(), false, mesh.Name});
+		gpu.VertexBuffer = Device.CreateBuffer({BufferType::eVERTEX, mesh.Vertices.size() * sizeof(Vertex), mesh.Vertices.data(), false, mesh.Name});
+		gpu.IndexBuffer = Device.CreateBuffer({BufferType::eINDEX, mesh.Indices.size() * sizeof(u32), mesh.Indices.data(), false, mesh.Name});
 		gpu.SubMeshes = mesh.SubMeshes;
-		Meshes.push_back(std::move(gpu));
+		Meshes.push_back(cr::Move(gpu));
 	}
 
 	// Images are sRGB only when used as diffuse maps.
-	std::vector<bool> isColor(inScene.Images.size(), false);
+	cr::Array<bool> isColor(inScene.Images.size(), false);
 	for (const Material& m : inScene.Materials)
 	{
 		if (m.DiffuseTexture >= 0)
@@ -269,26 +259,22 @@ void ForwardRenderer::SetScene(const Scene& inScene)
 		Textures.push_back(CreateTextureFromImage(Device, inScene.Images[i], isColor[i]));
 	}
 
-	std::vector<u8> materialBytes(std::max<usize>(inScene.Materials.size(), 1) * kUNIFORM_ALIGN, 0);
+	cr::Array<u8> materialBytes(cr::Max<usize>(inScene.Materials.size(), 1) * kUNIFORM_ALIGN, 0);
 	for (usize i = 0; i < inScene.Materials.size(); ++i)
 	{
 		const Material& m = inScene.Materials[i];
-		MaterialData data{glm::vec4(m.Diffuse, m.Opacity),
-		                  glm::vec4(m.Specular, m.Shininess),
-		                  glm::vec4(m.Emissive, 0.0f),
-		                  glm::vec4(m.Transmission, m.Ior, m.Blend ? 1.0f : 0.0f, 0.0f)};
+		MaterialData data{cr::Float4(m.Diffuse, m.Opacity),
+		                  cr::Float4(m.Specular, m.Shininess),
+		                  cr::Float4(m.Emissive, 0.0f),
+		                  cr::Float4(m.Transmission, m.Ior, m.Blend ? 1.0f : 0.0f, 0.0f)};
 		HasTranslucent = HasTranslucent || m.IsTranslucent();
 		HasGlass = HasGlass || m.Transmission > 0.0f;
-		std::memcpy(materialBytes.data() + i * kUNIFORM_ALIGN, &data, sizeof(data));
+		cr::MemCopy(materialBytes.data() + i * kUNIFORM_ALIGN, &data, sizeof(data));
 
-		auto pick = [&](int inIndex, TextureHandle inFallback)
-		{ return inIndex >= 0 ? Textures[inIndex] : inFallback; };
-		Materials.push_back({pick(m.DiffuseTexture, WhiteTexture),
-		                     pick(m.NormalTexture, FlatNormalTexture),
-		                     pick(m.SpecularTexture, WhiteTexture)});
+		auto pick = [&](int inIndex, TextureHandle inFallback) { return inIndex >= 0 ? Textures[inIndex] : inFallback; };
+		Materials.push_back({pick(m.DiffuseTexture, WhiteTexture), pick(m.NormalTexture, FlatNormalTexture), pick(m.SpecularTexture, WhiteTexture)});
 	}
-	MaterialBuffer = Device.CreateBuffer(
-		{BufferType::eUNIFORM, materialBytes.size(), materialBytes.data(), false, "MaterialData"});
+	MaterialBuffer = Device.CreateBuffer({BufferType::eUNIFORM, materialBytes.size(), materialBytes.data(), false, "MaterialData"});
 
 	if (inScene.Environment.IsValid())
 	{
@@ -316,10 +302,8 @@ void ForwardRenderer::SetScene(const Scene& inScene)
 		CompositeShader = LoadShader(Device, "composite");
 		EnsureFullscreenTriangle();
 		ScreenSampler = Device.CreateSampler({.Mipmaps = false, .Address = AddressMode::eCLAMP_TO_EDGE});
-		PointSampler = Device.CreateSampler({.MinFilter = Filter::eNEAREST,
-		                                     .MagFilter = Filter::eNEAREST,
-		                                     .Mipmaps = false,
-		                                     .Address = AddressMode::eCLAMP_TO_EDGE});
+		PointSampler = Device.CreateSampler(
+			{.MinFilter = Filter::eNEAREST, .MagFilter = Filter::eNEAREST, .Mipmaps = false, .Address = AddressMode::eCLAMP_TO_EDGE});
 		PipelineDesc composite;
 		composite.Shader = CompositeShader;
 		composite.VertexLayout = {{{0, VertexFormat::eFLOAT3, 0}}, 12};
@@ -342,8 +326,7 @@ void ForwardRenderer::EnsureFullscreenTriangle()
 	if (!FullscreenTriangle)
 	{
 		const float triangle[] = {-1, -1, 0, 3, -1, 0, -1, 3, 0};
-		FullscreenTriangle = Device.CreateBuffer(
-			{BufferType::eVERTEX, sizeof(triangle), triangle, false, "FullscreenTriangle"});
+		FullscreenTriangle = Device.CreateBuffer({BufferType::eVERTEX, sizeof(triangle), triangle, false, "FullscreenTriangle"});
 	}
 }
 
@@ -367,7 +350,7 @@ void ForwardRenderer::CreateSky(const Environment& inEnvironment)
 		SkySampler = Device.CreateSampler({.Mipmaps = false, .Address = AddressMode::eCLAMP_TO_EDGE});
 	}
 	SkyTexture = Device.CreateTexture({.Type = TextureType::eCUBE,
-	                                   .Format = Format::eRGB_A16_F,
+	                                   .Format = PixelFormat::eRGB_A16_F,
 	                                   .Width = inEnvironment.Size,
 	                                   .Height = inEnvironment.Size,
 	                                   .Layers = 6,
@@ -378,7 +361,7 @@ void ForwardRenderer::CreateSky(const Environment& inEnvironment)
 		return;
 	}
 	const usize faceTexels = usize(inEnvironment.Size) * inEnvironment.Size;
-	std::vector<u16> half;
+	cr::Array<u16> half;
 	for (int face = 0; face < 6; ++face)
 	{
 		PackHalf(&inEnvironment.Texels[faceTexels * face], faceTexels, half);
@@ -390,20 +373,19 @@ void ForwardRenderer::CreateIbl(const Environment& inEnvironment)
 {
 	const Ibl ibl = BuildIbl(inEnvironment);
 	Prefiltered = Device.CreateTexture({.Type = TextureType::eCUBE,
-	                                    .Format = Format::eRGB_A16_F,
+	                                    .Format = PixelFormat::eRGB_A16_F,
 	                                    .Width = kIBL_SIZE,
 	                                    .Height = kIBL_SIZE,
 	                                    .Layers = 6,
 	                                    .MipLevels = kIBL_LEVELS,
 	                                    .DebugName = "Prefiltered"});
-	IblTable = Device.CreateTexture(
-		{.Format = Format::eRGB_A16_F, .Width = kIBL_TABLE_SIZE, .Height = kIBL_TABLE_SIZE, .DebugName = "IblTable"});
+	IblTable = Device.CreateTexture({.Format = PixelFormat::eRGB_A16_F, .Width = kIBL_TABLE_SIZE, .Height = kIBL_TABLE_SIZE, .DebugName = "IblTable"});
 	if (!Prefiltered || !IblTable)
 	{
 		LogError("ForwardRenderer: no image based lighting");
 		return;
 	}
-	std::vector<u16> half;
+	cr::Array<u16> half;
 	for (int level = 0; level < kIBL_LEVELS; ++level)
 	{
 		const usize faceTexels = usize(kIBL_SIZE >> level) * (kIBL_SIZE >> level);
@@ -413,7 +395,7 @@ void ForwardRenderer::CreateIbl(const Environment& inEnvironment)
 			Device.UpdateTexture(Prefiltered, half.data(), level, face);
 		}
 	}
-	const std::vector<glm::vec3> grey(ibl.Table.begin(), ibl.Table.end());
+	const cr::Array<cr::Float3> grey(ibl.Table.begin(), ibl.Table.end());
 	PackHalf(grey.data(), grey.size(), half);
 	Device.UpdateTexture(IblTable, half.data(), 0, 0);
 }
@@ -442,8 +424,7 @@ void ForwardRenderer::DrawSky()
 
 bool ForwardRenderer::IsTranslucent(int inMaterialIndex) const
 {
-	return inMaterialIndex >= 0 && inMaterialIndex < int(SceneRef->Materials.size())
-	       && SceneRef->Materials[usize(inMaterialIndex)].IsTranslucent();
+	return inMaterialIndex >= 0 && inMaterialIndex < int(SceneRef->Materials.size()) && SceneRef->Materials[usize(inMaterialIndex)].IsTranslucent();
 }
 
 bool ForwardRenderer::IsGlass(int inMaterialIndex) const
@@ -464,22 +445,22 @@ const Light* ForwardRenderer::FindSun() const
 	return nullptr;
 }
 
-glm::mat4 ForwardRenderer::ComputeSunViewProj() const
+cr::Float4x4 ForwardRenderer::ComputeSunViewProj() const
 {
 	const Light* sun = FindSun();
 	Bounds bounds = SceneRef->ComputeBounds();
 	if (!sun || !bounds.IsValid())
 	{
-		return glm::mat4(1.0f);
+		return cr::Float4x4(1.0f);
 	}
 
 	// An orthographic projection enclosing the whole scene bounding sphere.
-	glm::vec3 center = bounds.Center();
-	float radius = std::max(glm::length(bounds.Extent()) * 0.5f, 0.01f);
-	glm::vec3 dir = glm::normalize(sun->Direction);
-	glm::vec3 up = std::abs(dir.y) > 0.99f ? glm::vec3(0, 0, 1) : glm::vec3(0, 1, 0);
-	glm::mat4 view = glm::lookAt(center - dir * radius * 2.0f, center, up);
-	glm::mat4 proj = glm::ortho(-radius, radius, -radius, radius, radius, radius * 3.0f);
+	cr::Float3 center = bounds.Center();
+	float radius = cr::Max(cr::Length(bounds.Extent()) * 0.5f, 0.01f);
+	cr::Float3 dir = cr::Normalize(sun->Direction);
+	cr::Float3 up = cr::Abs(dir.y) > 0.99f ? cr::Float3(0, 0, 1) : cr::Float3(0, 1, 0);
+	cr::Float4x4 view = cr::LookAt(center - dir * radius * 2.0f, center, up);
+	cr::Float4x4 proj = cr::Ortho(-radius, radius, -radius, radius, radius, radius * 3.0f);
 	return proj * view;
 }
 
@@ -496,8 +477,7 @@ void ForwardRenderer::UpdateFrameData(const Camera& inCamera)
 		{
 			continue;
 		}
-		lights.Points[pointCount++] = {glm::vec4(light.Position, light.Range),
-		                               glm::vec4(light.Color * light.Intensity, 0.0f)};
+		lights.Points[pointCount++] = {cr::Float4(light.Position, light.Range), cr::Float4(light.Color * light.Intensity, 0.0f)};
 	}
 	Device.UpdateBuffer(LightsBuffer, &lights, sizeof(lights));
 
@@ -505,45 +485,39 @@ void ForwardRenderer::UpdateFrameData(const Camera& inCamera)
 	frame.View = inCamera.View();
 	frame.Projection = inCamera.Projection();
 	frame.ViewProj = frame.Projection * frame.View;
-	frame.InvViewProj = glm::inverse(frame.ViewProj);
+	frame.InvViewProj = cr::Inverse(frame.ViewProj);
 	frame.SunViewProj = SunViewProj;
-	frame.CameraPosition = glm::vec4(inCamera.Position, 1.0f);
-	frame.Ambient = glm::vec4(SceneRef->Ambient, SceneRef->Exposure);
-	frame.Ibl = glm::vec4(Prefiltered && IblTable ? 1.0f : 0.0f,
-	                      float(kIBL_LEVELS - 1),
-	                      float(kIBL_TABLE_SIZE),
-	                      float(kIBL_MAX_EXPONENT_LOG2));
+	frame.CameraPosition = cr::Float4(inCamera.Position, 1.0f);
+	frame.Ambient = cr::Float4(SceneRef->Ambient, SceneRef->Exposure);
+	frame.Ibl = cr::Float4(Prefiltered && IblTable ? 1.0f : 0.0f, float(kIBL_LEVELS - 1), float(kIBL_TABLE_SIZE), float(kIBL_MAX_EXPONENT_LOG2));
 	if (sun)
 	{
-		frame.SunDirection = glm::vec4(glm::normalize(sun->Direction), 0.0f);
-		frame.SunColor = glm::vec4(sun->Color * sun->Intensity, 1.0f);
+		frame.SunDirection = cr::Float4(cr::Normalize(sun->Direction), 0.0f);
+		frame.SunColor = cr::Float4(sun->Color * sun->Intensity, 1.0f);
 	}
 	bool shadows = Settings.Shadows && sun && sun->CastShadows;
-	frame.ShadowParams = glm::vec4(1.0f / float(Settings.ShadowMapSize), float(pointCount), 0.0f, shadows ? 1.0f : 0.0f);
+	frame.ShadowParams = cr::Float4(1.0f / float(Settings.ShadowMapSize), float(pointCount), 0.0f, shadows ? 1.0f : 0.0f);
 	Device.UpdateBuffer(FrameBuffer, &frame, sizeof(frame));
 
 	// Per-instance transforms, one aligned slot each.
-	usize count = std::max<usize>(SceneRef->Instances.size(), 1);
+	usize count = cr::Max<usize>(SceneRef->Instances.size(), 1);
 	if (count > ObjectCapacity)
 	{
 		Device.DestroyBuffer(ObjectBuffer);
 		ObjectBuffer = Device.CreateBuffer({BufferType::eUNIFORM, count * kUNIFORM_ALIGN, nullptr, true, "ObjectData"});
 		ObjectCapacity = count;
 	}
-	std::vector<u8> bytes(count * kUNIFORM_ALIGN, 0);
+	cr::Array<u8> bytes(count * kUNIFORM_ALIGN, 0);
 	for (usize i = 0; i < SceneRef->Instances.size(); ++i)
 	{
-		const glm::mat4& model = SceneRef->Instances[i].Transform;
+		const cr::Float4x4& model = SceneRef->Instances[i].Transform;
 		const Bounds& b = SceneRef->Meshes[SceneRef->Instances[i].MeshIndex].Bounds;
 		// shortcut: sphere of the largest half extent, exact for spheres; fine as a glass thickness guess.
-		const float scale = std::max(
-			{glm::length(glm::vec3(model[0])), glm::length(glm::vec3(model[1])), glm::length(glm::vec3(model[2]))});
-		const glm::vec3 half = b.IsValid() ? b.Extent() * 0.5f : glm::vec3(0.0f);
-		const glm::vec3 center = b.IsValid() ? glm::vec3(model * glm::vec4(b.Center(), 1.0f)) : glm::vec3(model[3]);
-		ObjectData data{model,
-		                glm::transpose(glm::inverse(model)),
-		                glm::vec4(center, std::max({half.x, half.y, half.z}) * scale)};
-		std::memcpy(bytes.data() + i * kUNIFORM_ALIGN, &data, sizeof(data));
+		const float scale = cr::Max({cr::Length(cr::Float3(model[0])), cr::Length(cr::Float3(model[1])), cr::Length(cr::Float3(model[2]))});
+		const cr::Float3 half = b.IsValid() ? b.Extent() * 0.5f : cr::Float3(0.0f);
+		const cr::Float3 center = b.IsValid() ? cr::Float3(model * cr::Float4(b.Center(), 1.0f)) : cr::Float3(model[3]);
+		ObjectData data{model, cr::Transpose(cr::Inverse(model)), cr::Float4(center, cr::Max({half.x, half.y, half.z}) * scale)};
+		cr::MemCopy(bytes.data() + i * kUNIFORM_ALIGN, &data, sizeof(data));
 	}
 	Device.UpdateBuffer(ObjectBuffer, bytes.data(), bytes.size());
 }
@@ -555,8 +529,7 @@ void ForwardRenderer::DrawScene(bool inBindMaterials, DrawFilter inFilter)
 		const GpuMesh& mesh = Meshes[SceneRef->Instances[i].MeshIndex];
 		for (const SubMesh& sub : mesh.SubMeshes)
 		{
-			if (inFilter != DrawFilter::eALL
-			    && IsTranslucent(sub.MaterialIndex) != (inFilter == DrawFilter::eTRANSLUCENT))
+			if (inFilter != DrawFilter::eALL && IsTranslucent(sub.MaterialIndex) != (inFilter == DrawFilter::eTRANSLUCENT))
 			{
 				continue;
 			}
@@ -573,7 +546,7 @@ void ForwardRenderer::DrawSubMesh(usize inInstance, const SubMesh& inSub, bool i
 	Device.SetIndexBuffer(mesh.IndexBuffer, IndexType::eU_INT32);
 	if (inBindMaterials)
 	{
-		int m = std::clamp(inSub.MaterialIndex, 0, int(Materials.size()) - 1);
+		int m = cr::Clamp(inSub.MaterialIndex, 0, int(Materials.size()) - 1);
 		const GpuMaterial& mat = Materials[m];
 		Device.BindUniformBuffer(kMATERIAL_SLOT, MaterialBuffer, m * kUNIFORM_ALIGN, sizeof(MaterialData));
 		Device.BindTexture(kDIFFUSE_TEX_SLOT, mat.Diffuse, LinearSampler);
@@ -586,13 +559,13 @@ void ForwardRenderer::DrawSubMesh(usize inInstance, const SubMesh& inSub, bool i
 // Translucent sub-meshes, farthest first (by the centre of the instance's bounds).
 void ForwardRenderer::DrawTranslucent(const Camera& inCamera)
 {
-	std::vector<TranslucentDraw> draws;
+	cr::Array<TranslucentDraw> draws;
 	for (usize i = 0; i < SceneRef->Instances.size(); ++i)
 	{
 		const MeshInstance& inst = SceneRef->Instances[i];
 		const MeshData& mesh = SceneRef->Meshes[inst.MeshIndex];
-		const glm::vec3 center(inst.Transform * glm::vec4(mesh.Bounds.Center(), 1.0f));
-		const float distance = glm::length(center - inCamera.Position);
+		const cr::Float3 center(inst.Transform * cr::Float4(mesh.Bounds.Center(), 1.0f));
+		const float distance = cr::Length(center - inCamera.Position);
 		for (usize s = 0; s < mesh.SubMeshes.size(); ++s)
 		{
 			if (IsTranslucent(mesh.SubMeshes[s].MaterialIndex))
@@ -601,10 +574,7 @@ void ForwardRenderer::DrawTranslucent(const Camera& inCamera)
 			}
 		}
 	}
-	std::stable_sort(draws.begin(),
-	                 draws.end(),
-	                 [](const TranslucentDraw& inA, const TranslucentDraw& inB)
-	                 { return inA.Distance > inB.Distance; });
+	cr::StableSort(draws.begin(), draws.end(), [](const TranslucentDraw& inA, const TranslucentDraw& inB) { return inA.Distance > inB.Distance; });
 	for (const TranslucentDraw& d : draws)
 	{
 		const SubMesh& sub = Meshes[SceneRef->Instances[d.Instance].MeshIndex].SubMeshes[d.SubMesh];
@@ -615,7 +585,7 @@ void ForwardRenderer::DrawTranslucent(const Camera& inCamera)
 
 bool ForwardRenderer::EnsureOpaqueTarget()
 {
-	const glm::ivec2 size = Device.BackbufferSize();
+	const cr::Int2 size = Device.BackbufferSize();
 	if (size.x <= 0 || size.y <= 0)
 	{
 		return false;
@@ -629,9 +599,9 @@ bool ForwardRenderer::EnsureOpaqueTarget()
 	Device.DestroyTexture(OpaqueDepth);
 	const TextureUsage usage = TextureUsage::eSAMPLED | TextureUsage::eRENDER_TARGET;
 	OpaqueColor = Device.CreateTexture(
-		{.Format = Format::eRGB_A8, .Width = size.x, .Height = size.y, .Usage = usage, .DebugName = "OpaqueColor"});
+		{.Format = PixelFormat::eRGB_A8, .Width = size.x, .Height = size.y, .Usage = usage, .DebugName = "OpaqueColor"});
 	OpaqueDepth = Device.CreateTexture(
-		{.Format = Format::eDEPTH32_F, .Width = size.x, .Height = size.y, .Usage = usage, .DebugName = "OpaqueDepth"});
+		{.Format = PixelFormat::eDEPTH32_F, .Width = size.x, .Height = size.y, .Usage = usage, .DebugName = "OpaqueDepth"});
 	OpaqueFramebuffer = Device.CreateFramebuffer({.Colors = {OpaqueColor}, .Depth = OpaqueDepth, .DebugName = "Opaque"});
 	OpaqueSize = size;
 	return bool(OpaqueFramebuffer);
@@ -685,7 +655,7 @@ void ForwardRenderer::RenderShadowPass()
 	{
 		Device.DestroyFramebuffer(ShadowFramebuffer);
 		Device.DestroyTexture(ShadowMap);
-		ShadowMap = Device.CreateTexture({.Format = Format::eDEPTH32_F,
+		ShadowMap = Device.CreateTexture({.Format = PixelFormat::eDEPTH32_F,
 		                                  .Width = Settings.ShadowMapSize,
 		                                  .Height = Settings.ShadowMapSize,
 		                                  .Usage = TextureUsage::eSAMPLED | TextureUsage::eRENDER_TARGET,
@@ -701,14 +671,14 @@ void ForwardRenderer::RenderShadowPass()
 	Device.EndPass();
 }
 
-glm::vec4 ForwardRenderer::ClearColor() const
+cr::Float4 ForwardRenderer::ClearColor() const
 {
 	if (SceneRef && SceneRef->Background)
 	{
 		// Same tone map + gamma as forward.frag, so the sky matches the path tracer's.
-		const glm::vec3 exposed = *SceneRef->Background * SceneRef->Exposure;
-		glm::vec3 c = exposed / (1.0f + exposed);
-		return glm::vec4(glm::pow(c, glm::vec3(1.0f / 2.2f)), 1.0f);
+		const cr::Float3 exposed = *SceneRef->Background * SceneRef->Exposure;
+		cr::Float3 c = exposed / (1.0f + exposed);
+		return cr::Float4(cr::Pow(c, cr::Float3(1.0f / 2.2f)), 1.0f);
 	}
 	return Settings.ClearColor;
 }

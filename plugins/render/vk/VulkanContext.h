@@ -5,8 +5,6 @@
 #include <cr/RenderDevice.h>
 #include <cr/Types.h>
 
-#include <string>
-
 // Instance, surface, physical/logical device, queue and memory allocator.
 struct VulkanContext
 {
@@ -20,7 +18,7 @@ struct VulkanContext
 	u32 QueueFamily = 0;
 	VmaAllocator Allocator = VK_NULL_HANDLE;
 	bool Anisotropy = false;
-	VkFormat DepthStencilFormat = VK_FORMAT_D32_SFLOAT_S8_UINT; // what cr::Format::Depth24Stencil8 maps to
+	VkFormat DepthStencilFormat = VK_FORMAT_D32_SFLOAT_S8_UINT; // what cr::PixelFormat::Depth24Stencil8 maps to
 
 	bool Create(cr::IWindow& inWindow, const cr::DeviceOptions& inOptions);
 	void Destroy();

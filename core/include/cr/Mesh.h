@@ -2,35 +2,30 @@
 
 #include "cr/Platform.h"
 #include "cr/Types.h"
-
-#include <glm/vec2.hpp>
-#include <glm/vec3.hpp>
-#include <glm/vec4.hpp>
-
-#include <cstdint>
-#include <string>
-#include <vector>
+#include "cr/base/Containers.h"
+#include "cr/base/MathTypes.h"
+#include "cr/base/String.h"
 
 namespace cr
 {
 
 struct Vertex
 {
-	glm::vec3 Position{0.0f};
-	glm::vec3 Normal{0.0f, 1.0f, 0.0f};
-	glm::vec2 Uv{0.0f};
-	glm::vec4 Tangent{1.0f, 0.0f, 0.0f, 1.0f}; // w = bitangent sign
+	cr::Float3 Position{0.0f};
+	cr::Float3 Normal{0.0f, 1.0f, 0.0f};
+	cr::Float2 Uv{0.0f};
+	cr::Float4 Tangent{1.0f, 0.0f, 0.0f, 1.0f}; // w = bitangent sign
 };
 
 struct Bounds
 {
-	glm::vec3 Min{1e30f};
-	glm::vec3 Max{-1e30f};
+	cr::Float3 Min{1e30f};
+	cr::Float3 Max{-1e30f};
 
-	void Expand(const glm::vec3& inP);
+	void Expand(const cr::Float3& inP);
 	void Expand(const Bounds& inB);
-	glm::vec3 Center() const { return (Min + Max) * 0.5f; }
-	glm::vec3 Extent() const { return Max - Min; }
+	cr::Float3 Center() const { return (Min + Max) * 0.5f; }
+	cr::Float3 Extent() const { return Max - Min; }
 	bool IsValid() const { return Min.x <= Max.x; }
 };
 
@@ -44,10 +39,10 @@ struct SubMesh
 
 struct CR_API MeshData
 {
-	std::string Name;
-	std::vector<Vertex> Vertices;
-	std::vector<u32> Indices;
-	std::vector<SubMesh> SubMeshes;
+	cr::String Name;
+	cr::Array<Vertex> Vertices;
+	cr::Array<u32> Indices;
+	cr::Array<SubMesh> SubMeshes;
 	Bounds Bounds;
 
 	void ComputeBounds();

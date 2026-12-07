@@ -4,18 +4,15 @@
 #include "cr/RenderDevice.h"
 #include "cr/Types.h"
 #include "cr/Window.h"
-
-#include <cstdint>
-#include <memory>
-#include <string>
-#include <utility>
-#include <vector>
+#include "cr/base/Containers.h"
+#include "cr/base/Memory.h"
+#include "cr/base/String.h"
 
 namespace cr
 {
 
 // Bump when IWindow / IRenderDevice / PluginInfo change: old plugins are rejected.
-inline constexpr u32 kPLUGIN_ABI_VERSION = 4;
+inline constexpr u32 kPLUGIN_ABI_VERSION = 5;
 
 enum class PluginKind : u32
 {
@@ -55,19 +52,19 @@ class PluginObject
 {
 public:
 	PluginObject() = default;
-	PluginObject(T* inObject, void (*inDestroy)(void*), std::shared_ptr<SharedLibrary> inLibrary)
+	PluginObject(T* inObject, void (*inDestroy)(void*), cr::SharedPtr<SharedLibrary> inLibrary)
 		: Object(inObject)
 		, Destroy(inDestroy)
-		, Library(std::move(inLibrary))
+		, Library(cr::Move(inLibrary))
 	{
 	}
-	PluginObject(PluginObject&& inOther) noexcept { *this = std::move(inOther); }
+	PluginObject(PluginObject&& inOther) noexcept { *this = cr::Move(inOther); }
 	PluginObject& operator=(PluginObject&& inOther) noexcept
 	{
 		Reset();
-		Object = std::exchange(inOther.Object, nullptr);
+		Object = cr::Exchange(inOther.Object, nullptr);
 		Destroy = inOther.Destroy;
-		Library = std::move(inOther.Library);
+		Library = cr::Move(inOther.Library);
 		return *this;
 	}
 	PluginObject(const PluginObject&) = delete;
@@ -91,18 +88,18 @@ public:
 private:
 	T* Object = nullptr;
 	void (*Destroy)(void*) = nullptr;
-	std::shared_ptr<SharedLibrary> Library;
+	cr::SharedPtr<SharedLibrary> Library;
 };
 
 class CR_API PluginLoader
 {
 public:
 	// Plugins are searched in "<executable dir>/plugins".
-	static std::string PluginDirectory();
-	static std::vector<std::string> List(PluginKind inKind);
+	static cr::String PluginDirectory();
+	static cr::Array<cr::String> List(PluginKind inKind);
 
-	static PluginObject<IWindow> LoadWindow(const std::string& inName);
-	static PluginObject<IRenderDevice> LoadRenderDevice(const std::string& inName);
+	static PluginObject<IWindow> LoadWindow(const cr::String& inName);
+	static PluginObject<IRenderDevice> LoadRenderDevice(const cr::String& inName);
 };
 
 } // namespace cr

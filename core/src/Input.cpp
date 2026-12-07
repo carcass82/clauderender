@@ -1,5 +1,7 @@
 #include "cr/Input.h"
+
 #include "cr/Types.h"
+#include "cr/base/MathTypes.h"
 
 namespace cr
 {
@@ -7,7 +9,7 @@ namespace cr
 void InputState::BeginFrame()
 {
 	KeyPressed.fill(false);
-	MouseDelta = glm::vec2(0.0f);
+	MouseDelta = cr::Float2(0.0f);
 	WheelDelta = 0.0f;
 	Resized = false;
 }

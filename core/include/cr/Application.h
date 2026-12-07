@@ -7,8 +7,7 @@
 #include "cr/Scene.h"
 #include "cr/Types.h"
 #include "cr/Window.h"
-
-#include <string>
+#include "cr/base/String.h"
 
 namespace cr
 {
@@ -31,7 +30,7 @@ namespace cr
 class CR_API Application
 {
 public:
-	explicit Application(std::string inTitle = "clauderender");
+	explicit Application(cr::String inTitle = "clauderender");
 	virtual ~Application();
 
 	int Run(int inArgc, char** inArgv);
@@ -43,7 +42,7 @@ protected:
 	virtual void OnResize(int /*width*/, int /*height*/) {}
 	virtual void OnShutdown() {}
 	// Appended to the window title after the fps counter.
-	virtual std::string OnStatus() { return {}; }
+	virtual cr::String OnStatus() { return {}; }
 
 	IWindow& Window() { return *WindowPlugin; }
 	IRenderDevice& Device() { return *DevicePlugin; }
@@ -57,9 +56,9 @@ protected:
 private:
 	bool Startup();
 	void Shutdown();
-	void SaveScreenshot(const std::string& inPath);
+	void SaveScreenshot(const cr::String& inPath);
 
-	std::string Title;
+	cr::String Title;
 	CommandLine ParsedArgs;
 	InputState InputData;
 	Scene SceneData;

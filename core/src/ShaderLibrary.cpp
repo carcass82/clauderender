@@ -1,11 +1,8 @@
 #include "cr/ShaderLibrary.h"
+
 #include "cr/Log.h"
-
-#include <filesystem>
-#include <fstream>
-#include <sstream>
-
-namespace fs = std::filesystem;
+#include "cr/base/FileSystem.h"
+#include "cr/base/String.h"
 
 namespace cr
 {
@@ -13,40 +10,26 @@ namespace cr
 namespace
 {
 
-bool ReadFile(const fs::path& inPath, std::string& outContents)
+cr::String Expand(const cr::Path& inPath, const cr::Path& inLanguageDir, int inDepth)
 {
-	std::ifstream file(inPath, std::ios::binary);
-	if (!file)
-	{
-		return false;
-	}
-	std::stringstream ss;
-	ss << file.rdbuf();
-	outContents = ss.str();
-	return true;
-}
-
-std::string Expand(const fs::path& inPath, const fs::path& inLanguageDir, int inDepth)
-{
-	std::string text;
-	if (inDepth > 16 || !ReadFile(inPath, text))
+	cr::String text;
+	if (inDepth > 16 || !cr::ReadFile(inPath, text))
 	{
 		LogError("Shader: cannot read '{}'", inPath.string());
 		return {};
 	}
-	std::istringstream in(text);
-	std::string out, line;
-	while (std::getline(in, line))
+	cr::String out;
+	for (const cr::String& line : cr::SplitLines(text))
 	{
 		// Only the simple form is supported: #include "file"
 		if (line.starts_with("#include"))
 		{
 			auto q0 = line.find('"'), q1 = line.rfind('"');
-			if (q0 != std::string::npos && q1 > q0)
+			if (q0 != cr::String::npos && q1 > q0)
 			{
-				std::string name = line.substr(q0 + 1, q1 - q0 - 1);
-				fs::path local = inPath.parent_path() / name;
-				out += Expand(fs::exists(local) ? local : inLanguageDir / name, inLanguageDir, inDepth + 1);
+				cr::String name = line.substr(q0 + 1, q1 - q0 - 1);
+				cr::Path local = inPath.parent_path() / name;
+				out += Expand(cr::FileExists(local) ? local : inLanguageDir / name, inLanguageDir, inDepth + 1);
 				continue;
 			}
 		}
@@ -58,22 +41,22 @@ std::string Expand(const fs::path& inPath, const fs::path& inLanguageDir, int in
 
 } // namespace
 
-std::string LoadShaderSource(const std::string& inPath, const std::string& inLanguageDir)
+cr::String LoadShaderSource(const cr::String& inPath, const cr::String& inLanguageDir)
 {
 	return Expand(inPath, inLanguageDir, 0);
 }
 
-ShaderHandle LoadShader(IRenderDevice& inDevice, const std::string& inName, const std::string& inDir)
+ShaderHandle LoadShader(IRenderDevice& inDevice, const cr::String& inName, const cr::String& inDir)
 {
-	const std::string lang = inDevice.ShaderLanguage();
-	const fs::path base = fs::path(inDir) / lang / inName;
-	const fs::path frameworkLangDir = fs::path(CR_SHADER_DIR) / lang;
+	const cr::String lang = inDevice.ShaderLanguage();
+	const cr::Path base = cr::Path(inDir) / lang / inName;
+	const cr::Path frameworkLangDir = cr::Path(CR_SHADER_DIR) / lang;
 
 	auto load = [&](const char* inExt)
 	{
-		fs::path p = base;
+		cr::Path p = base;
 		p += inExt;
-		return fs::exists(p) ? LoadShaderSource(p.string(), frameworkLangDir.string()) : std::string();
+		return cr::FileExists(p) ? LoadShaderSource(p.string(), frameworkLangDir.string()) : cr::String();
 	};
 
 	ShaderDesc desc;

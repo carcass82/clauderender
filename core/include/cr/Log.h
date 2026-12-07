@@ -1,9 +1,8 @@
 #pragma once
 
 #include "cr/Platform.h"
-
-#include <format>
-#include <string_view>
+#include "cr/base/Memory.h"
+#include "cr/base/String.h"
 
 namespace cr
 {
@@ -17,30 +16,30 @@ enum class LogLevel
 };
 
 // Trailing newlines / spaces in `message` are dropped (third-party error strings often have them).
-CR_API void LogMessage(LogLevel inLevel, std::string_view inMessage);
+CR_API void LogMessage(LogLevel inLevel, cr::StringView inMessage);
 
 template<typename... Args>
-void LogDebug(std::format_string<Args...> inFmt, Args&&... inArgs)
+void LogDebug(cr::FormatPattern<Args...> inFmt, Args&&... inArgs)
 {
-	LogMessage(LogLevel::eDEBUG, std::format(inFmt, std::forward<Args>(inArgs)...));
+	LogMessage(LogLevel::eDEBUG, cr::FormatString(inFmt, cr::Forward<Args>(inArgs)...));
 }
 
 template<typename... Args>
-void LogInfo(std::format_string<Args...> inFmt, Args&&... inArgs)
+void LogInfo(cr::FormatPattern<Args...> inFmt, Args&&... inArgs)
 {
-	LogMessage(LogLevel::eINFO, std::format(inFmt, std::forward<Args>(inArgs)...));
+	LogMessage(LogLevel::eINFO, cr::FormatString(inFmt, cr::Forward<Args>(inArgs)...));
 }
 
 template<typename... Args>
-void LogWarning(std::format_string<Args...> inFmt, Args&&... inArgs)
+void LogWarning(cr::FormatPattern<Args...> inFmt, Args&&... inArgs)
 {
-	LogMessage(LogLevel::eWARNING, std::format(inFmt, std::forward<Args>(inArgs)...));
+	LogMessage(LogLevel::eWARNING, cr::FormatString(inFmt, cr::Forward<Args>(inArgs)...));
 }
 
 template<typename... Args>
-void LogError(std::format_string<Args...> inFmt, Args&&... inArgs)
+void LogError(cr::FormatPattern<Args...> inFmt, Args&&... inArgs)
 {
-	LogMessage(LogLevel::eERROR, std::format(inFmt, std::forward<Args>(inArgs)...));
+	LogMessage(LogLevel::eERROR, cr::FormatString(inFmt, cr::Forward<Args>(inArgs)...));
 }
 
 } // namespace cr

@@ -15,21 +15,17 @@
 #include <cr/Plugin.h>
 #include <cr/RenderDevice.h>
 #include <cr/Types.h>
+#include <cr/base/Algorithm.h>
+#include <cr/base/Containers.h>
+#include <cr/base/Math.h>
+#include <cr/base/MathTypes.h>
+#include <cr/base/Memory.h>
+#include <cr/base/String.h>
 
 #include <d3d11_1.h>
 #include <d3dcompiler.h>
 #include <dxgi1_6.h>
 #include <wrl/client.h>
-
-#include <algorithm>
-#include <array>
-#include <bit>
-#include <cmath>
-#include <cstring>
-#include <format>
-#include <memory>
-#include <string>
-#include <vector>
 
 namespace
 {
@@ -41,10 +37,10 @@ constexpr UINT kMAX_SLOTS = 16; // texture / sampler slots cleared between passe
 constexpr UINT kMAX_UNIFORM_SLOTS = 8;
 constexpr UINT kMAX_CONSTANTS = 4096; // constants (16 bytes each) one constant buffer view can address
 
-std::string Narrow(const wchar_t* inText)
+cr::String Narrow(const wchar_t* inText)
 {
 	const int size = WideCharToMultiByte(CP_UTF8, 0, inText, -1, nullptr, 0, nullptr, nullptr);
-	std::string out(size > 1 ? usize(size - 1) : 0, '\0');
+	cr::String out(size > 1 ? usize(size - 1) : 0, '\0');
 	if (size > 1)
 	{
 		WideCharToMultiByte(CP_UTF8, 0, inText, -1, out.data(), size, nullptr, nullptr);
@@ -52,7 +48,7 @@ std::string Narrow(const wchar_t* inText)
 	return out;
 }
 
-void SetDebugName(ID3D11DeviceChild* inObject, const std::string& inName)
+void SetDebugName(ID3D11DeviceChild* inObject, const cr::String& inName)
 {
 	if (inObject && !inName.empty())
 	{
@@ -60,7 +56,7 @@ void SetDebugName(ID3D11DeviceChild* inObject, const std::string& inName)
 	}
 }
 
-void SetDebugName(ID3D11Resource* inObject, const std::string& inName)
+void SetDebugName(ID3D11Resource* inObject, const cr::String& inName)
 {
 	if (inObject && !inName.empty())
 	{
@@ -76,35 +72,35 @@ struct FormatInfo
 	UINT Bytes; // per texel
 };
 
-FormatInfo GetFormat(Format inF)
+FormatInfo GetFormat(PixelFormat inF)
 {
 	switch (inF)
 	{
-	case Format::eR8:
+	case PixelFormat::eR8:
 		return {DXGI_FORMAT_R8_UNORM, DXGI_FORMAT_R8_UNORM, DXGI_FORMAT_UNKNOWN, 1};
-	case Format::eR_G8:
+	case PixelFormat::eR_G8:
 		return {DXGI_FORMAT_R8G8_UNORM, DXGI_FORMAT_R8G8_UNORM, DXGI_FORMAT_UNKNOWN, 2};
-	case Format::eRGB_A8:
+	case PixelFormat::eRGB_A8:
 		return {DXGI_FORMAT_R8G8B8A8_UNORM, DXGI_FORMAT_R8G8B8A8_UNORM, DXGI_FORMAT_UNKNOWN, 4};
-	case Format::eRGB_A8_S_RGB:
+	case PixelFormat::eRGB_A8_S_RGB:
 		return {DXGI_FORMAT_R8G8B8A8_UNORM_SRGB, DXGI_FORMAT_R8G8B8A8_UNORM_SRGB, DXGI_FORMAT_UNKNOWN, 4};
-	case Format::eR16_F:
+	case PixelFormat::eR16_F:
 		return {DXGI_FORMAT_R16_FLOAT, DXGI_FORMAT_R16_FLOAT, DXGI_FORMAT_UNKNOWN, 2};
-	case Format::eR_G16_F:
+	case PixelFormat::eR_G16_F:
 		return {DXGI_FORMAT_R16G16_FLOAT, DXGI_FORMAT_R16G16_FLOAT, DXGI_FORMAT_UNKNOWN, 4};
-	case Format::eRGB_A16_F:
+	case PixelFormat::eRGB_A16_F:
 		return {DXGI_FORMAT_R16G16B16A16_FLOAT, DXGI_FORMAT_R16G16B16A16_FLOAT, DXGI_FORMAT_UNKNOWN, 8};
-	case Format::eR32_F:
+	case PixelFormat::eR32_F:
 		return {DXGI_FORMAT_R32_FLOAT, DXGI_FORMAT_R32_FLOAT, DXGI_FORMAT_UNKNOWN, 4};
-	case Format::eR_G32_F:
+	case PixelFormat::eR_G32_F:
 		return {DXGI_FORMAT_R32G32_FLOAT, DXGI_FORMAT_R32G32_FLOAT, DXGI_FORMAT_UNKNOWN, 8};
-	case Format::eRGB_A32_F:
+	case PixelFormat::eRGB_A32_F:
 		return {DXGI_FORMAT_R32G32B32A32_FLOAT, DXGI_FORMAT_R32G32B32A32_FLOAT, DXGI_FORMAT_UNKNOWN, 16};
-	case Format::eR32_UI:
+	case PixelFormat::eR32_UI:
 		return {DXGI_FORMAT_R32_UINT, DXGI_FORMAT_R32_UINT, DXGI_FORMAT_UNKNOWN, 4};
-	case Format::eDEPTH32_F:
+	case PixelFormat::eDEPTH32_F:
 		return {DXGI_FORMAT_R32_TYPELESS, DXGI_FORMAT_R32_FLOAT, DXGI_FORMAT_D32_FLOAT, 4};
-	case Format::eDEPTH24_STENCIL8:
+	case PixelFormat::eDEPTH24_STENCIL8:
 		return {DXGI_FORMAT_R24G8_TYPELESS, DXGI_FORMAT_R24_UNORM_X8_TYPELESS, DXGI_FORMAT_D24_UNORM_S8_UINT, 4};
 	default:
 		return {DXGI_FORMAT_UNKNOWN, DXGI_FORMAT_UNKNOWN, DXGI_FORMAT_UNKNOWN, 0};
@@ -187,9 +183,9 @@ struct Dx11Buffer
 {
 	ComPtr<ID3D11Buffer> Buffer;
 	BufferType Type = BufferType::eVERTEX;
-	usize Size = 0;                          // requested size
-	UINT Width = 0;                          // allocated size
-	std::shared_ptr<std::vector<u8>> Shadow; // uniform buffers without partial updates
+	usize Size = 0;                      // requested size
+	UINT Width = 0;                      // allocated size
+	cr::SharedPtr<cr::Array<u8>> Shadow; // uniform buffers without partial updates
 };
 
 struct Dx11Texture
@@ -210,33 +206,33 @@ struct Dx11Sampler
 // (flipped clip y, for offscreen targets) is compiled the first time it is needed.
 struct ShaderData
 {
-	std::string VertexGlsl, FragmentGlsl, Name;
-	std::array<ComPtr<ID3D11VertexShader>, 2> Vs;
+	cr::String VertexGlsl, FragmentGlsl, Name;
+	cr::StaticArray<ComPtr<ID3D11VertexShader>, 2> Vs;
 	ComPtr<ID3D11PixelShader> Ps;
 	ComPtr<ID3DBlob> VsCode; // variant 0: input signature for input layouts
 };
 
 struct Dx11Shader
 {
-	std::shared_ptr<ShaderData> Data;
+	cr::SharedPtr<ShaderData> Data;
 };
 
 struct Dx11Pipeline
 {
 	PipelineDesc Desc;
-	std::shared_ptr<ShaderData> Shader;
+	cr::SharedPtr<ShaderData> Shader;
 	ComPtr<ID3D11InputLayout> InputLayout;
 	ComPtr<ID3D11BlendState> Blend;
 	ComPtr<ID3D11DepthStencilState> DepthStencil;
-	std::array<ComPtr<ID3D11RasterizerState>, 2> Rasterizer; // [flipped]
+	cr::StaticArray<ComPtr<ID3D11RasterizerState>, 2> Rasterizer; // [flipped]
 	D3D11_PRIMITIVE_TOPOLOGY Topology = D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST;
 };
 
 struct Dx11Framebuffer
 {
-	std::vector<ComPtr<ID3D11RenderTargetView>> Colors;
+	cr::Array<ComPtr<ID3D11RenderTargetView>> Colors;
 	ComPtr<ID3D11DepthStencilView> Depth;
-	Format DepthFormat = Format::eUNKNOWN;
+	PixelFormat DepthFormat = PixelFormat::eUNKNOWN;
 	int Width = 0, Height = 0;
 };
 
@@ -270,10 +266,7 @@ public:
 		CapsInfo.Rasterization = true;
 		CapsInfo.ComputeShaders = false;
 		CapsInfo.MaxTextureSize = 16384;
-		LogInfo("Direct3D 11 device: {} (feature level {}.{})",
-		        CapsInfo.DeviceName,
-		        int(FeatureLevel) >> 12,
-		        (int(FeatureLevel) >> 8) & 0xf);
+		LogInfo("Direct3D 11 device: {} (feature level {}.{})", CapsInfo.DeviceName, int(FeatureLevel) >> 12, (int(FeatureLevel) >> 8) & 0xf);
 		return true;
 	}
 
@@ -308,7 +301,7 @@ public:
 	}
 
 	const DeviceCaps& Caps() const override { return CapsInfo; }
-	std::string ShaderLanguage() const override { return "glsl"; }
+	cr::String ShaderLanguage() const override { return "glsl"; }
 
 	// --- Resources ---
 
@@ -337,15 +330,15 @@ public:
 			break;
 		}
 		// Constant buffers: whole 256-byte blocks, so views with an offset can round their size up.
-		b.Width = inDesc.Type == BufferType::eUNIFORM ? UINT((std::max<usize>(inDesc.Size, 1) + 255) & ~usize(255))
-		                                              : UINT(std::max<usize>(inDesc.Size, 4));
+		b.Width = inDesc.Type == BufferType::eUNIFORM ? UINT((cr::Max<usize>(inDesc.Size, 1) + 255) & ~usize(255))
+		                                              : UINT(cr::Max<usize>(inDesc.Size, 4));
 		d.ByteWidth = b.Width;
-		std::vector<u8> padded;
+		cr::Array<u8> padded;
 		D3D11_SUBRESOURCE_DATA init{};
 		if (inDesc.Data)
 		{
 			padded.assign(b.Width, 0);
-			std::memcpy(padded.data(), inDesc.Data, inDesc.Size);
+			cr::MemCopy(padded.data(), inDesc.Data, inDesc.Size);
 			init.pSysMem = padded.data();
 		}
 		if (FAILED(Device->CreateBuffer(&d, inDesc.Data ? &init : nullptr, &b.Buffer)))
@@ -355,10 +348,10 @@ public:
 		}
 		if (inDesc.Type == BufferType::eUNIFORM && !PartialConstantUpdate)
 		{
-			b.Shadow = std::make_shared<std::vector<u8>>(b.Width, u8(0));
+			b.Shadow = cr::MakeShared<cr::Array<u8>>(b.Width, u8(0));
 			if (inDesc.Data)
 			{
-				std::memcpy(b.Shadow->data(), inDesc.Data, inDesc.Size);
+				cr::MemCopy(b.Shadow->data(), inDesc.Data, inDesc.Size);
 			}
 		}
 		SetDebugName(b.Buffer.Get(), inDesc.DebugName);
@@ -375,7 +368,7 @@ public:
 		if (b->Shadow)
 		{
 			// Constant buffers cannot be updated in part on this device: keep a copy, upload all of it.
-			std::memcpy(b->Shadow->data() + inOffset, inData, inSize);
+			cr::MemCopy(b->Shadow->data() + inOffset, inData, inSize);
 			Context->UpdateSubresource(b->Buffer.Get(), 0, nullptr, b->Shadow->data(), 0, 0);
 			return;
 		}
@@ -413,9 +406,8 @@ public:
 		Dx11Texture t;
 		t.Desc = inDesc;
 		const bool depth = IsDepthFormat(inDesc.Format);
-		const int layers = inDesc.Type == TextureType::eCUBE ? 6 : std::max(inDesc.Layers, 1);
-		t.MipLevels = inDesc.MipLevels > 0 ? inDesc.MipLevels
-		                                   : int(std::bit_width(unsigned(std::max(inDesc.Width, inDesc.Height))));
+		const int layers = inDesc.Type == TextureType::eCUBE ? 6 : cr::Max(inDesc.Layers, 1);
+		t.MipLevels = inDesc.MipLevels > 0 ? inDesc.MipLevels : int(cr::BitWidth(unsigned(cr::Max(inDesc.Width, inDesc.Height))));
 		t.Desc.MipLevels = t.MipLevels;
 
 		D3D11_TEXTURE2D_DESC d{};
@@ -492,13 +484,13 @@ public:
 		{
 			return;
 		}
-		const int layers = t->Desc.Type == TextureType::eCUBE ? 6 : std::max(t->Desc.Layers, 1);
+		const int layers = t->Desc.Type == TextureType::eCUBE ? 6 : cr::Max(t->Desc.Layers, 1);
 		if (inLayer >= (t->Desc.Type == TextureType::eTEX2_D ? 1 : layers))
 		{
 			return;
 		}
 		const FormatInfo f = GetFormat(t->Desc.Format);
-		const UINT width = UINT(std::max(t->Desc.Width >> inMip, 1));
+		const UINT width = UINT(cr::Max(t->Desc.Width >> inMip, 1));
 		const UINT subresource = UINT(inMip + inLayer * t->MipLevels);
 		Context->UpdateSubresource(t->Texture.Get(), subresource, nullptr, inData, width * f.Bytes, 0);
 	}
@@ -528,7 +520,7 @@ public:
 		D3D11_SAMPLER_DESC d{};
 		d.Filter = D3D11_FILTER(filter);
 		d.AddressU = d.AddressV = d.AddressW = ToD3D(inDesc.Address);
-		d.MaxAnisotropy = aniso ? UINT(std::clamp(inDesc.MaxAnisotropy, 1.0f, 16.0f)) : 1;
+		d.MaxAnisotropy = aniso ? UINT(cr::Clamp(inDesc.MaxAnisotropy, 1.0f, 16.0f)) : 1;
 		d.ComparisonFunc = inDesc.Compare ? ToD3D(inDesc.CompareOp) : D3D11_COMPARISON_NEVER;
 		for (int i = 0; i < 4; ++i)
 		{
@@ -554,7 +546,7 @@ public:
 			LogError("Direct3D 11 kernel: compute shaders are not supported ('{}')", inDesc.DebugName);
 			return {};
 		}
-		auto data = std::make_shared<ShaderData>();
+		auto data = cr::MakeShared<ShaderData>();
 		data->VertexGlsl = inDesc.Vertex;
 		data->FragmentGlsl = inDesc.Fragment;
 		data->Name = inDesc.DebugName;
@@ -564,10 +556,8 @@ public:
 		{
 			return {};
 		}
-		if (FAILED(
-				Device->CreateVertexShader(vsCode->GetBufferPointer(), vsCode->GetBufferSize(), nullptr, &data->Vs[0]))
-		    || FAILED(
-				Device->CreatePixelShader(psCode->GetBufferPointer(), psCode->GetBufferSize(), nullptr, &data->Ps)))
+		if (FAILED(Device->CreateVertexShader(vsCode->GetBufferPointer(), vsCode->GetBufferSize(), nullptr, &data->Vs[0]))
+		    || FAILED(Device->CreatePixelShader(psCode->GetBufferPointer(), psCode->GetBufferSize(), nullptr, &data->Ps)))
 		{
 			LogError("Direct3D 11: creating the shader objects of '{}' failed", inDesc.DebugName);
 			return {};
@@ -593,7 +583,7 @@ public:
 		p.Shader = shader->Data;
 		p.Topology = ToD3D(inDesc.Primitive);
 
-		std::vector<D3D11_INPUT_ELEMENT_DESC> elements;
+		cr::Array<D3D11_INPUT_ELEMENT_DESC> elements;
 		for (const VertexAttribute& a : inDesc.VertexLayout.Attributes)
 		{
 			D3D11_INPUT_ELEMENT_DESC e{};
@@ -636,8 +626,7 @@ public:
 			ds.DepthWriteMask = D3D11_DEPTH_WRITE_MASK_ZERO;
 			ds.DepthFunc = D3D11_COMPARISON_ALWAYS;
 		}
-		if (FAILED(Device->CreateBlendState(&b, &p.Blend))
-		    || FAILED(Device->CreateDepthStencilState(&ds, &p.DepthStencil)))
+		if (FAILED(Device->CreateBlendState(&b, &p.Blend)) || FAILED(Device->CreateDepthStencilState(&ds, &p.DepthStencil)))
 		{
 			LogError("Direct3D 11: state objects of pipeline '{}' failed", inDesc.DebugName);
 			return {};
@@ -646,12 +635,10 @@ public:
 		{
 			D3D11_RASTERIZER_DESC r{};
 			r.FillMode = D3D11_FILL_SOLID;
-			r.CullMode = inDesc.Cull == CullMode::eNONE   ? D3D11_CULL_NONE
-			             : inDesc.Cull == CullMode::eBACK ? D3D11_CULL_BACK
-			                                              : D3D11_CULL_FRONT;
+			r.CullMode = inDesc.Cull == CullMode::eNONE ? D3D11_CULL_NONE : inDesc.Cull == CullMode::eBACK ? D3D11_CULL_BACK : D3D11_CULL_FRONT;
 			// Flipping clip y reverses the winding: counter-clockwise stays the front face of the GL image.
 			r.FrontCounterClockwise = flipped ? FALSE : TRUE;
-			r.DepthBias = INT(std::lround(inDesc.DepthBiasConstant));
+			r.DepthBias = INT(cr::LRound(inDesc.DepthBiasConstant));
 			r.SlopeScaledDepthBias = inDesc.DepthBiasSlope;
 			r.DepthClipEnable = TRUE;
 			if (FAILED(Device->CreateRasterizerState(&r, &p.Rasterizer[flipped])))
@@ -730,7 +717,7 @@ public:
 
 	void BeginFrame() override
 	{
-		const glm::ivec2 size = Window->GetFramebufferSize();
+		const cr::Int2 size = Window->GetFramebufferSize();
 		if (size.x > 0 && size.y > 0 && size != Size)
 		{
 			ResizeSwapChain(size);
@@ -745,24 +732,22 @@ public:
 		const HRESULT hr = SwapChain->Present(Vsync ? 1 : 0, flags);
 		if (hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET)
 		{
-			LogError("Direct3D 11: device lost (0x{:08x}, reason 0x{:08x})",
-			         unsigned(hr),
-			         unsigned(Device->GetDeviceRemovedReason()));
+			LogError("Direct3D 11: device lost (0x{:08x}, reason 0x{:08x})", unsigned(hr), unsigned(Device->GetDeviceRemovedReason()));
 		}
 	}
 
-	glm::ivec2 BackbufferSize() const override { return Size; }
+	cr::Int2 BackbufferSize() const override { return Size; }
 
 	void BeginPass(const PassDesc& inPass) override
 	{
 		// Textures sampled by earlier passes may be this pass' targets.
-		std::array<ID3D11ShaderResourceView*, kMAX_SLOTS> noSrv{};
+		cr::StaticArray<ID3D11ShaderResourceView*, kMAX_SLOTS> noSrv{};
 		Context->PSSetShaderResources(0, kMAX_SLOTS, noSrv.data());
 		Context->VSSetShaderResources(0, kMAX_SLOTS, noSrv.data());
 
 		Dx11Framebuffer* fb = Framebuffers.Get(inPass.Framebuffer.Id);
 		Flipped = fb != nullptr;
-		std::array<ID3D11RenderTargetView*, 8> rtvs{};
+		cr::StaticArray<ID3D11RenderTargetView*, 8> rtvs{};
 		UINT rtvCount = 0;
 		ID3D11DepthStencilView* dsv = nullptr;
 		bool stencil = false;
@@ -779,7 +764,7 @@ public:
 			dsv = fb->Depth.Get();
 			width = fb->Width;
 			height = fb->Height;
-			stencil = fb->DepthFormat == Format::eDEPTH24_STENCIL8;
+			stencil = fb->DepthFormat == PixelFormat::eDEPTH24_STENCIL8;
 		}
 		else
 		{
@@ -797,10 +782,7 @@ public:
 		}
 		if (inPass.ClearDepth && dsv)
 		{
-			Context->ClearDepthStencilView(dsv,
-			                               D3D11_CLEAR_DEPTH | (stencil ? D3D11_CLEAR_STENCIL : 0),
-			                               inPass.Depth,
-			                               0);
+			Context->ClearDepthStencilView(dsv, D3D11_CLEAR_DEPTH | (stencil ? D3D11_CLEAR_STENCIL : 0), inPass.Depth, 0);
 		}
 
 		// GL viewports start at the bottom left. Offscreen targets store rows bottom-up, so their y is
@@ -834,9 +816,7 @@ public:
 		if (!s.Vs[variant])
 		{
 			ComPtr<ID3DBlob> code = CompileStage(s, ShaderStage::eVERTEX, true);
-			if (!code
-			    || FAILED(
-					Device->CreateVertexShader(code->GetBufferPointer(), code->GetBufferSize(), nullptr, &s.Vs[variant])))
+			if (!code || FAILED(Device->CreateVertexShader(code->GetBufferPointer(), code->GetBufferSize(), nullptr, &s.Vs[variant])))
 			{
 				return;
 			}
@@ -863,9 +843,7 @@ public:
 		Dx11Buffer* b = Buffers.Get(inHandle.Id);
 		if (b)
 		{
-			Context->IASetIndexBuffer(b->Buffer.Get(),
-			                          inType == IndexType::eU_INT16 ? DXGI_FORMAT_R16_UINT : DXGI_FORMAT_R32_UINT,
-			                          UINT(inOffset));
+			Context->IASetIndexBuffer(b->Buffer.Get(), inType == IndexType::eU_INT16 ? DXGI_FORMAT_R16_UINT : DXGI_FORMAT_R32_UINT, UINT(inOffset));
 		}
 	}
 
@@ -884,12 +862,12 @@ public:
 			return;
 		}
 		// Views are in 16-byte constants; offsets and sizes in blocks of 16 constants (256 bytes).
-		const usize first = std::min<usize>(inOffset, b->Width) & ~usize(255);
+		const usize first = cr::Min<usize>(inOffset, b->Width) & ~usize(255);
 		const usize remaining = b->Width - first;
 		usize bytes = inSize ? inSize + (inOffset - first) : remaining;
-		bytes = std::min<usize>((bytes + 255) & ~usize(255), remaining);
+		bytes = cr::Min<usize>((bytes + 255) & ~usize(255), remaining);
 		const UINT firstConstant = UINT(first / 16);
-		const UINT numConstants = UINT(std::min<usize>(bytes / 16, kMAX_CONSTANTS));
+		const UINT numConstants = UINT(cr::Min<usize>(bytes / 16, kMAX_CONSTANTS));
 		Context1->VSSetConstantBuffers1(inSlot, 1, &buffer, &firstConstant, &numConstants);
 		Context1->PSSetConstantBuffers1(inSlot, 1, &buffer, &firstConstant, &numConstants);
 	}
@@ -934,7 +912,7 @@ public:
 	void Dispatch(u32, u32, u32) override { Unsupported("compute shaders"); }
 	void Barrier() override {}
 
-	bool ReadBackbuffer(std::vector<u8>& outRgba, int& outWidth, int& outHeight) override
+	bool ReadBackbuffer(cr::Array<u8>& outRgba, int& outWidth, int& outHeight) override
 	{
 		ComPtr<ID3D11Texture2D> back;
 		if (FAILED(SwapChain->GetBuffer(0, IID_PPV_ARGS(&back))))
@@ -963,7 +941,7 @@ public:
 		outRgba.resize(usize(outWidth) * usize(outHeight) * 4);
 		for (int y = 0; y < outHeight; ++y)
 		{
-			std::memcpy(outRgba.data() + usize(y) * usize(outWidth) * 4,
+			cr::MemCopy(outRgba.data() + usize(y) * usize(outWidth) * 4,
 			            static_cast<const u8*>(mapped.pData) + usize(y) * mapped.RowPitch,
 			            usize(outWidth) * 4);
 		}
@@ -1002,34 +980,19 @@ private:
 	ComPtr<ID3DBlob> CompileStage(const ShaderData& inData, ShaderStage inStage, bool inFlipY)
 	{
 		const bool vertex = inStage == ShaderStage::eVERTEX;
-		std::string hlsl;
-		const std::string name = inData.Name + (vertex ? ".vert" : ".frag") + (inFlipY ? " (flipY)" : "");
-		if (!TranslateGlslToHlsl(vertex ? inData.VertexGlsl : inData.FragmentGlsl,
-		                         inStage,
-		                         name,
-		                         {.ShaderModel = 50, .FlipY = inFlipY},
-		                         hlsl))
+		cr::String hlsl;
+		const cr::String name = inData.Name + (vertex ? ".vert" : ".frag") + (inFlipY ? " (flipY)" : "");
+		if (!TranslateGlslToHlsl(vertex ? inData.VertexGlsl : inData.FragmentGlsl, inStage, name, {.ShaderModel = 50, .FlipY = inFlipY}, hlsl))
 		{
 			return {};
 		}
 		const UINT flags = Debug ? D3DCOMPILE_DEBUG | D3DCOMPILE_SKIP_OPTIMIZATION : D3DCOMPILE_OPTIMIZATION_LEVEL3;
 		ComPtr<ID3DBlob> code, errors;
-		const HRESULT hr = D3DCompile(hlsl.data(),
-		                              hlsl.size(),
-		                              name.c_str(),
-		                              nullptr,
-		                              nullptr,
-		                              "main",
-		                              vertex ? "vs_5_0" : "ps_5_0",
-		                              flags,
-		                              0,
-		                              &code,
-		                              &errors);
+		const HRESULT hr
+		    = D3DCompile(hlsl.data(), hlsl.size(), name.c_str(), nullptr, nullptr, "main", vertex ? "vs_5_0" : "ps_5_0", flags, 0, &code, &errors);
 		if (FAILED(hr))
 		{
-			LogError("Direct3D 11: compiling '{}' failed: {}",
-			         name,
-			         errors ? static_cast<const char*>(errors->GetBufferPointer()) : "no message");
+			LogError("Direct3D 11: compiling '{}' failed: {}", name, errors ? static_cast<const char*>(errors->GetBufferPointer()) : "no message");
 			return {};
 		}
 		return code;
@@ -1056,10 +1019,7 @@ private:
 			}
 			DXGI_ADAPTER_DESC1 ad{};
 			a->GetDesc1(&ad);
-			LogInfo("GPU {}: {}{}",
-			        i,
-			        Narrow(ad.Description),
-			        (ad.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) ? " (software)" : "");
+			LogInfo("GPU {}: {}{}", i, Narrow(ad.Description), (ad.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) ? " (software)" : "");
 			if (int(i) == inGpuIndex)
 			{
 				adapter = a;
@@ -1091,7 +1051,7 @@ private:
 			                       nullptr,
 			                       withDebug ? D3D11_CREATE_DEVICE_DEBUG : 0u,
 			                       levels,
-			                       UINT(std::size(levels)),
+			                       UINT(cr::Size(levels)),
 			                       D3D11_SDK_VERSION,
 			                       &Device,
 			                       &FeatureLevel,
@@ -1138,7 +1098,7 @@ private:
 
 	bool CreateSwapChain()
 	{
-		Size = glm::max(Window->GetFramebufferSize(), glm::ivec2(1));
+		Size = cr::Max(Window->GetFramebufferSize(), cr::Int2(1));
 		DXGI_SWAP_CHAIN_DESC1 d{};
 		d.Width = UINT(Size.x);
 		d.Height = UINT(Size.y);
@@ -1164,8 +1124,7 @@ private:
 	bool CreateBackbufferViews()
 	{
 		ComPtr<ID3D11Texture2D> back;
-		if (FAILED(SwapChain->GetBuffer(0, IID_PPV_ARGS(&back)))
-		    || FAILED(Device->CreateRenderTargetView(back.Get(), nullptr, &BackRtv)))
+		if (FAILED(SwapChain->GetBuffer(0, IID_PPV_ARGS(&back))) || FAILED(Device->CreateRenderTargetView(back.Get(), nullptr, &BackRtv)))
 		{
 			LogError("Direct3D 11: cannot create the back buffer view");
 			return false;
@@ -1178,8 +1137,7 @@ private:
 		d.Format = DXGI_FORMAT_D32_FLOAT;
 		d.SampleDesc = {1, 0};
 		d.BindFlags = D3D11_BIND_DEPTH_STENCIL;
-		if (FAILED(Device->CreateTexture2D(&d, nullptr, &BackDepth))
-		    || FAILED(Device->CreateDepthStencilView(BackDepth.Get(), nullptr, &BackDsv)))
+		if (FAILED(Device->CreateTexture2D(&d, nullptr, &BackDepth)) || FAILED(Device->CreateDepthStencilView(BackDepth.Get(), nullptr, &BackDsv)))
 		{
 			LogError("Direct3D 11: cannot create the back buffer depth");
 			return false;
@@ -1188,7 +1146,7 @@ private:
 		return true;
 	}
 
-	void ResizeSwapChain(glm::ivec2 inSize)
+	void ResizeSwapChain(cr::Int2 inSize)
 	{
 		Context->OMSetRenderTargets(0, nullptr, nullptr);
 		BackRtv.Reset();
@@ -1220,10 +1178,9 @@ private:
 		{
 			SIZE_T length = 0;
 			InfoQueue->GetMessage(i, nullptr, &length);
-			std::vector<u8> storage(length);
+			cr::Array<u8> storage(length);
 			auto* message = reinterpret_cast<D3D11_MESSAGE*>(storage.data());
-			if (SUCCEEDED(InfoQueue->GetMessage(i, message, &length))
-			    && message->Severity <= D3D11_MESSAGE_SEVERITY_WARNING)
+			if (SUCCEEDED(InfoQueue->GetMessage(i, message, &length)) && message->Severity <= D3D11_MESSAGE_SEVERITY_WARNING)
 			{
 				++problems;
 			}
@@ -1240,7 +1197,7 @@ private:
 	bool ConstantOffsetting = false;
 	bool Warned = false;
 	DeviceCaps CapsInfo;
-	glm::ivec2 Size{1, 1};
+	cr::Int2 Size{1, 1};
 	D3D_FEATURE_LEVEL FeatureLevel = D3D_FEATURE_LEVEL_11_0;
 
 	ComPtr<IDXGIFactory6> Factory;

@@ -7,9 +7,8 @@
 #include <cr/RendererOnlyDevice.h>
 #include <cr/Types.h>
 #include <cr/Window.h>
-
-#include <array>
-#include <cstdint>
+#include <cr/base/Containers.h>
+#include <cr/base/String.h>
 
 // What the renderer needs from the device (owned by VkPtDevice, which outlives the renderer).
 struct VkPtContext
@@ -49,7 +48,7 @@ public:
 	bool Init() override;
 	void SetScene(const cr::Scene& inScene) override;
 	void Render(const cr::Camera& inCamera) override;
-	std::string Status() const override;
+	cr::String Status() const override;
 
 private:
 	// Storage buffers, in shader binding order (binding 0 is the acceleration structure).
@@ -72,11 +71,7 @@ private:
 		eREADBACK
 	};
 
-	bool CreateBuffer(VkPtBuffer& outBuffer,
-	                  VkDeviceSize inSize,
-	                  VkBufferUsageFlags inUsage,
-	                  Memory inMemory,
-	                  VkDeviceSize inAlignment = 0);
+	bool CreateBuffer(VkPtBuffer& outBuffer, VkDeviceSize inSize, VkBufferUsageFlags inUsage, Memory inMemory, VkDeviceSize inAlignment = 0);
 	void DestroyBuffer(VkPtBuffer& inoutBuffer);
 	bool UploadBuffer(VkPtBuffer& outBuffer, const void* inData, VkDeviceSize inSize, VkBufferUsageFlags inUsage);
 	template<typename Record>
@@ -105,7 +100,7 @@ private:
 	u32 ScratchAlignment = 1;
 
 	cr::PtScene Scene;
-	std::array<VkPtBuffer, kSLOT_COUNT> Buffers;
+	cr::StaticArray<VkPtBuffer, kSLOT_COUNT> Buffers;
 	VkPtBuffer Readback;
 	VkPtAccel Blas, Tlas;
 	bool SceneReady = false;

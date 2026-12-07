@@ -5,12 +5,12 @@
 #include <cr/RendererOnlyDevice.h>
 #include <cr/Types.h>
 #include <cr/Window.h>
+#include <cr/base/Containers.h>
+#include <cr/base/MathTypes.h>
+#include <cr/base/Memory.h>
+#include <cr/base/String.h>
 
 #include <cuda_runtime.h>
-
-#include <cstdint>
-#include <utility>
-#include <vector>
 
 // Logs failing CUDA calls with the expression text. Returns true on success.
 #define CUDA_CHECK(expr) CudaCheck((expr), #expr)
@@ -25,8 +25,8 @@ public:
 	DeviceArray(const DeviceArray&) = delete;
 	DeviceArray& operator=(const DeviceArray&) = delete;
 	DeviceArray(DeviceArray&& inO) noexcept
-		: DevicePtr(std::exchange(inO.DevicePtr, nullptr))
-		, Length(std::exchange(inO.Length, 0))
+		: DevicePtr(cr::Exchange(inO.DevicePtr, nullptr))
+		, Length(cr::Exchange(inO.Length, 0))
 	{
 	}
 	~DeviceArray() { Free(); }
@@ -41,10 +41,9 @@ public:
 	{
 		// Same size: reuse the allocation (cudaFree syncs the whole device).
 		return (inCount == Length || Allocate(inCount))
-		       && (inCount == 0
-		           || CUDA_CHECK(cudaMemcpy(DevicePtr, inData, inCount * sizeof(T), cudaMemcpyHostToDevice)));
+		       && (inCount == 0 || CUDA_CHECK(cudaMemcpy(DevicePtr, inData, inCount * sizeof(T), cudaMemcpyHostToDevice)));
 	}
-	bool Upload(const std::vector<T>& inV) { return Upload(inV.data(), inV.size()); }
+	bool Upload(const cr::Array<T>& inV) { return Upload(inV.data(), inV.size()); }
 	void Free()
 	{
 		if (DevicePtr)
@@ -72,7 +71,7 @@ public:
 	bool Init() override { return true; }
 	void SetScene(const cr::Scene& inScene) override;
 	void Render(const cr::Camera& inCamera) override;
-	std::string Status() const override;
+	cr::String Status() const override;
 
 private:
 	cr::IWindow& Window;
@@ -84,16 +83,16 @@ private:
 	DeviceArray<cr::PtTriangle> Triangles;
 	DeviceArray<cr::PtMaterial> Materials;
 	DeviceArray<cr::Light> Lights; // re-uploaded every frame: lights may change
-	std::vector<DeviceArray<u8>> Texels;
+	cr::Array<DeviceArray<u8>> Texels;
 	DeviceArray<cr::PtTexture> Textures;
 	DeviceArray<float> SrgbToLinear;
-	DeviceArray<glm::vec3> Environment;
+	DeviceArray<cr::Float3> Environment;
 	DeviceArray<float> EnvironmentCdf;
 	cr::PtSceneView DeviceView;
 	bool SceneReady = false;
 
 	cr::PtView View;
-	DeviceArray<glm::vec3> Accum;
+	DeviceArray<cr::Float3> Accum;
 	DeviceArray<u32> Pixels;
 	u32 SampleCount = 0;
 	double TotalMs = 0.0;

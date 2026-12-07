@@ -2,14 +2,8 @@
 
 #include "cr/HostDevice.h"
 #include "cr/Types.h"
-
-#include <glm/geometric.hpp>
-#include <glm/gtc/constants.hpp>
-#include <glm/vec2.hpp>
-#include <glm/vec3.hpp>
-
-#include <cmath>
-#include <cstdint>
+#include "cr/base/Math.h"
+#include "cr/base/MathTypes.h"
 
 namespace cr
 {
@@ -38,7 +32,7 @@ public:
 
 	// Uniform in [0, 1).
 	CR_HD float NextFloat() { return float(NextUInt() >> 8) * 0x1p-24f; }
-	CR_HD glm::vec2 NextFloat2() { return {NextFloat(), NextFloat()}; }
+	CR_HD cr::Float2 NextFloat2() { return {NextFloat(), NextFloat()}; }
 
 private:
 	u64 State = 0;
@@ -47,41 +41,40 @@ private:
 
 // Builds tangent t and bitangent b so that (t, b, n) is orthonormal. n must be unit length.
 // Duff et al., "Building an Orthonormal Basis, Revisited" (JCGT 2017).
-CR_HD inline void BuildOrthonormalBasis(const glm::vec3& inN, glm::vec3& outT, glm::vec3& outB)
+CR_HD inline void BuildOrthonormalBasis(const cr::Float3& inN, cr::Float3& outT, cr::Float3& outB)
 {
 	float sign = ::copysignf(1.0f, inN.z); // not std::: host-only in CUDA device code with MSVC
 	float a = -1.0f / (sign + inN.z);
 	float c = inN.x * inN.y * a;
-	outT = glm::vec3(1.0f + sign * inN.x * inN.x * a, sign * c, -sign * inN.x);
-	outB = glm::vec3(c, sign + inN.y * inN.y * a, -inN.y);
+	outT = cr::Float3(1.0f + sign * inN.x * inN.x * a, sign * c, -sign * inN.x);
+	outB = cr::Float3(c, sign + inN.y * inN.y * a, -inN.y);
 }
 
 // Direction around +Z with pdf = cos(theta) / pi.
-CR_HD inline glm::vec3 SampleCosineHemisphere(const glm::vec2& inU)
+CR_HD inline cr::Float3 SampleCosineHemisphere(const cr::Float2& inU)
 {
-	float r = std::sqrt(inU.x);
-	float phi = glm::two_pi<float>() * inU.y;
-	return {r * std::cos(phi), r * std::sin(phi), std::sqrt(std::max(0.0f, 1.0f - inU.x))};
+	float r = cr::Sqrt(inU.x);
+	float phi = cr::kTWO_PI * inU.y;
+	return {r * cr::Cos(phi), r * cr::Sin(phi), cr::Sqrt(cr::Max(0.0f, 1.0f - inU.x))};
 }
 
 CR_HD inline float CosineHemispherePdf(float inCosTheta)
 {
-	return inCosTheta * glm::one_over_pi<float>();
+	return inCosTheta * cr::kONE_OVER_PI;
 }
 
 // Direction around +Z with pdf = (n + 1) / (2 pi) * cos(theta)^n (Phong lobe).
-CR_HD inline glm::vec3 SamplePhongLobe(const glm::vec2& inU, float inExponent)
+CR_HD inline cr::Float3 SamplePhongLobe(const cr::Float2& inU, float inExponent)
 {
-	float cosTheta = std::pow(inU.x, 1.0f / (inExponent + 1.0f));
-	float sinTheta = std::sqrt(std::max(0.0f, 1.0f - cosTheta * cosTheta));
-	float phi = glm::two_pi<float>() * inU.y;
-	return {sinTheta * std::cos(phi), sinTheta * std::sin(phi), cosTheta};
+	float cosTheta = cr::Pow(inU.x, 1.0f / (inExponent + 1.0f));
+	float sinTheta = cr::Sqrt(cr::Max(0.0f, 1.0f - cosTheta * cosTheta));
+	float phi = cr::kTWO_PI * inU.y;
+	return {sinTheta * cr::Cos(phi), sinTheta * cr::Sin(phi), cosTheta};
 }
 
 CR_HD inline float PhongLobePdf(float inCosTheta, float inExponent)
 {
-	return inCosTheta <= 0.0f ? 0.0f
-	                          : (inExponent + 1.0f) * glm::one_over_two_pi<float>() * std::pow(inCosTheta, inExponent);
+	return inCosTheta <= 0.0f ? 0.0f : (inExponent + 1.0f) * cr::kONE_OVER_TWO_PI * cr::Pow(inCosTheta, inExponent);
 }
 
 } // namespace cr

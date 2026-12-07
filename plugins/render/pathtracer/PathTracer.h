@@ -6,11 +6,9 @@
 #include <cr/ThreadPool.h>
 #include <cr/Types.h>
 #include <cr/Window.h>
-
-#include <glm/vec3.hpp>
-
-#include <cstdint>
-#include <vector>
+#include <cr/base/Containers.h>
+#include <cr/base/MathTypes.h>
+#include <cr/base/String.h>
 
 // CPU driver of the shared path tracing integrator (cr/PathTracing.h):
 //  - one sample per pixel per Render() call, accumulated while the camera does not move;
@@ -23,7 +21,7 @@ public:
 	bool Init() override { return true; }
 	void SetScene(const cr::Scene& inScene) override;
 	void Render(const cr::Camera& inCamera) override;
-	std::string Status() const override;
+	cr::String Status() const override;
 
 private:
 	static constexpr int kTILE_SIZE = 16;
@@ -36,7 +34,7 @@ private:
 
 	cr::PtScene Scene;
 	cr::PtView View;
-	std::vector<glm::vec3> Accum; // sum of radiance samples per pixel
+	cr::Array<cr::Float3> Accum; // sum of radiance samples per pixel
 	u32 SampleCount = 0;
 	double TotalMs = 0.0;
 };

@@ -5,12 +5,11 @@
 #include "cr/CubeMap.h"
 #include "cr/EnvironmentSampling.h"
 #include "cr/Types.h"
-
-#include <cstdio>
-#include <cstring>
-#include <initializer_list>
-#include <string>
-#include <vector>
+#include "cr/base/Containers.h"
+#include "cr/base/Math.h"
+#include "cr/base/MathTypes.h"
+#include "cr/base/Memory.h"
+#include "cr/base/String.h"
 
 namespace
 {
@@ -18,9 +17,9 @@ namespace
 int failures = 0;
 #define CHECK(x) \
 	if (!(x)) \
-	std::printf("line %d: %s\n", __LINE__, #x), ++failures
+	cr::Print("line %d: %s\n", __LINE__, #x), ++failures
 
-using Data = std::vector<u8>;
+using Data = cr::Array<u8>;
 
 void Put(Data& inoutData, usize inOffset, u32 inV)
 {
@@ -33,7 +32,7 @@ void Put(Data& inoutData, usize inOffset, u32 inV)
 		inoutData[inOffset + i] = u8(inV >> (8 * i));
 	}
 }
-void Append(Data& inoutData, std::initializer_list<u8> inBytes)
+void Append(Data& inoutData, cr::InitList<u8> inBytes)
 {
 	inoutData.insert(inoutData.end(), inBytes);
 }
@@ -41,13 +40,13 @@ void Append(Data& inoutData, std::initializer_list<u8> inBytes)
 Data Dds(u32 inWidth, u32 inHeight, const char* inFourCc, u32 inDxgi = 0)
 {
 	Data d(128, 0);
-	std::memcpy(d.data(), "DDS ", 4);
+	cr::MemCopy(d.data(), "DDS ", 4);
 	Put(d, 4, 124);
 	Put(d, 12, inHeight);
 	Put(d, 16, inWidth);
 	Put(d, 76, 32);
 	Put(d, 80, 4);
-	std::memcpy(&d[84], inFourCc, 4);
+	cr::MemCopy(&d[84], inFourCc, 4);
 	if (inDxgi)
 	{
 		d.resize(148, 0);
@@ -68,7 +67,7 @@ Data Ktx1(const char* inOrientation)
 	}
 	if (inOrientation)
 	{
-		std::string entry = std::string("KTXorientation") + '\0' + inOrientation + '\0';
+		cr::String entry = cr::String("KTXorientation") + '\0' + inOrientation + '\0';
 		const usize start = d.size();
 		Put(d, start, u32(entry.size()));
 		d.insert(d.end(), entry.begin(), entry.end());
@@ -83,7 +82,7 @@ Data Ktx1(const char* inOrientation)
 	return d;
 }
 
-Data Ktx2(u32 inFormat, u32 inWidth, u32 inHeight, std::initializer_list<u8> inPayload)
+Data Ktx2(u32 inFormat, u32 inWidth, u32 inHeight, cr::InitList<u8> inPayload)
 {
 	Data d = {0xAB, 'K', 'T', 'X', ' ', '2', '0', 0xBB, '\r', '\n', 0x1A, '\n'};
 	d.resize(104, 0);
@@ -97,7 +96,7 @@ Data Ktx2(u32 inFormat, u32 inWidth, u32 inHeight, std::initializer_list<u8> inP
 
 bool Decode(const Data& inD, cr::Image& outImage)
 {
-	std::string error;
+	cr::String error;
 	outImage = {};
 	return cr::DecodeDdsOrKtx(inD.data(), inD.size(), outImage, error);
 }
@@ -135,14 +134,14 @@ Data Ktx1Cube(u32 inArrayElements)
 	{
 		const float texel[4] = {float(f) * 2.0f, 0.5f, 100.0f, 1.0f};
 		d.resize(d.size() + 16);
-		std::memcpy(&d[d.size() - 16], texel, 16);
+		cr::MemCopy(&d[d.size() - 16], texel, 16);
 	}
 	return d;
 }
 
 bool DecodeCube(const Data& inD, cr::Environment& outEnv)
 {
-	std::string error;
+	cr::String error;
 	outEnv = {};
 	return cr::DecodeDdsOrKtxCube(inD.data(), inD.size(), outEnv, error);
 }
@@ -153,7 +152,7 @@ void TestCubes()
 	CHECK(DecodeCube(DdsCube(), env) && env.IsValid() && env.Texels[0].r == 0.0f);
 	// sRGB 200 -> linear 0.5776
 	CHECK(env.IsValid() && env.Texels[5].r > 0.577f && env.Texels[5].r < 0.579f);
-	CHECK(DecodeCube(Ktx1Cube(0), env) && env.Texels[5] == glm::vec3(10.0f, 0.5f, 100.0f));
+	CHECK(DecodeCube(Ktx1Cube(0), env) && env.Texels[5] == cr::Float3(10.0f, 0.5f, 100.0f));
 	CHECK(!DecodeCube(Ktx1Cube(3), env));                  // cube array
 	CHECK(!DecodeCube(Ktx2(37, 1, 1, {1, 2, 3, 4}), env)); // not a cube
 	for (const Data& file : {DdsCube(), Ktx1Cube(0)})
@@ -173,7 +172,7 @@ void TestCubes()
 	for (int face = 0; face < 6; ++face)
 	{
 		const cr::CubeCoord c = cr::CubeFromDirection(cr::CubeDirection(face, 0.25f, 0.8f));
-		CHECK(c.Face == face && std::abs(c.S - 0.25f) < 1e-6f && std::abs(c.T - 0.8f) < 1e-6f);
+		CHECK(c.Face == face && cr::Abs(c.S - 0.25f) < 1e-6f && cr::Abs(c.T - 0.8f) < 1e-6f);
 	}
 }
 
@@ -181,13 +180,13 @@ void TestEnvironmentSampling()
 {
 	cr::Environment env;
 	env.Size = 5;
-	env.Texels.assign(6 * 25, glm::vec3(0.0f));
+	env.Texels.assign(6 * 25, cr::Float3(0.0f));
 	CHECK(cr::BuildEnvironmentCdf(env).empty()); // all black
 	for (usize i = 0; i < env.Texels.size(); ++i)
 	{
-		env.Texels[i] = glm::vec3(i == 37 ? 500.0f : float(i % 7)); // zeros and one bright texel
+		env.Texels[i] = cr::Float3(i == 37 ? 500.0f : float(i % 7)); // zeros and one bright texel
 	}
-	const std::vector<float> cdf = cr::BuildEnvironmentCdf(env);
+	const cr::Array<float> cdf = cr::BuildEnvironmentCdf(env);
 	CHECK(cdf.size() == 150 && cdf.back() == 1.0f);
 	if (cdf.size() != 150)
 	{
@@ -202,26 +201,24 @@ void TestEnvironmentSampling()
 		for (int x = 0; x < 2 * n; ++x)
 		{
 			const double z = 1.0 - 2.0 * (y + 0.5) / n, phi = 3.14159265358979 * (x + 0.5) / n;
-			const double r = std::sqrt(1.0 - z * z);
-			integral += cr::EnvironmentPdf(cdf.data(),
-			                               5,
-			                               {float(r * std::cos(phi)), float(r * std::sin(phi)), float(z)});
+			const double r = cr::Sqrt(1.0 - z * z);
+			integral += cr::EnvironmentPdf(cdf.data(), 5, {float(r * cr::Cos(phi)), float(r * cr::Sin(phi)), float(z)});
 		}
 	}
 	integral *= 4.0 * 3.14159265358979 / (2.0 * n * n);
-	CHECK(std::abs(integral - 1.0) < 0.01);
+	CHECK(cr::Abs(integral - 1.0) < 0.01);
 
 	// Samples carry the pdf of their own direction (off the cell borders).
 	for (int i = 0; i < 1000; ++i)
 	{
 		float pdf = 0.0f;
-		const glm::vec3 d = cr::SampleEnvironment(cdf.data(),
-		                                          5,
-		                                          (i + 0.5f) / 1000.0f,
-		                                          0.1f + 0.8f * float(i % 11) / 11.0f,
-		                                          0.1f + 0.8f * float(i % 13) / 13.0f,
-		                                          pdf);
-		CHECK(pdf > 0.0f && std::abs(cr::EnvironmentPdf(cdf.data(), 5, d) - pdf) < 1e-3f * pdf);
+		const cr::Float3 d = cr::SampleEnvironment(cdf.data(),
+		                                           5,
+		                                           (i + 0.5f) / 1000.0f,
+		                                           0.1f + 0.8f * float(i % 11) / 11.0f,
+		                                           0.1f + 0.8f * float(i % 13) / 13.0f,
+		                                           pdf);
+		CHECK(pdf > 0.0f && cr::Abs(cr::EnvironmentPdf(cdf.data(), 5, d) - pdf) < 1e-3f * pdf);
 	}
 }
 
@@ -234,22 +231,22 @@ void TestLegacyFloatDds()
 	{
 		const float texel[4] = {3.0f, float(f), 0.0f, 1.0f};
 		d.resize(d.size() + 16);
-		std::memcpy(&d[d.size() - 16], texel, 16);
+		cr::MemCopy(&d[d.size() - 16], texel, 16);
 	}
 	cr::Environment env;
-	CHECK(DecodeCube(d, env) && env.Texels[5] == glm::vec3(3.0f, 5.0f, 0.0f));
+	CHECK(DecodeCube(d, env) && env.Texels[5] == cr::Float3(3.0f, 5.0f, 0.0f));
 }
 
 void TestIbl()
 {
 	cr::Environment env;
 	env.Size = 5;
-	env.Texels.assign(6 * 25, glm::vec3(1.0f));
+	env.Texels.assign(6 * 25, cr::Float3(1.0f));
 	for (const auto& level : cr::BuildIbl(env).Prefiltered)
 	{
-		for (const glm::vec3& c : level)
+		for (const cr::Float3& c : level)
 		{
-			CHECK(std::abs(c.x - 1.0f) < 1e-4f);
+			CHECK(cr::Abs(c.x - 1.0f) < 1e-4f);
 		}
 	}
 
@@ -262,8 +259,7 @@ void TestIbl()
 		{
 			for (int x = 0; x < 32; ++x)
 			{
-				env.Texels.emplace_back(1.0f
-				                        + glm::normalize(cr::CubeDirection(face, (x + 0.5f) / 32, (y + 0.5f) / 32)).y);
+				env.Texels.emplace_back(1.0f + cr::Normalize(cr::CubeDirection(face, (x + 0.5f) / 32, (y + 0.5f) / 32)).y);
 			}
 		}
 	}
@@ -271,16 +267,16 @@ void TestIbl()
 	const int size = cr::kIBL_SIZE >> (cr::kIBL_LEVELS - 1);
 	for (int face = 0; face < 6; ++face)
 	{
-		const glm::vec3 n = glm::normalize(cr::CubeDirection(face, 0.5f / size, 0.5f / size));
+		const cr::Float3 n = cr::Normalize(cr::CubeDirection(face, 0.5f / size, 0.5f / size));
 		const float got = ibl.Prefiltered.back()[usize(face) * size * size].x;
-		CHECK(std::abs(got - (1.0f + n.y * 2.0f / 3.0f)) < 0.02f);
+		CHECK(cr::Abs(got - (1.0f + n.y * 2.0f / 3.0f)) < 0.02f);
 	}
 
 	// At normal incidence the lobe integrates to 1 for every exponent.
 	for (int row = 0; row < cr::kIBL_TABLE_SIZE; ++row)
 	{
 		const float v = ibl.Table[usize(row + 1) * cr::kIBL_TABLE_SIZE - 1];
-		CHECK(std::abs(v - 1.0f) < 0.01f);
+		CHECK(cr::Abs(v - 1.0f) < 0.01f);
 	}
 }
 
@@ -350,6 +346,6 @@ int main()
 	TestIbl();
 	TestEnvironmentSampling();
 
-	std::printf("%d failure(s)\n", failures);
+	cr::Print("%d failure(s)\n", failures);
 	return failures ? 1 : 0;
 }

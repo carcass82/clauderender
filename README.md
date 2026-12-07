@@ -300,7 +300,7 @@ public:
 protected:
     bool OnInit() override
     {
-        Renderer = std::make_unique<VsmRenderer>(Device());
+        Renderer = cr::MakeUnique<VsmRenderer>(Device());
         if (!Renderer->Init()) return false;
         Renderer->SetScene(GetScene());   // from --scene, or the built-in demo
         return true;
@@ -312,7 +312,7 @@ protected:
 private:
     cr::Camera Camera;
     cr::FlyCameraController Controller;
-    std::unique_ptr<VsmRenderer> Renderer;
+    cr::UniquePtr<VsmRenderer> Renderer;
 };
 
 CR_APP_MAIN(VsmApp)
@@ -341,8 +341,9 @@ If you change `IWindow`, `IRenderDevice` or `PluginInfo`, bump `kPLUGIN_ABI_VERS
 
 ## Conventions
 
-- Uniform buffer and texture slots used by the forward renderer: `ForwardRenderer::Slots` and `shaders/glsl/common.glsl`.
+- Uniform buffer and texture slots used by the forward renderer: the `ForwardRenderer::k*_SLOT` constants and `shaders/glsl/common.glsl`.
 - Uniform buffer ranges bound with an offset use 256-byte aligned slots.
-- Matrices come from glm with OpenGL clip space (depth -1..1), on every kernel.
+- Matrices use OpenGL clip space (depth -1..1), on every kernel.
+- Code uses the `cr` wrappers in `core/include/cr/base/` instead of naming glm or the STL (`cr::Float3`, `cr::Array`, `cr::Min`), so either can be replaced there.
 - Render targets store rows bottom-up (GL style) on every kernel: sample them with `uv = ndc * 0.5 + 0.5`.
 - `gl_FragCoord.y` on the back buffer is not portable: it starts at the bottom in GL and at the top in Vulkan (offscreen targets agree).

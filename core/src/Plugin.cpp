@@ -1,9 +1,11 @@
 #include "cr/Plugin.h"
-#include "cr/Log.h"
 
-#include <algorithm>
-#include <filesystem>
-#include <system_error>
+#include "cr/Log.h"
+#include "cr/base/Algorithm.h"
+#include "cr/base/Containers.h"
+#include "cr/base/FileSystem.h"
+#include "cr/base/Memory.h"
+#include "cr/base/String.h"
 
 #if defined(_WIN32)
 #include <windows.h>
@@ -11,8 +13,6 @@
 #include <dlfcn.h>
 #include <unistd.h>
 #endif
-
-namespace fs = std::filesystem;
 
 namespace cr
 {
@@ -31,14 +31,14 @@ const char* KindName(PluginKind inKind)
 	return inKind == PluginKind::eWINDOW ? "window" : "render";
 }
 
-fs::path ExecutableDirectory()
+cr::Path ExecutableDirectory()
 {
 #if defined(_WIN32)
 	wchar_t buffer[MAX_PATH];
 	GetModuleFileNameW(nullptr, buffer, MAX_PATH);
-	return fs::path(buffer).parent_path();
+	return cr::Path(buffer).parent_path();
 #else
-	return fs::read_symlink("/proc/self/exe").parent_path();
+	return cr::ReadSymlink("/proc/self/exe").parent_path();
 #endif
 }
 
@@ -48,14 +48,12 @@ fs::path ExecutableDirectory()
 class SharedLibrary
 {
 public:
-	explicit SharedLibrary(const fs::path& inPath)
+	explicit SharedLibrary(const cr::Path& inPath)
 	{
 #if defined(_WIN32)
 		// The plugin's own folder is searched for its dependencies (SDL3.dll, glew32.dll, ...):
 		// plain LoadLibrary only looks next to the executable. `path` must be absolute.
-		Handle = LoadLibraryExW(inPath.c_str(),
-		                        nullptr,
-		                        LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
+		Handle = LoadLibraryExW(inPath.c_str(), nullptr, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
 #else
 		Handle = dlopen(inPath.c_str(), RTLD_NOW | RTLD_LOCAL);
 #endif
@@ -86,11 +84,11 @@ public:
 #endif
 	}
 
-	static std::string LastError()
+	static cr::String LastError()
 	{
 #if defined(_WIN32)
 		const DWORD code = GetLastError();
-		return "LoadLibrary error " + std::to_string(code) + ": " + std::system_category().message(int(code));
+		return "LoadLibrary error " + cr::ToString(code) + ": " + cr::SystemErrorMessage(int(code));
 #else
 		const char* err = dlerror();
 		return err ? err : "unknown error";
@@ -101,25 +99,24 @@ private:
 	void* Handle = nullptr;
 };
 
-std::string PluginLoader::PluginDirectory()
+cr::String PluginLoader::PluginDirectory()
 {
 	return (ExecutableDirectory() / "plugins").string();
 }
 
-std::vector<std::string> PluginLoader::List(PluginKind inKind)
+cr::Array<cr::String> PluginLoader::List(PluginKind inKind)
 {
-	std::vector<std::string> names;
-	std::string prefix = std::string("cr_") + KindName(inKind) + "_";
-	std::error_code ec;
-	for (const auto& entry : fs::directory_iterator(PluginDirectory(), ec))
+	cr::Array<cr::String> names;
+	cr::String prefix = cr::String("cr_") + KindName(inKind) + "_";
+	for (const cr::Path& entry : cr::ListDirectory(PluginDirectory()))
 	{
-		std::string stem = entry.path().stem().string();
-		if (entry.path().extension() == kPLUGIN_EXTENSION && stem.starts_with(prefix))
+		cr::String stem = entry.stem().string();
+		if (entry.extension() == kPLUGIN_EXTENSION && stem.starts_with(prefix))
 		{
 			names.push_back(stem.substr(prefix.size()));
 		}
 	}
-	std::sort(names.begin(), names.end());
+	cr::Sort(names.begin(), names.end());
 	return names;
 }
 
@@ -128,15 +125,14 @@ namespace
 
 // Loads cr_<kind>_<name> and returns the created object, or an empty PluginObject.
 template<PluginKind Kind>
-PluginObject<typename PluginInterface<Kind>::Type> LoadPlugin(const std::string& inName)
+PluginObject<typename PluginInterface<Kind>::Type> LoadPlugin(const cr::String& inName)
 {
 	using T = typename PluginInterface<Kind>::Type;
-	fs::path path = fs::path(PluginLoader::PluginDirectory())
-	                / (std::string("cr_") + KindName(Kind) + "_" + inName + kPLUGIN_EXTENSION);
+	cr::Path path = cr::Path(PluginLoader::PluginDirectory()) / (cr::String("cr_") + KindName(Kind) + "_" + inName + kPLUGIN_EXTENSION);
 
-	auto reportMissing = [&](const std::string& inReason)
+	auto reportMissing = [&](const cr::String& inReason)
 	{
-		std::string available;
+		cr::String available;
 		for (const auto& n : PluginLoader::List(Kind))
 		{
 			available += (available.empty() ? "" : ", ") + n;
@@ -146,12 +142,12 @@ PluginObject<typename PluginInterface<Kind>::Type> LoadPlugin(const std::string&
 		return PluginObject<T>{};
 	};
 
-	if (!fs::exists(path))
+	if (!cr::FileExists(path))
 	{
 		return reportMissing("file not found (" + path.string() + ")");
 	}
 
-	auto library = std::make_shared<SharedLibrary>(path);
+	auto library = cr::MakeShared<SharedLibrary>(path);
 	if (!library->IsLoaded())
 	{
 		return reportMissing(SharedLibrary::LastError());
@@ -167,7 +163,7 @@ PluginObject<typename PluginInterface<Kind>::Type> LoadPlugin(const std::string&
 	const PluginInfo* info = getInfo();
 	if (info->AbiVersion != kPLUGIN_ABI_VERSION)
 	{
-		return reportMissing(std::format("ABI version {} (expected {})", info->AbiVersion, kPLUGIN_ABI_VERSION));
+		return reportMissing(cr::FormatString("ABI version {} (expected {})", info->AbiVersion, kPLUGIN_ABI_VERSION));
 	}
 	if (info->Kind != Kind)
 	{
@@ -181,17 +177,17 @@ PluginObject<typename PluginInterface<Kind>::Type> LoadPlugin(const std::string&
 	}
 
 	LogInfo("Loaded {} plugin '{}'", KindName(Kind), info->Name);
-	return PluginObject<T>(object, info->Destroy, std::move(library));
+	return PluginObject<T>(object, info->Destroy, cr::Move(library));
 }
 
 } // namespace
 
-PluginObject<IWindow> PluginLoader::LoadWindow(const std::string& inName)
+PluginObject<IWindow> PluginLoader::LoadWindow(const cr::String& inName)
 {
 	return LoadPlugin<PluginKind::eWINDOW>(inName);
 }
 
-PluginObject<IRenderDevice> PluginLoader::LoadRenderDevice(const std::string& inName)
+PluginObject<IRenderDevice> PluginLoader::LoadRenderDevice(const cr::String& inName)
 {
 	return LoadPlugin<PluginKind::eRENDER>(inName);
 }

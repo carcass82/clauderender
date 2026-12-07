@@ -6,10 +6,10 @@
 
 #include <cr/Plugin.h>
 #include <cr/Types.h>
-
-#include <algorithm>
-#include <cstring>
-#include <vector>
+#include <cr/base/Algorithm.h>
+#include <cr/base/Containers.h>
+#include <cr/base/Memory.h>
+#include <cr/base/String.h>
 
 namespace
 {
@@ -44,7 +44,7 @@ int FindQueueFamily(VkPhysicalDevice inGpu)
 {
 	u32 count = 0;
 	vkGetPhysicalDeviceQueueFamilyProperties(inGpu, &count, nullptr);
-	std::vector<VkQueueFamilyProperties> families(count);
+	cr::Array<VkQueueFamilyProperties> families(count);
 	vkGetPhysicalDeviceQueueFamilyProperties(inGpu, &count, families.data());
 	for (u32 i = 0; i < count; ++i)
 	{
@@ -57,7 +57,7 @@ int FindQueueFamily(VkPhysicalDevice inGpu)
 }
 
 // Empty string if the GPU can run this kernel, otherwise the reason it cannot.
-std::string CheckGpu(VkPhysicalDevice inGpu)
+cr::String CheckGpu(VkPhysicalDevice inGpu)
 {
 	VkPhysicalDeviceProperties props;
 	vkGetPhysicalDeviceProperties(inGpu, &props);
@@ -67,15 +67,15 @@ std::string CheckGpu(VkPhysicalDevice inGpu)
 	}
 	u32 count = 0;
 	vkEnumerateDeviceExtensionProperties(inGpu, nullptr, &count, nullptr);
-	std::vector<VkExtensionProperties> extensions(count);
+	cr::Array<VkExtensionProperties> extensions(count);
 	vkEnumerateDeviceExtensionProperties(inGpu, nullptr, &count, extensions.data());
 	for (const char* name : kDEVICE_EXTENSIONS)
 	{
-		if (std::none_of(extensions.begin(),
-		                 extensions.end(),
-		                 [&](const VkExtensionProperties& inE) { return std::strcmp(inE.extensionName, name) == 0; }))
+		if (cr::NoneOf(extensions.begin(),
+		               extensions.end(),
+		               [&](const VkExtensionProperties& inE) { return cr::StrCompare(inE.extensionName, name) == 0; }))
 		{
-			return std::string("missing ") + name;
+			return cr::String("missing ") + name;
 		}
 	}
 	VkPhysicalDeviceFeatures features;
@@ -128,10 +128,7 @@ public:
 		Instance = VK_NULL_HANDLE;
 	}
 
-	std::unique_ptr<IRenderer> CreateRenderer() override
-	{
-		return std::make_unique<VkPathTracer>(Context, *Window, Framebuffer());
-	}
+	cr::UniquePtr<IRenderer> CreateRenderer() override { return cr::MakeUnique<VkPathTracer>(Context, *Window, Framebuffer()); }
 
 private:
 	bool CreateInstance(bool inDebug)
@@ -141,17 +138,16 @@ private:
 			LogError("Vulkan: loader (libvulkan) not found");
 			return false;
 		}
-		std::vector<const char*> layers, extensions;
+		cr::Array<const char*> layers, extensions;
 		if (inDebug)
 		{
 			u32 count = 0;
 			vkEnumerateInstanceLayerProperties(&count, nullptr);
-			std::vector<VkLayerProperties> available(count);
+			cr::Array<VkLayerProperties> available(count);
 			vkEnumerateInstanceLayerProperties(&count, available.data());
-			if (std::any_of(available.begin(),
-			                available.end(),
-			                [](const VkLayerProperties& inL)
-			                { return std::strcmp(inL.layerName, kVALIDATION_LAYER) == 0; }))
+			if (cr::AnyOf(available.begin(),
+			              available.end(),
+			              [](const VkLayerProperties& inL) { return cr::StrCompare(inL.layerName, kVALIDATION_LAYER) == 0; }))
 			{
 				layers.push_back(kVALIDATION_LAYER);
 				extensions.push_back(VK_EXT_DEBUG_UTILS_EXTENSION_NAME);
@@ -179,10 +175,8 @@ private:
 		if (!layers.empty())
 		{
 			VkDebugUtilsMessengerCreateInfoEXT messenger{VK_STRUCTURE_TYPE_DEBUG_UTILS_MESSENGER_CREATE_INFO_EXT};
-			messenger.messageSeverity = VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT
-			                            | VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT;
-			messenger.messageType = VK_DEBUG_UTILS_MESSAGE_TYPE_GENERAL_BIT_EXT
-			                        | VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT;
+			messenger.messageSeverity = VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT | VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT;
+			messenger.messageType = VK_DEBUG_UTILS_MESSAGE_TYPE_GENERAL_BIT_EXT | VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT;
 			messenger.pfnUserCallback = DebugCallback;
 			VK_CHECK(vkCreateDebugUtilsMessengerEXT(Instance, &messenger, nullptr, &Messenger));
 		}
@@ -194,7 +188,7 @@ private:
 	{
 		u32 count = 0;
 		vkEnumeratePhysicalDevices(Instance, &count, nullptr);
-		std::vector<VkPhysicalDevice> gpus(count);
+		cr::Array<VkPhysicalDevice> gpus(count);
 		vkEnumeratePhysicalDevices(Instance, &count, gpus.data());
 		int chosen = -1;
 		bool chosenDiscrete = false;
@@ -202,7 +196,7 @@ private:
 		{
 			VkPhysicalDeviceProperties props;
 			vkGetPhysicalDeviceProperties(gpus[i], &props);
-			const std::string problem = CheckGpu(gpus[i]);
+			const cr::String problem = CheckGpu(gpus[i]);
 			LogInfo("Vulkan GPU {}: {}{}", i, props.deviceName, problem.empty() ? "" : " (unusable: " + problem + ")");
 			const bool discrete = props.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU;
 			if (problem.empty() && (chosen < 0 || (discrete && !chosenDiscrete)))
@@ -234,11 +228,9 @@ private:
 		queue.queueCount = 1;
 		queue.pQueuePriorities = &priority;
 
-		VkPhysicalDeviceRayTracingPipelineFeaturesKHR rayTracing{
-			VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_TRACING_PIPELINE_FEATURES_KHR};
+		VkPhysicalDeviceRayTracingPipelineFeaturesKHR rayTracing{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_TRACING_PIPELINE_FEATURES_KHR};
 		rayTracing.rayTracingPipeline = VK_TRUE;
-		VkPhysicalDeviceAccelerationStructureFeaturesKHR
-			accel{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR, &rayTracing};
+		VkPhysicalDeviceAccelerationStructureFeaturesKHR accel{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR, &rayTracing};
 		accel.accelerationStructure = VK_TRUE;
 		VkPhysicalDeviceVulkan13Features features13{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES, &accel};
 		features13.synchronization2 = VK_TRUE;
@@ -251,7 +243,7 @@ private:
 		VkDeviceCreateInfo info{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO, &features};
 		info.queueCreateInfoCount = 1;
 		info.pQueueCreateInfos = &queue;
-		info.enabledExtensionCount = u32(std::size(kDEVICE_EXTENSIONS));
+		info.enabledExtensionCount = u32(cr::Size(kDEVICE_EXTENSIONS));
 		info.ppEnabledExtensionNames = kDEVICE_EXTENSIONS;
 		if (!VK_CHECK(vkCreateDevice(Context.PhysicalDevice, &info, nullptr, &Context.Device)))
 		{

@@ -1,23 +1,21 @@
 #include "cr/Log.h"
 
-#include <cstdio>
-#include <mutex>
+#include "cr/base/String.h"
+#include "cr/base/Thread.h"
 
 namespace cr
 {
 
-void LogMessage(LogLevel inLevel, std::string_view inMessage)
+void LogMessage(LogLevel inLevel, cr::StringView inMessage)
 {
-	static std::mutex mutex;
+	static cr::Mutex mutex;
 	static const char* const kPREFIXES[] = {"[debug] ", "[info] ", "[warn] ", "[error] "};
 	while (!inMessage.empty() && (inMessage.back() == '\n' || inMessage.back() == '\r' || inMessage.back() == ' '))
 	{
 		inMessage.remove_suffix(1);
 	}
-	std::lock_guard lock(mutex);
-	FILE* out = inLevel >= LogLevel::eWARNING ? stderr : stdout;
-	std::fprintf(out, "%s%.*s\n", kPREFIXES[int(inLevel)], int(inMessage.size()), inMessage.data());
-	std::fflush(out);
+	cr::LockGuard lock(mutex);
+	cr::WriteLine(inLevel >= LogLevel::eWARNING, kPREFIXES[int(inLevel)], inMessage);
 }
 
 } // namespace cr

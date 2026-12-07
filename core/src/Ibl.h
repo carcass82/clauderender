@@ -5,9 +5,8 @@
 // (cos^n around the reflection direction), no Fresnel, no occlusion.
 
 #include "cr/Environment.h"
-
-#include <array>
-#include <vector>
+#include "cr/base/Containers.h"
+#include "cr/base/MathTypes.h"
 
 namespace cr
 {
@@ -23,12 +22,12 @@ inline constexpr int kIBL_TABLE_SIZE = 64;
 
 struct Ibl
 {
-	std::array<std::vector<glm::vec3>, kIBL_LEVELS> Prefiltered; // 6 faces of (kIBL_SIZE >> l)^2
-	std::vector<float> Table;                                    // kIBL_TABLE_SIZE^2
+	cr::StaticArray<cr::Array<cr::Float3>, kIBL_LEVELS> Prefiltered; // 6 faces of (kIBL_SIZE >> l)^2
+	cr::Array<float> Table;                                          // kIBL_TABLE_SIZE^2
 };
 
 float IblExponent(float inLevel);
-std::vector<float> BuildIblTable();
+cr::Array<float> BuildIblTable();
 Ibl BuildIbl(const Environment& inEnvironment);
 
 } // namespace cr

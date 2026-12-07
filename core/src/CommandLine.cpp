@@ -1,6 +1,6 @@
 #include "cr/CommandLine.h"
 
-#include <charconv>
+#include "cr/base/String.h"
 
 namespace cr
 {
@@ -9,18 +9,18 @@ CommandLine::CommandLine(int inArgc, char** inArgv)
 {
 	for (int i = 1; i < inArgc; ++i)
 	{
-		std::string arg = inArgv[i];
+		cr::String arg = inArgv[i];
 		if (!arg.starts_with("--"))
 		{
 			continue;
 		}
 		arg = arg.substr(2);
 		// "--key=value", "--key value" or a bare "--flag".
-		if (auto eq = arg.find('='); eq != std::string::npos)
+		if (auto eq = arg.find('='); eq != cr::String::npos)
 		{
 			Values[arg.substr(0, eq)] = arg.substr(eq + 1);
 		}
-		else if (i + 1 < inArgc && std::string_view(inArgv[i + 1]).substr(0, 2) != "--")
+		else if (i + 1 < inArgc && cr::StringView(inArgv[i + 1]).substr(0, 2) != "--")
 		{
 			Values[arg] = inArgv[++i];
 		}
@@ -31,33 +31,33 @@ CommandLine::CommandLine(int inArgc, char** inArgv)
 	}
 }
 
-bool CommandLine::Has(const std::string& inKey) const
+bool CommandLine::Has(const cr::String& inKey) const
 {
 	return Values.contains(inKey);
 }
 
-std::string CommandLine::Get(const std::string& inKey, const std::string& inFallback) const
+cr::String CommandLine::Get(const cr::String& inKey, const cr::String& inFallback) const
 {
 	auto it = Values.find(inKey);
 	return it != Values.end() && !it->second.empty() ? it->second : inFallback;
 }
 
-int CommandLine::GetInt(const std::string& inKey, int inFallback) const
+int CommandLine::GetInt(const cr::String& inKey, int inFallback) const
 {
-	std::string text = Get(inKey);
+	cr::String text = Get(inKey);
 	int value = inFallback;
-	if (!text.empty() && std::from_chars(text.data(), text.data() + text.size(), value).ec != std::errc())
+	if (!text.empty() && !cr::ParseNumber(text, value))
 	{
 		return inFallback;
 	}
 	return value;
 }
 
-float CommandLine::GetFloat(const std::string& inKey, float inFallback) const
+float CommandLine::GetFloat(const cr::String& inKey, float inFallback) const
 {
-	const std::string text = Get(inKey);
+	const cr::String text = Get(inKey);
 	float value = inFallback;
-	if (!text.empty() && std::from_chars(text.data(), text.data() + text.size(), value).ec != std::errc())
+	if (!text.empty() && !cr::ParseNumber(text, value))
 	{
 		return inFallback;
 	}

@@ -20,22 +20,17 @@
 #include <cr/Plugin.h>
 #include <cr/RenderDevice.h>
 #include <cr/Types.h>
+#include <cr/base/Algorithm.h>
+#include <cr/base/Containers.h>
+#include <cr/base/Math.h>
+#include <cr/base/MathTypes.h>
+#include <cr/base/Memory.h>
+#include <cr/base/String.h>
 
 #include <d3d12.h>
 #include <d3dcompiler.h>
 #include <dxgi1_6.h>
 #include <wrl/client.h>
-
-#include <algorithm>
-#include <array>
-#include <bit>
-#include <cmath>
-#include <cstring>
-#include <format>
-#include <map>
-#include <memory>
-#include <string>
-#include <vector>
 
 namespace
 {
@@ -51,8 +46,7 @@ constexpr UINT64 kUPLOAD_RING_SIZE = 32ull << 20; // per frame; bigger requests 
 constexpr UINT kRTV_CAPACITY = 256;
 constexpr UINT kDSV_CAPACITY = 64;
 constexpr UINT kSRV_CAPACITY = 4096;
-constexpr D3D12_RESOURCE_STATES kSRV_STATE = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE
-                                             | D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
+constexpr D3D12_RESOURCE_STATES kSRV_STATE = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE | D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
 
 template<typename T>
 T AlignUp(T inValue, T inAlignment)
@@ -60,10 +54,10 @@ T AlignUp(T inValue, T inAlignment)
 	return (inValue + inAlignment - 1) / inAlignment * inAlignment;
 }
 
-std::string Narrow(const wchar_t* inText)
+cr::String Narrow(const wchar_t* inText)
 {
 	const int size = WideCharToMultiByte(CP_UTF8, 0, inText, -1, nullptr, 0, nullptr, nullptr);
-	std::string out(size > 1 ? usize(size - 1) : 0, '\0');
+	cr::String out(size > 1 ? usize(size - 1) : 0, '\0');
 	if (size > 1)
 	{
 		WideCharToMultiByte(CP_UTF8, 0, inText, -1, out.data(), size, nullptr, nullptr);
@@ -71,14 +65,14 @@ std::string Narrow(const wchar_t* inText)
 	return out;
 }
 
-void SetName(ID3D12Object* inObject, const std::string& inName)
+void SetName(ID3D12Object* inObject, const cr::String& inName)
 {
 	if (!inObject || inName.empty())
 	{
 		return;
 	}
 	const int size = MultiByteToWideChar(CP_UTF8, 0, inName.c_str(), -1, nullptr, 0);
-	std::wstring wide(size > 1 ? usize(size - 1) : 0, L'\0');
+	cr::WString wide(size > 1 ? usize(size - 1) : 0, L'\0');
 	if (size > 1)
 	{
 		MultiByteToWideChar(CP_UTF8, 0, inName.c_str(), -1, wide.data(), size);
@@ -94,35 +88,35 @@ struct FormatInfo
 	UINT Bytes; // per texel
 };
 
-FormatInfo GetFormat(Format inF)
+FormatInfo GetFormat(PixelFormat inF)
 {
 	switch (inF)
 	{
-	case Format::eR8:
+	case PixelFormat::eR8:
 		return {DXGI_FORMAT_R8_UNORM, DXGI_FORMAT_R8_UNORM, DXGI_FORMAT_UNKNOWN, 1};
-	case Format::eR_G8:
+	case PixelFormat::eR_G8:
 		return {DXGI_FORMAT_R8G8_UNORM, DXGI_FORMAT_R8G8_UNORM, DXGI_FORMAT_UNKNOWN, 2};
-	case Format::eRGB_A8:
+	case PixelFormat::eRGB_A8:
 		return {DXGI_FORMAT_R8G8B8A8_UNORM, DXGI_FORMAT_R8G8B8A8_UNORM, DXGI_FORMAT_UNKNOWN, 4};
-	case Format::eRGB_A8_S_RGB:
+	case PixelFormat::eRGB_A8_S_RGB:
 		return {DXGI_FORMAT_R8G8B8A8_UNORM_SRGB, DXGI_FORMAT_R8G8B8A8_UNORM_SRGB, DXGI_FORMAT_UNKNOWN, 4};
-	case Format::eR16_F:
+	case PixelFormat::eR16_F:
 		return {DXGI_FORMAT_R16_FLOAT, DXGI_FORMAT_R16_FLOAT, DXGI_FORMAT_UNKNOWN, 2};
-	case Format::eR_G16_F:
+	case PixelFormat::eR_G16_F:
 		return {DXGI_FORMAT_R16G16_FLOAT, DXGI_FORMAT_R16G16_FLOAT, DXGI_FORMAT_UNKNOWN, 4};
-	case Format::eRGB_A16_F:
+	case PixelFormat::eRGB_A16_F:
 		return {DXGI_FORMAT_R16G16B16A16_FLOAT, DXGI_FORMAT_R16G16B16A16_FLOAT, DXGI_FORMAT_UNKNOWN, 8};
-	case Format::eR32_F:
+	case PixelFormat::eR32_F:
 		return {DXGI_FORMAT_R32_FLOAT, DXGI_FORMAT_R32_FLOAT, DXGI_FORMAT_UNKNOWN, 4};
-	case Format::eR_G32_F:
+	case PixelFormat::eR_G32_F:
 		return {DXGI_FORMAT_R32G32_FLOAT, DXGI_FORMAT_R32G32_FLOAT, DXGI_FORMAT_UNKNOWN, 8};
-	case Format::eRGB_A32_F:
+	case PixelFormat::eRGB_A32_F:
 		return {DXGI_FORMAT_R32G32B32A32_FLOAT, DXGI_FORMAT_R32G32B32A32_FLOAT, DXGI_FORMAT_UNKNOWN, 16};
-	case Format::eR32_UI:
+	case PixelFormat::eR32_UI:
 		return {DXGI_FORMAT_R32_UINT, DXGI_FORMAT_R32_UINT, DXGI_FORMAT_UNKNOWN, 4};
-	case Format::eDEPTH32_F:
+	case PixelFormat::eDEPTH32_F:
 		return {DXGI_FORMAT_R32_TYPELESS, DXGI_FORMAT_R32_FLOAT, DXGI_FORMAT_D32_FLOAT, 4};
-	case Format::eDEPTH24_STENCIL8:
+	case PixelFormat::eDEPTH24_STENCIL8:
 		return {DXGI_FORMAT_R24G8_TYPELESS, DXGI_FORMAT_R24_UNORM_X8_TYPELESS, DXGI_FORMAT_D24_UNORM_S8_UINT, 4};
 	default:
 		return {DXGI_FORMAT_UNKNOWN, DXGI_FORMAT_UNKNOWN, DXGI_FORMAT_UNKNOWN, 0};
@@ -213,14 +207,14 @@ struct Dx12Sampler
 
 struct ShaderData
 {
-	std::string VertexGlsl, FragmentGlsl, Name;
-	std::array<ComPtr<ID3DBlob>, 2> Vs; // [flipped y], the second one compiled on first use
+	cr::String VertexGlsl, FragmentGlsl, Name;
+	cr::StaticArray<ComPtr<ID3DBlob>, 2> Vs; // [flipped y], the second one compiled on first use
 	ComPtr<ID3DBlob> Ps;
 };
 
 struct Dx12Shader
 {
-	std::shared_ptr<ShaderData> Data;
+	cr::SharedPtr<ShaderData> Data;
 };
 
 struct PsoKey
@@ -234,15 +228,15 @@ struct PsoKey
 struct Dx12Pipeline
 {
 	PipelineDesc Desc;
-	std::shared_ptr<ShaderData> Shader;
-	std::vector<D3D12_INPUT_ELEMENT_DESC> Elements;
-	std::shared_ptr<std::map<PsoKey, ComPtr<ID3D12PipelineState>>> States;
+	cr::SharedPtr<ShaderData> Shader;
+	cr::Array<D3D12_INPUT_ELEMENT_DESC> Elements;
+	cr::SharedPtr<cr::Map<PsoKey, ComPtr<ID3D12PipelineState>>> States;
 };
 
 struct Dx12Framebuffer
 {
-	std::vector<UINT> Rtv; // slots of the CPU RTV heap
-	std::vector<TextureHandle> Colors;
+	cr::Array<UINT> Rtv; // slots of the CPU RTV heap
+	cr::Array<TextureHandle> Colors;
 	UINT Dsv = UINT(-1);
 	TextureHandle Depth;
 	int Width = 0, Height = 0;
@@ -298,7 +292,7 @@ public:
 private:
 	ComPtr<ID3D12DescriptorHeap> Heap;
 	UINT Increment = 0, Capacity = 0, Next = 0;
-	std::vector<UINT> FreeList;
+	cr::Array<UINT> FreeList;
 };
 
 // Shader code for mip generation: a fullscreen triangle that samples the previous mip.
@@ -326,7 +320,7 @@ struct FrameData
 	UINT64 UploadOffset = 0;
 	UINT RingBase = 0; // first SRV set of this frame's ring segment
 	UINT RingUsed = 0;
-	std::vector<ComPtr<ID3D12Object>> Deferred; // released once the GPU is done with the frame
+	cr::Array<ComPtr<ID3D12Object>> Deferred; // released once the GPU is done with the frame
 };
 
 class Dx12Device final : public IRenderDevice
@@ -409,7 +403,7 @@ public:
 	}
 
 	const DeviceCaps& Caps() const override { return CapsInfo; }
-	std::string ShaderLanguage() const override { return "glsl"; }
+	cr::String ShaderLanguage() const override { return "glsl"; }
 
 	// --- Resources ---
 
@@ -422,16 +416,11 @@ public:
 		}
 		Dx12Buffer b;
 		b.Type = inDesc.Type;
-		b.Size = inDesc.Type == BufferType::eUNIFORM ? AlignUp<UINT64>(std::max<usize>(inDesc.Size, 1), 256)
-		                                             : std::max<UINT64>(AlignUp<UINT64>(inDesc.Size, 4), 4);
-		b.UseState = inDesc.Type == BufferType::eINDEX ? D3D12_RESOURCE_STATE_INDEX_BUFFER
-		                                               : D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER;
+		b.Size = inDesc.Type == BufferType::eUNIFORM ? AlignUp<UINT64>(cr::Max<usize>(inDesc.Size, 1), 256)
+		                                             : cr::Max<UINT64>(AlignUp<UINT64>(inDesc.Size, 4), 4);
+		b.UseState = inDesc.Type == BufferType::eINDEX ? D3D12_RESOURCE_STATE_INDEX_BUFFER : D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER;
 		// Buffers always start in COMMON; the state the draws read them in is set right away.
-		if (!CreateResource(HeapType(D3D12_HEAP_TYPE_DEFAULT),
-		                    BufferResourceDesc(b.Size),
-		                    D3D12_RESOURCE_STATE_COMMON,
-		                    nullptr,
-		                    b.Resource))
+		if (!CreateResource(HeapType(D3D12_HEAP_TYPE_DEFAULT), BufferResourceDesc(b.Size), D3D12_RESOURCE_STATE_COMMON, nullptr, b.Resource))
 		{
 			LogError("Direct3D 12: CreateBuffer '{}' failed", inDesc.DebugName);
 			return {};
@@ -460,7 +449,7 @@ public:
 		{
 			return;
 		}
-		std::memcpy(mapped, inData, inSize);
+		cr::MemCopy(mapped, inData, inSize);
 		ResourceBarrier(b->Resource.Get(), b->UseState, D3D12_RESOURCE_STATE_COPY_DEST);
 		List->CopyBufferRegion(b->Resource.Get(), inOffset, upload.Get(), uploadOffset, inSize);
 		ResourceBarrier(b->Resource.Get(), D3D12_RESOURCE_STATE_COPY_DEST, b->UseState);
@@ -491,9 +480,8 @@ public:
 		Dx12Texture t;
 		t.Desc = inDesc;
 		const bool depth = IsDepthFormat(inDesc.Format);
-		t.Layers = inDesc.Type == TextureType::eCUBE ? 6 : std::max(inDesc.Layers, 1);
-		t.MipLevels = inDesc.MipLevels > 0 ? inDesc.MipLevels
-		                                   : int(std::bit_width(unsigned(std::max(inDesc.Width, inDesc.Height))));
+		t.Layers = inDesc.Type == TextureType::eCUBE ? 6 : cr::Max(inDesc.Layers, 1);
+		t.MipLevels = inDesc.MipLevels > 0 ? inDesc.MipLevels : int(cr::BitWidth(unsigned(cr::Max(inDesc.Width, inDesc.Height))));
 		t.Desc.MipLevels = t.MipLevels;
 
 		D3D12_RESOURCE_DESC d{};
@@ -509,8 +497,7 @@ public:
 		{
 			d.Flags |= depth ? D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL : D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
 		}
-		if (!depth && t.MipLevels > 1 && inDesc.Type == TextureType::eTEX2_D
-		    && (HasUsage(inDesc.Usage, TextureUsage::eSAMPLED)))
+		if (!depth && t.MipLevels > 1 && inDesc.Type == TextureType::eTEX2_D && (HasUsage(inDesc.Usage, TextureUsage::eSAMPLED)))
 		{
 			d.Flags |= D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET; // GenerateMips renders into the mips
 			t.CanMips = true;
@@ -554,8 +541,7 @@ public:
 	void UpdateTexture(TextureHandle inHandle, const void* inData, int inMip, int inLayer) override
 	{
 		Dx12Texture* t = Textures.Get(inHandle.Id);
-		if (!t || !inData || inMip < 0 || inMip >= t->MipLevels || inLayer < 0
-		    || inLayer >= (t->Desc.Type == TextureType::eTEX2_D ? 1 : t->Layers))
+		if (!t || !inData || inMip < 0 || inMip >= t->MipLevels || inLayer < 0 || inLayer >= (t->Desc.Type == TextureType::eTEX2_D ? 1 : t->Layers))
 		{
 			return;
 		}
@@ -574,13 +560,11 @@ public:
 		{
 			return;
 		}
-		const UINT width = UINT(std::max(t->Desc.Width >> inMip, 1));
+		const UINT width = UINT(cr::Max(t->Desc.Width >> inMip, 1));
 		const usize srcPitch = usize(width) * f.Bytes;
 		for (UINT y = 0; y < rows; ++y)
 		{
-			std::memcpy(mapped + usize(y) * footprint.Footprint.RowPitch,
-			            static_cast<const u8*>(inData) + usize(y) * srcPitch,
-			            srcPitch);
+			cr::MemCopy(mapped + usize(y) * footprint.Footprint.RowPitch, static_cast<const u8*>(inData) + usize(y) * srcPitch, srcPitch);
 		}
 		footprint.Offset = uploadOffset;
 		ResourceBarrier(t->Resource.Get(), t->State, D3D12_RESOURCE_STATE_COPY_DEST);
@@ -618,8 +602,8 @@ public:
 		List->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
 		for (UINT mip = 1; mip < mips; ++mip)
 		{
-			const UINT w = UINT(std::max(t->Desc.Width >> mip, 1));
-			const UINT h = UINT(std::max(t->Desc.Height >> mip, 1));
+			const UINT w = UINT(cr::Max(t->Desc.Width >> mip, 1));
+			const UINT h = UINT(cr::Max(t->Desc.Height >> mip, 1));
 			ResourceBarrierSub(t->Resource.Get(), mip, kSRV_STATE, D3D12_RESOURCE_STATE_RENDER_TARGET);
 
 			const UINT rtv = RtvHeap.Allocate();
@@ -685,7 +669,7 @@ public:
 		D3D12_SAMPLER_DESC& d = s.Desc;
 		d.Filter = D3D12_FILTER(filter);
 		d.AddressU = d.AddressV = d.AddressW = ToD3D(inDesc.Address);
-		d.MaxAnisotropy = aniso ? UINT(std::clamp(inDesc.MaxAnisotropy, 1.0f, 16.0f)) : 1;
+		d.MaxAnisotropy = aniso ? UINT(cr::Clamp(inDesc.MaxAnisotropy, 1.0f, 16.0f)) : 1;
 		d.ComparisonFunc = inDesc.Compare ? ToD3D(inDesc.CompareOp) : D3D12_COMPARISON_FUNC_NEVER;
 		for (int i = 0; i < 4; ++i)
 		{
@@ -701,7 +685,7 @@ public:
 		// Cached descriptor sets that contain it must not be found again (the id can be reused).
 		for (auto it = SamplerSets.begin(); it != SamplerSets.end();)
 		{
-			if (std::find(it->first.begin(), it->first.end(), inHandle.Id) != it->first.end())
+			if (cr::Find(it->first.begin(), it->first.end(), inHandle.Id) != it->first.end())
 			{
 				it = SamplerSets.erase(it);
 			}
@@ -720,7 +704,7 @@ public:
 			LogError("Direct3D 12 kernel: compute shaders are not supported ('{}')", inDesc.DebugName);
 			return {};
 		}
-		auto data = std::make_shared<ShaderData>();
+		auto data = cr::MakeShared<ShaderData>();
 		data->VertexGlsl = inDesc.Vertex;
 		data->FragmentGlsl = inDesc.Fragment;
 		data->Name = inDesc.DebugName;
@@ -746,7 +730,7 @@ public:
 		Dx12Pipeline p;
 		p.Desc = inDesc;
 		p.Shader = shader->Data;
-		p.States = std::make_shared<std::map<PsoKey, ComPtr<ID3D12PipelineState>>>();
+		p.States = cr::MakeShared<cr::Map<PsoKey, ComPtr<ID3D12PipelineState>>>();
 		for (const VertexAttribute& a : inDesc.VertexLayout.Attributes)
 		{
 			D3D12_INPUT_ELEMENT_DESC e{};
@@ -841,7 +825,7 @@ public:
 
 	void BeginFrame() override
 	{
-		const glm::ivec2 size = Window->GetFramebufferSize();
+		const cr::Int2 size = Window->GetFramebufferSize();
 		if (size.x > 0 && size.y > 0 && size != Size)
 		{
 			ResizeSwapChain(size);
@@ -861,9 +845,7 @@ public:
 		const HRESULT hr = SwapChain->Present(Vsync ? 1 : 0, flags);
 		if (hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET)
 		{
-			LogError("Direct3D 12: device lost (0x{:08x}, reason 0x{:08x})",
-			         unsigned(hr),
-			         unsigned(Device->GetDeviceRemovedReason()));
+			LogError("Direct3D 12: device lost (0x{:08x}, reason 0x{:08x})", unsigned(hr), unsigned(Device->GetDeviceRemovedReason()));
 		}
 		Frames[Frame].Fence = ++FenceValue;
 		Queue->Signal(Fence.Get(), FenceValue);
@@ -876,7 +858,7 @@ public:
 		BeginCommandList();
 	}
 
-	glm::ivec2 BackbufferSize() const override { return Size; }
+	cr::Int2 BackbufferSize() const override { return Size; }
 
 	void BeginPass(const PassDesc& inPass) override
 	{
@@ -887,7 +869,7 @@ public:
 
 		Dx12Framebuffer* fb = Framebuffers.Get(inPass.Framebuffer.Id);
 		Flipped = fb != nullptr;
-		std::array<D3D12_CPU_DESCRIPTOR_HANDLE, 8> rtvs{};
+		cr::StaticArray<D3D12_CPU_DESCRIPTOR_HANDLE, 8> rtvs{};
 		UINT rtvCount = 0;
 		D3D12_CPU_DESCRIPTOR_HANDLE dsv{};
 		bool hasDepth = false;
@@ -942,12 +924,7 @@ public:
 		}
 		if (inPass.ClearDepth && hasDepth)
 		{
-			List->ClearDepthStencilView(dsv,
-			                            D3D12_CLEAR_FLAG_DEPTH | D3D12_CLEAR_FLAG_STENCIL,
-			                            inPass.Depth,
-			                            0,
-			                            0,
-			                            nullptr);
+			List->ClearDepthStencilView(dsv, D3D12_CLEAR_FLAG_DEPTH | D3D12_CLEAR_FLAG_STENCIL, inPass.Depth, 0, 0, nullptr);
 		}
 
 		const Viewport& vp = inPass.Viewport;
@@ -1030,7 +1007,7 @@ public:
 	void Dispatch(u32, u32, u32) override { Unsupported("compute shaders"); }
 	void Barrier() override {}
 
-	bool ReadBackbuffer(std::vector<u8>& outRgba, int& outWidth, int& outHeight) override
+	bool ReadBackbuffer(cr::Array<u8>& outRgba, int& outWidth, int& outHeight) override
 	{
 		const UINT index = SwapChain->GetCurrentBackBufferIndex();
 		ID3D12Resource* back = BackBuffers[index].Get();
@@ -1041,11 +1018,7 @@ public:
 		Device->GetCopyableFootprints(&rd, 0, 1, 0, &footprint, &rows, &rowSize, &total);
 
 		ComPtr<ID3D12Resource> readback;
-		if (!CreateResource(HeapType(D3D12_HEAP_TYPE_READBACK),
-		                    BufferResourceDesc(total),
-		                    D3D12_RESOURCE_STATE_COPY_DEST,
-		                    nullptr,
-		                    readback))
+		if (!CreateResource(HeapType(D3D12_HEAP_TYPE_READBACK), BufferResourceDesc(total), D3D12_RESOURCE_STATE_COPY_DEST, nullptr, readback))
 		{
 			return false;
 		}
@@ -1073,7 +1046,7 @@ public:
 		outRgba.resize(usize(outWidth) * usize(outHeight) * 4);
 		for (int y = 0; y < outHeight; ++y)
 		{
-			std::memcpy(outRgba.data() + usize(y) * usize(outWidth) * 4,
+			cr::MemCopy(outRgba.data() + usize(y) * usize(outWidth) * 4,
 			            static_cast<const u8*>(mapped) + usize(y) * footprint.Footprint.RowPitch,
 			            usize(outWidth) * 4);
 		}
@@ -1120,12 +1093,7 @@ private:
 	                    const D3D12_CLEAR_VALUE* inClear,
 	                    ComPtr<ID3D12Resource>& outResource)
 	{
-		return SUCCEEDED(Device->CreateCommittedResource(&inHeap,
-		                                                 D3D12_HEAP_FLAG_NONE,
-		                                                 &inDesc,
-		                                                 inState,
-		                                                 inClear,
-		                                                 IID_PPV_ARGS(&outResource)));
+		return SUCCEEDED(Device->CreateCommittedResource(&inHeap, D3D12_HEAP_FLAG_NONE, &inDesc, inState, inClear, IID_PPV_ARGS(&outResource)));
 	}
 
 	void ResourceBarrier(ID3D12Resource* inResource, D3D12_RESOURCE_STATES inFrom, D3D12_RESOURCE_STATES inTo)
@@ -1133,10 +1101,7 @@ private:
 		ResourceBarrierSub(inResource, D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES, inFrom, inTo);
 	}
 
-	void ResourceBarrierSub(ID3D12Resource* inResource,
-	                        UINT inSubresource,
-	                        D3D12_RESOURCE_STATES inFrom,
-	                        D3D12_RESOURCE_STATES inTo)
+	void ResourceBarrierSub(ID3D12Resource* inResource, UINT inSubresource, D3D12_RESOURCE_STATES inFrom, D3D12_RESOURCE_STATES inTo)
 	{
 		if (inFrom == inTo)
 		{
@@ -1163,7 +1128,7 @@ private:
 		ComPtr<ID3D12Object> base;
 		if (inObject && SUCCEEDED(inObject.As(&base)))
 		{
-			Frames[Frame].Deferred.push_back(std::move(base));
+			Frames[Frame].Deferred.push_back(cr::Move(base));
 		}
 	}
 
@@ -1180,11 +1145,7 @@ private:
 			return f.UploadMapped + start;
 		}
 		ComPtr<ID3D12Resource> own;
-		if (!CreateResource(HeapType(D3D12_HEAP_TYPE_UPLOAD),
-		                    BufferResourceDesc(inSize),
-		                    D3D12_RESOURCE_STATE_GENERIC_READ,
-		                    nullptr,
-		                    own))
+		if (!CreateResource(HeapType(D3D12_HEAP_TYPE_UPLOAD), BufferResourceDesc(inSize), D3D12_RESOURCE_STATE_GENERIC_READ, nullptr, own))
 		{
 			LogError("Direct3D 12: out of upload memory ({} bytes)", inSize);
 			return nullptr;
@@ -1263,17 +1224,16 @@ private:
 				return false;
 			}
 			pso = created.Get();
-			(*p->States)[key] = std::move(created);
+			(*p->States)[key] = cr::Move(created);
 		}
 		if (pso != CurrentPso)
 		{
 			List->SetPipelineState(pso);
 			CurrentPso = pso;
 		}
-		List->IASetPrimitiveTopology(p->Desc.Primitive == PrimitiveType::eTRIANGLES
-										 ? D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST
-									 : p->Desc.Primitive == PrimitiveType::eLINES ? D3D_PRIMITIVE_TOPOLOGY_LINELIST
-										                                          : D3D_PRIMITIVE_TOPOLOGY_POINTLIST);
+		List->IASetPrimitiveTopology(p->Desc.Primitive == PrimitiveType::eTRIANGLES ? D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST
+		                             : p->Desc.Primitive == PrimitiveType::eLINES   ? D3D_PRIMITIVE_TOPOLOGY_LINELIST
+		                                                                            : D3D_PRIMITIVE_TOPOLOGY_POINTLIST);
 		if (StateDirty)
 		{
 			List->RSSetViewports(1, &CurViewport);
@@ -1311,7 +1271,7 @@ private:
 		D3D12_CPU_DESCRIPTOR_HANDLE srvCpu;
 		D3D12_GPU_DESCRIPTOR_HANDLE srvGpu;
 		AllocateRingSet(srvCpu, srvGpu);
-		std::array<D3D12_CPU_DESCRIPTOR_HANDLE, kSLOTS> sources{};
+		cr::StaticArray<D3D12_CPU_DESCRIPTOR_HANDLE, kSLOTS> sources{};
 		for (UINT i = 0; i < kSLOTS; ++i)
 		{
 			Dx12Texture* t = Textures.Get(BoundTextures[i]);
@@ -1327,13 +1287,7 @@ private:
 		}
 		const UINT sizes[kSLOTS] = {1, 1, 1, 1, 1, 1, 1, 1};
 		const UINT destSize = kSLOTS;
-		Device->CopyDescriptors(1,
-		                        &srvCpu,
-		                        &destSize,
-		                        kSLOTS,
-		                        sources.data(),
-		                        sizes,
-		                        D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+		Device->CopyDescriptors(1, &srvCpu, &destSize, kSLOTS, sources.data(), sizes, D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
 		List->SetGraphicsRootDescriptorTable(8, srvGpu);
 		List->SetGraphicsRootDescriptorTable(9, SamplerSet());
 	}
@@ -1421,11 +1375,9 @@ private:
 		}
 		D3D12_RASTERIZER_DESC& r = pd.RasterizerState;
 		r.FillMode = D3D12_FILL_MODE_SOLID;
-		r.CullMode = d.Cull == CullMode::eNONE   ? D3D12_CULL_MODE_NONE
-		             : d.Cull == CullMode::eBACK ? D3D12_CULL_MODE_BACK
-		                                         : D3D12_CULL_MODE_FRONT;
+		r.CullMode = d.Cull == CullMode::eNONE ? D3D12_CULL_MODE_NONE : d.Cull == CullMode::eBACK ? D3D12_CULL_MODE_BACK : D3D12_CULL_MODE_FRONT;
 		r.FrontCounterClockwise = inKey.Flipped ? FALSE : TRUE;
-		r.DepthBias = INT(std::lround(d.DepthBiasConstant));
+		r.DepthBias = INT(cr::LRound(d.DepthBiasConstant));
 		r.SlopeScaledDepthBias = d.DepthBiasSlope;
 		r.DepthClipEnable = TRUE;
 		D3D12_DEPTH_STENCIL_DESC& ds = pd.DepthStencilState;
@@ -1451,19 +1403,8 @@ private:
 		}
 		ComPtr<ID3DBlob> vs, ps, errors;
 		const UINT flags = D3DCOMPILE_OPTIMIZATION_LEVEL3;
-		if (FAILED(D3DCompile(
-				KMipShader, std::strlen(KMipShader), "mips", nullptr, nullptr, "VSMain", "vs_5_1", flags, 0, &vs, &errors))
-		    || FAILED(D3DCompile(KMipShader,
-		                         std::strlen(KMipShader),
-		                         "mips",
-		                         nullptr,
-		                         nullptr,
-		                         "PSMain",
-		                         "ps_5_1",
-		                         flags,
-		                         0,
-		                         &ps,
-		                         &errors)))
+		if (FAILED(D3DCompile(KMipShader, cr::StrLength(KMipShader), "mips", nullptr, nullptr, "VSMain", "vs_5_1", flags, 0, &vs, &errors))
+		    || FAILED(D3DCompile(KMipShader, cr::StrLength(KMipShader), "mips", nullptr, nullptr, "PSMain", "ps_5_1", flags, 0, &ps, &errors)))
 		{
 			LogError("Direct3D 12: mip shader: {}", errors ? static_cast<const char*>(errors->GetBufferPointer()) : "?");
 			return nullptr;
@@ -1495,33 +1436,18 @@ private:
 	ComPtr<ID3DBlob> CompileStage(const ShaderData& inData, ShaderStage inStage, bool inFlipY)
 	{
 		const bool vertex = inStage == ShaderStage::eVERTEX;
-		std::string hlsl;
-		const std::string name = inData.Name + (vertex ? ".vert" : ".frag") + (inFlipY ? " (flipY)" : "");
-		if (!TranslateGlslToHlsl(vertex ? inData.VertexGlsl : inData.FragmentGlsl,
-		                         inStage,
-		                         name,
-		                         {.ShaderModel = 51, .FlipY = inFlipY},
-		                         hlsl))
+		cr::String hlsl;
+		const cr::String name = inData.Name + (vertex ? ".vert" : ".frag") + (inFlipY ? " (flipY)" : "");
+		if (!TranslateGlslToHlsl(vertex ? inData.VertexGlsl : inData.FragmentGlsl, inStage, name, {.ShaderModel = 51, .FlipY = inFlipY}, hlsl))
 		{
 			return {};
 		}
 		const UINT flags = Debug ? D3DCOMPILE_DEBUG | D3DCOMPILE_SKIP_OPTIMIZATION : D3DCOMPILE_OPTIMIZATION_LEVEL3;
 		ComPtr<ID3DBlob> code, errors;
-		if (FAILED(D3DCompile(hlsl.data(),
-		                      hlsl.size(),
-		                      name.c_str(),
-		                      nullptr,
-		                      nullptr,
-		                      "main",
-		                      vertex ? "vs_5_1" : "ps_5_1",
-		                      flags,
-		                      0,
-		                      &code,
-		                      &errors)))
+		if (FAILED(
+				D3DCompile(hlsl.data(), hlsl.size(), name.c_str(), nullptr, nullptr, "main", vertex ? "vs_5_1" : "ps_5_1", flags, 0, &code, &errors)))
 		{
-			LogError("Direct3D 12: compiling '{}' failed: {}",
-			         name,
-			         errors ? static_cast<const char*>(errors->GetBufferPointer()) : "no message");
+			LogError("Direct3D 12: compiling '{}' failed: {}", name, errors ? static_cast<const char*>(errors->GetBufferPointer()) : "no message");
 			return {};
 		}
 		return code;
@@ -1562,10 +1488,7 @@ private:
 			}
 			DXGI_ADAPTER_DESC1 ad{};
 			a->GetDesc1(&ad);
-			LogInfo("GPU {}: {}{}",
-			        i,
-			        Narrow(ad.Description),
-			        (ad.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) ? " (software)" : "");
+			LogInfo("GPU {}: {}{}", i, Narrow(ad.Description), (ad.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) ? " (software)" : "");
 			if (int(i) == inGpuIndex)
 			{
 				adapter = a;
@@ -1597,7 +1520,7 @@ private:
 			D3D12_MESSAGE_ID hidden[] = {D3D12_MESSAGE_ID_CLEARRENDERTARGETVIEW_MISMATCHINGCLEARVALUE,
 			                             D3D12_MESSAGE_ID_CLEARDEPTHSTENCILVIEW_MISMATCHINGCLEARVALUE};
 			D3D12_INFO_QUEUE_FILTER filter{};
-			filter.DenyList.NumIDs = UINT(std::size(hidden));
+			filter.DenyList.NumIDs = UINT(cr::Size(hidden));
 			filter.DenyList.pIDList = hidden;
 			InfoQueue->AddStorageFilterEntries(&filter);
 		}
@@ -1682,11 +1605,7 @@ private:
 			f.UploadMapped = static_cast<u8*>(mapped);
 			f.RingBase = i * kRING_SETS * kSLOTS;
 		}
-		if (FAILED(Device->CreateCommandList(0,
-		                                     D3D12_COMMAND_LIST_TYPE_DIRECT,
-		                                     Frames[0].Allocator.Get(),
-		                                     nullptr,
-		                                     IID_PPV_ARGS(&List)))
+		if (FAILED(Device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, Frames[0].Allocator.Get(), nullptr, IID_PPV_ARGS(&List)))
 		    || FAILED(Device->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&Fence))))
 		{
 			LogError("Direct3D 12: cannot create the command list");
@@ -1694,11 +1613,7 @@ private:
 		}
 		FenceEvent = CreateEventW(nullptr, FALSE, FALSE, nullptr);
 		// A buffer for root CBVs that no draw has set.
-		if (!CreateResource(HeapType(D3D12_HEAP_TYPE_DEFAULT),
-		                    BufferResourceDesc(65536),
-		                    D3D12_RESOURCE_STATE_COMMON,
-		                    nullptr,
-		                    DummyConstants))
+		if (!CreateResource(HeapType(D3D12_HEAP_TYPE_DEFAULT), BufferResourceDesc(65536), D3D12_RESOURCE_STATE_COMMON, nullptr, DummyConstants))
 		{
 			return false;
 		}
@@ -1709,23 +1624,15 @@ private:
 	bool CreateRootSignatures()
 	{
 		// Main: 8 root CBVs, a table of 8 SRVs, a table of 8 samplers.
-		std::array<D3D12_ROOT_PARAMETER, 10> params{};
+		cr::StaticArray<D3D12_ROOT_PARAMETER, 10> params{};
 		for (UINT i = 0; i < kSLOTS; ++i)
 		{
 			params[i].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;
 			params[i].Descriptor.ShaderRegister = i;
 			params[i].ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
 		}
-		D3D12_DESCRIPTOR_RANGE srvRange{D3D12_DESCRIPTOR_RANGE_TYPE_SRV,
-		                                kSLOTS,
-		                                0,
-		                                0,
-		                                D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND};
-		D3D12_DESCRIPTOR_RANGE samplerRange{D3D12_DESCRIPTOR_RANGE_TYPE_SAMPLER,
-		                                    kSLOTS,
-		                                    0,
-		                                    0,
-		                                    D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND};
+		D3D12_DESCRIPTOR_RANGE srvRange{D3D12_DESCRIPTOR_RANGE_TYPE_SRV, kSLOTS, 0, 0, D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND};
+		D3D12_DESCRIPTOR_RANGE samplerRange{D3D12_DESCRIPTOR_RANGE_TYPE_SAMPLER, kSLOTS, 0, 0, D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND};
 		params[8].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
 		params[8].DescriptorTable = {1, &srvRange};
 		params[8].ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
@@ -1765,13 +1672,9 @@ private:
 	{
 		ComPtr<ID3DBlob> blob, errors;
 		if (FAILED(D3D12SerializeRootSignature(&inDesc, D3D_ROOT_SIGNATURE_VERSION_1_0, &blob, &errors))
-		    || FAILED(Device->CreateRootSignature(0,
-		                                          blob->GetBufferPointer(),
-		                                          blob->GetBufferSize(),
-		                                          IID_PPV_ARGS(&outSignature))))
+		    || FAILED(Device->CreateRootSignature(0, blob->GetBufferPointer(), blob->GetBufferSize(), IID_PPV_ARGS(&outSignature))))
 		{
-			LogError("Direct3D 12: root signature: {}",
-			         errors ? static_cast<const char*>(errors->GetBufferPointer()) : "failed");
+			LogError("Direct3D 12: root signature: {}", errors ? static_cast<const char*>(errors->GetBufferPointer()) : "failed");
 			return false;
 		}
 		return true;
@@ -1779,7 +1682,7 @@ private:
 
 	bool CreateSwapChain()
 	{
-		Size = glm::max(Window->GetFramebufferSize(), glm::ivec2(1));
+		Size = cr::Max(Window->GetFramebufferSize(), cr::Int2(1));
 		DXGI_SWAP_CHAIN_DESC1 d{};
 		d.Width = UINT(Size.x);
 		d.Height = UINT(Size.y);
@@ -1841,7 +1744,7 @@ private:
 		return true;
 	}
 
-	void ResizeSwapChain(glm::ivec2 inSize)
+	void ResizeSwapChain(cr::Int2 inSize)
 	{
 		WaitIdle();
 		for (auto& b : BackBuffers)
@@ -1927,10 +1830,9 @@ private:
 		{
 			SIZE_T length = 0;
 			InfoQueue->GetMessage(i, nullptr, &length);
-			std::vector<u8> storage(length);
+			cr::Array<u8> storage(length);
 			auto* message = reinterpret_cast<D3D12_MESSAGE*>(storage.data());
-			if (SUCCEEDED(InfoQueue->GetMessage(i, message, &length))
-			    && message->Severity <= D3D12_MESSAGE_SEVERITY_WARNING)
+			if (SUCCEEDED(InfoQueue->GetMessage(i, message, &length)) && message->Severity <= D3D12_MESSAGE_SEVERITY_WARNING)
 			{
 				if (problems < 8)
 				{
@@ -1950,7 +1852,7 @@ private:
 	bool Warned = false;
 	bool WarnedSamplers = false;
 	DeviceCaps CapsInfo;
-	glm::ivec2 Size{1, 1};
+	cr::Int2 Size{1, 1};
 
 	ComPtr<IDXGIFactory6> Factory;
 	ComPtr<ID3D12Device> Device;
@@ -1960,13 +1862,13 @@ private:
 	ComPtr<ID3D12Fence> Fence;
 	HANDLE FenceEvent = nullptr;
 	UINT64 FenceValue = 0;
-	std::array<FrameData, kFRAMES> Frames;
+	cr::StaticArray<FrameData, kFRAMES> Frames;
 	UINT Frame = 0;
 
 	ComPtr<IDXGISwapChain3> SwapChain;
-	std::array<ComPtr<ID3D12Resource>, kFRAMES> BackBuffers;
-	std::array<D3D12_RESOURCE_STATES, kFRAMES> BackState{};
-	std::array<UINT, kFRAMES> BackRtv{};
+	cr::StaticArray<ComPtr<ID3D12Resource>, kFRAMES> BackBuffers;
+	cr::StaticArray<D3D12_RESOURCE_STATES, kFRAMES> BackState{};
+	cr::StaticArray<UINT, kFRAMES> BackRtv{};
 	UINT BackDsv = 0;
 	ComPtr<ID3D12Resource> BackDepth;
 
@@ -1976,9 +1878,9 @@ private:
 	UINT SrvIncrement = 0, SamplerIncrement = 0;
 	ComPtr<ID3D12RootSignature> RootSignature, MipRootSignature;
 	D3D12_SAMPLER_DESC DefaultSampler{};
-	std::map<std::array<u32, kSLOTS>, UINT> SamplerSets;
+	cr::Map<cr::StaticArray<u32, kSLOTS>, UINT> SamplerSets;
 	UINT SamplerBlocks = 0;
-	std::map<DXGI_FORMAT, ComPtr<ID3D12PipelineState>> MipPso;
+	cr::Map<DXGI_FORMAT, ComPtr<ID3D12PipelineState>> MipPso;
 	ComPtr<ID3D12Resource> DummyConstants;
 	D3D12_GPU_VIRTUAL_ADDRESS DummyAddress = 0;
 
@@ -1999,9 +1901,9 @@ private:
 	D3D12_VIEWPORT CurViewport{};
 	D3D12_RECT Scissor{};
 	ID3D12PipelineState* CurrentPso = nullptr;
-	std::array<D3D12_GPU_VIRTUAL_ADDRESS, kSLOTS> UniformAddress{};
-	std::array<u32, kSLOTS> BoundTextures{};
-	std::array<u32, kSLOTS> BoundSamplers{};
+	cr::StaticArray<D3D12_GPU_VIRTUAL_ADDRESS, kSLOTS> UniformAddress{};
+	cr::StaticArray<u32, kSLOTS> BoundTextures{};
+	cr::StaticArray<u32, kSLOTS> BoundSamplers{};
 	u32 PipelineId = 0;
 	u32 VertexBuffer = 0;
 	usize VertexOffset = 0;

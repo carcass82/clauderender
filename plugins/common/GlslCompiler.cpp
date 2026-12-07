@@ -2,14 +2,14 @@
 
 #include <cr/Log.h>
 #include <cr/Types.h>
+#include <cr/base/Containers.h>
+#include <cr/base/Memory.h>
+#include <cr/base/String.h>
 
 #include <glslang/Public/ResourceLimits.h>
 #include <glslang/Public/ShaderLang.h>
 #include <glslang/SPIRV/GlslangToSpv.h>
 #include <spirv-tools/optimizer.hpp>
-
-#include <unordered_map>
-#include <unordered_set>
 
 namespace
 {
@@ -24,7 +24,7 @@ struct GlslangProcess
 // Moves every descriptor's `Binding` into the range of its kind (see GlslCompiler.h) and
 // collects the locations of the stage inputs. glslang's own binding shifts do not apply to
 // explicit GLSL bindings, so this is done on the SPIR-V words.
-void ShiftBindings(std::vector<u32>& inoutSpirv, std::vector<u32>* inoutInputLocations)
+void ShiftBindings(cr::Array<u32>& inoutSpirv, cr::Array<u32>* inoutInputLocations)
 {
 	constexpr u32 kOP_TYPE_IMAGE = 25;
 	constexpr u32 kOP_TYPE_SAMPLER = 26;
@@ -43,14 +43,14 @@ void ShiftBindings(std::vector<u32>& inoutSpirv, std::vector<u32>* inoutInputLoc
 	constexpr u32 kSTORAGE_INPUT = 1;
 	constexpr u32 kSTORAGE_UNIFORM = 2;
 	constexpr u32 kSTORAGE_BUFFER = 12;
-	std::unordered_map<u32, usize> bindingWord; // variable id -> index of its Binding literal
-	std::unordered_map<u32, u32> location;      // variable id -> Location
-	std::unordered_set<u32> builtIns, blocks, bufferBlocks;
-	std::unordered_map<u32, u32> elementOf;                // array type -> element type
-	std::unordered_map<u32, u32> imageSampled;             // image type -> Sampled operand (1 sampled, 2 storage)
-	std::unordered_set<u32> samplerTypes;                  // sampler and sampled-image types
-	std::unordered_map<u32, std::pair<u32, u32>> pointers; // pointer type -> (storage, pointee)
-	std::vector<std::pair<u32, u32>> variables;            // (id, pointer type)
+	cr::HashMap<u32, usize> bindingWord; // variable id -> index of its Binding literal
+	cr::HashMap<u32, u32> location;      // variable id -> Location
+	cr::HashSet<u32> builtIns, blocks, bufferBlocks;
+	cr::HashMap<u32, u32> elementOf;               // array type -> element type
+	cr::HashMap<u32, u32> imageSampled;            // image type -> Sampled operand (1 sampled, 2 storage)
+	cr::HashSet<u32> samplerTypes;                 // sampler and sampled-image types
+	cr::HashMap<u32, cr::Pair<u32, u32>> pointers; // pointer type -> (storage, pointee)
+	cr::Array<cr::Pair<u32, u32>> variables;       // (id, pointer type)
 
 	for (usize i = 5; i < inoutSpirv.size();)
 	{ // 5 header words
@@ -157,7 +157,7 @@ const char* StageName(ShaderStage inS)
 }
 
 // Inlining + SSA: no function calls, few loads/stores left. No "wrap OpKill" pass (it would add calls back).
-bool Optimize(std::vector<u32>& inoutSpirv, const std::string& inName)
+bool Optimize(cr::Array<u32>& inoutSpirv, const cr::String& inName)
 {
 	spvtools::Optimizer opt(SPV_ENV_VULKAN_1_3);
 	opt.SetMessageConsumer(
@@ -184,23 +184,20 @@ bool Optimize(std::vector<u32>& inoutSpirv, const std::string& inName)
 		.RegisterPass(spvtools::CreateRedundancyEliminationPass())
 		.RegisterPass(spvtools::CreateAggressiveDCEPass())
 		.RegisterPass(spvtools::CreateCFGCleanupPass());
-	std::vector<u32> out;
+	cr::Array<u32> out;
 	if (!opt.Run(inoutSpirv.data(), inoutSpirv.size(), &out))
 	{
 		cr::LogError("Shader '{}': SPIR-V optimization failed", inName);
 		return false;
 	}
-	inoutSpirv = std::move(out);
+	inoutSpirv = cr::Move(out);
 	return true;
 }
 
 } // namespace
 
-std::vector<u32> CompileGlsl(const std::string& inSource,
-                             ShaderStage inStage,
-                             const std::string& inName,
-                             std::vector<u32>* outInputLocations,
-                             bool inOptimize)
+cr::Array<u32> CompileGlsl(
+	const cr::String& inSource, ShaderStage inStage, const cr::String& inName, cr::Array<u32>* outInputLocations, bool inOptimize)
 {
 	static GlslangProcess process;
 
@@ -225,8 +222,7 @@ std::vector<u32> CompileGlsl(const std::string& inSource,
 		language = EShLangMiss;
 		break;
 	}
-	const bool rayTracing = inStage == ShaderStage::eRAY_GEN || inStage == ShaderStage::eCLOSEST_HIT
-	                        || inStage == ShaderStage::eMISS;
+	const bool rayTracing = inStage == ShaderStage::eRAY_GEN || inStage == ShaderStage::eCLOSEST_HIT || inStage == ShaderStage::eMISS;
 	glslang::TShader shader(language);
 	const char* text = inSource.c_str();
 	shader.setStrings(&text, 1);
@@ -247,7 +243,7 @@ std::vector<u32> CompileGlsl(const std::string& inSource,
 		cr::LogError("Shader '{}' ({}) link error:\n{}", inName, StageName(inStage), program.getInfoLog());
 		return {};
 	}
-	std::vector<u32> spirv;
+	cr::Array<u32> spirv;
 	glslang::GlslangToSpv(*program.getIntermediate(language), spirv);
 	if (inOptimize && !Optimize(spirv, inName))
 	{

@@ -2,12 +2,9 @@
 
 #include "cr/Input.h"
 #include "cr/Types.h"
-
-#include <glm/vec2.hpp>
-
-#include <cstdint>
-#include <string>
-#include <vector>
+#include "cr/base/Containers.h"
+#include "cr/base/MathTypes.h"
+#include "cr/base/String.h"
 
 namespace cr
 {
@@ -23,7 +20,7 @@ enum class GraphicsApi
 
 struct WindowDesc
 {
-	std::string Title = "clauderender";
+	cr::String Title = "clauderender";
 	int Width = 1280;
 	int Height = 720;
 	GraphicsApi Api = GraphicsApi::eNONE;
@@ -39,8 +36,8 @@ public:
 
 	virtual bool Create(const WindowDesc& inDesc) = 0;
 	virtual void PollEvents(InputState& inoutInput) = 0;
-	virtual glm::ivec2 GetFramebufferSize() const = 0;
-	virtual void SetTitle(const std::string& inTitle) = 0;
+	virtual cr::Int2 GetFramebufferSize() const = 0;
+	virtual void SetTitle(const cr::String& inTitle) = 0;
 	virtual void SetRelativeMouse(bool inEnabled) = 0;
 
 	// --- OpenGL ---
@@ -48,7 +45,7 @@ public:
 	virtual void SwapBuffers() = 0;
 
 	// --- Vulkan (override in plugins that support it) ---
-	virtual std::vector<const char*> GetVulkanInstanceExtensions() const { return {}; }
+	virtual cr::Array<const char*> GetVulkanInstanceExtensions() const { return {}; }
 	// instance: VkInstance, surface: VkSurfaceKHR* (kept opaque to avoid a Vulkan dependency here).
 	virtual bool CreateVulkanSurface(void* /*instance*/, void* /*surface*/) { return false; }
 

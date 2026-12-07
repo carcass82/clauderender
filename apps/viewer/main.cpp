@@ -10,11 +10,11 @@
 #include <cr/ForwardRenderer.h>
 #include <cr/Log.h>
 #include <cr/Renderer.h>
-
-#include <glm/geometric.hpp>
-
-#include <algorithm>
-#include <memory>
+#include <cr/base/Algorithm.h>
+#include <cr/base/Math.h>
+#include <cr/base/MathTypes.h>
+#include <cr/base/Memory.h>
+#include <cr/base/String.h>
 
 class ViewerApp : public cr::Application
 {
@@ -30,9 +30,9 @@ protected:
 		cr::Scene& scene = GetScene();
 		// Bare model files often carry no lights: add a sun so there is something to see.
 		// Scenes that define a background (an environment light) are left as they are.
-		bool emissive = std::any_of(scene.Materials.begin(),
-		                            scene.Materials.end(),
-		                            [](const cr::Material& inM) { return inM.Emissive != glm::vec3(0.0f); });
+		bool emissive = cr::AnyOf(scene.Materials.begin(),
+		                          scene.Materials.end(),
+		                          [](const cr::Material& inM) { return inM.Emissive != cr::Float3(0.0f); });
 		if (scene.Lights.empty() && !emissive && !scene.Background && !scene.Environment.IsValid())
 		{
 			cr::LogInfo("Scene has no lights: adding a default sun");
@@ -46,9 +46,9 @@ protected:
 		Renderer->SetScene(scene);
 
 		cr::Bounds bounds = scene.ComputeBounds();
-		float radius = bounds.IsValid() ? glm::length(bounds.Extent()) * 0.5f : 5.0f;
-		Camera.FarPlane = std::max(200.0f, radius * 4.0f);
-		Controller.MoveSpeed = std::max(1.0f, radius * 0.3f);
+		float radius = bounds.IsValid() ? cr::Length(bounds.Extent()) * 0.5f : 5.0f;
+		Camera.FarPlane = cr::Max(200.0f, radius * 4.0f);
+		Controller.MoveSpeed = cr::Max(1.0f, radius * 0.3f);
 		if (scene.Camera)
 		{
 			// The scene's own viewpoint: identical in every render kernel.
@@ -58,7 +58,7 @@ protected:
 		}
 		else if (bounds.IsValid())
 		{
-			Camera.Position = bounds.Center() + glm::vec3(0.0f, radius * 0.3f, radius * 1.2f);
+			Camera.Position = bounds.Center() + cr::Float3(0.0f, radius * 0.3f, radius * 1.2f);
 			Camera.LookAt(bounds.Center());
 		}
 		return true;
@@ -85,14 +85,14 @@ protected:
 
 	void OnRender() override { Renderer->Render(Camera); }
 
-	std::string OnStatus() override { return Renderer->Status(); }
+	cr::String OnStatus() override { return Renderer->Status(); }
 
 	void OnShutdown() override { Renderer.reset(); } // before the device goes away
 
 private:
 	cr::Camera Camera;
 	cr::FlyCameraController Controller;
-	std::unique_ptr<cr::IRenderer> Renderer;
+	cr::UniquePtr<cr::IRenderer> Renderer;
 };
 
 CR_APP_MAIN(ViewerApp)

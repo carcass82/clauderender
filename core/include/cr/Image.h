@@ -2,10 +2,8 @@
 
 #include "cr/Platform.h"
 #include "cr/Types.h"
-
-#include <cstdint>
-#include <string>
-#include <vector>
+#include "cr/base/Containers.h"
+#include "cr/base/String.h"
 
 namespace cr
 {
@@ -15,14 +13,14 @@ struct CR_API Image
 {
 	int Width = 0;
 	int Height = 0;
-	std::vector<u8> Pixels;
-	std::string Path;
+	cr::Array<u8> Pixels;
+	cr::String Path;
 
 	bool IsValid() const { return Width > 0 && Height > 0; }
 
-	static Image Load(const std::string& inPath);
+	static Image Load(const cr::String& inPath);
 	static Image Solid(u8 inR, u8 inG, u8 inB, u8 inA = 255);
-	bool SavePng(const std::string& inPath) const;
+	bool SavePng(const cr::String& inPath) const;
 };
 
 } // namespace cr

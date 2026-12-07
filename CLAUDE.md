@@ -16,7 +16,7 @@ ctest --preset windows-release
 
 - Outputs go to `build/<preset>/bin/` (executables) and `bin/plugins/` (plugins). Note the checked-out `build/` dir may use a different generator (VS solution); prefer presets.
 - Configurations: `Debug`, `Development` (optimized + debug info, replaces `RelWithDebInfo`), `Release`.
-- Single test: `ctest --preset windows-release -R <name>`. Tests: `spirv_interpreter` (`cr_spirv_test`, in `plugins/render/sw`) and the image test in `core/tests`.
+- Single test: `ctest --preset windows-release -R <name>`. Tests: `spirv_interpreter` (`cr_spirv_test`, in `plugins/render/sw`), the image test in `core/tests` and `wrapper_containment` (`cmake/CheckWrappers.cmake`).
 - Run: `cr_viewer --scene assets/scenes/cornell.json --render <gl|vk|sw|dx11|dx12|pt|cuda|vkpt|dx12pt> [--window sdl3|glfw] [--frames N --screenshot out.png]`. `--list-plugins` and `--help` list options.
 - Plugins are toggled with `CR_BUILD_*` CMake options (autodetected from installed libs); the configure step prints which are enabled. Use `-DCR_BUILD_RENDER_CUDA=OFF` without a CUDA toolkit.
 - Style: see "Coding style" below. `.clang-format` (layout) and `.clang-tidy` (naming) are checked in; format new code with clang-format, and check naming with `clang-tidy -p <build dir> <file>` (the presets write `compile_commands.json`).
@@ -42,12 +42,13 @@ Applies to all new and edited code. `.clang-tidy` enforces the naming rules (`re
 - **Enums**: always `enum class`, never plain `enum`. Values have an `e` prefix and an uppercase name: `enum class LightType { eDIRECTIONAL, ePOINT };`. Bit flags are an `enum class` with `operator|` and a `Has...` helper (`TextureUsage`, `HasUsage`); plain index/slot numbers are `static constexpr u32 kFRAME_SLOT = 0;`.
 - **Name clashes**: a data member never shares a name with a method, a nested type or a type it uses (`Present Present;`, `u32 Width` next to `Width()` do not compile). Rename the *data member* to a distinct noun (`PresentGl`, `BaseWidth`, `SceneRef`) and keep the public accessor name stable.
 - **Short types**: use `u8 u16 u32 u64`, `i8 i16 i32 i64`, `f32 f64`, `usize isize` (`core/include/cr/Types.h`) instead of `uint8_t`, `int32_t`, `size_t`, ... in new code. Plain `int`/`float`/`bool` stay fine where the width does not matter. External API structs (Vulkan, D3D, SDL) keep their own types.
+- **No direct glm or STL**: use the wrappers in `core/include/cr/base/` (`cr::Float3`, `cr::Array`, `cr::String`, `cr::Min`, `cr::FormatString`, ...), always written `cr::X`. Only those headers (plus `cr/Types.h` and `cr/HostDevice.h`) may name `std::`/`glm::` or include their headers; the `wrapper_containment` test checks it. Add a wrapper when something is missing. They are aliases and forwards, so member names (`push_back`, `.x`) are those of the wrapped types. CUDA-compiled headers include only `MathTypes.h`, `Math.h` and `Containers.h` from there.
 - **Layout**: tabs for indentation (width 4), spaces to align the continuation of a split statement:
   ```cpp
   	int ALongFunctionNameWithALotOfParameters(int inParam1,
   	                                          int inParam2)
   ```
-- **Line length**: 120 columns is the hard limit in `.clang-format`; 80 is a guideline only. If a statement fits in 120, do not split it just to stay near 80.
+- **Line length**: 150 columns is the hard limit in `.clang-format`; 80 is a guideline only. If a statement fits in the limit, do not split it just to stay near 80.
 - Braces on their own line (Allman), always braced `if`/`for`/`while` bodies.
 
 ## Invariants to keep

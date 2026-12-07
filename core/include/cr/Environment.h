@@ -2,11 +2,9 @@
 
 #include "cr/Platform.h"
 #include "cr/Types.h"
-
-#include <glm/vec3.hpp>
-
-#include <string>
-#include <vector>
+#include "cr/base/Containers.h"
+#include "cr/base/MathTypes.h"
+#include "cr/base/String.h"
 
 namespace cr
 {
@@ -16,7 +14,7 @@ namespace cr
 struct Environment
 {
 	int Size = 0;
-	std::vector<glm::vec3> Texels;
+	cr::Array<cr::Float3> Texels;
 
 	bool IsValid() const { return Size > 0 && Texels.size() == usize(Size) * Size * 6; }
 };
@@ -24,6 +22,6 @@ struct Environment
 // Loads a DDS / KTX cube map, or an equirectangular image (.hdr, or anything stb reads) which is
 // converted to a cube. Equirectangular convention: the image centre looks down -Z, +X is to its
 // right, the top row is +Y. Returns false (with an error logged) on failure.
-CR_API bool LoadEnvironment(const std::string& inPath, Environment& outEnvironment);
+CR_API bool LoadEnvironment(const cr::String& inPath, Environment& outEnvironment);
 
 } // namespace cr
