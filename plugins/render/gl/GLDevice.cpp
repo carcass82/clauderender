@@ -341,7 +341,7 @@ public:
 		if (inDesc.Compare)
 		{
 			glSamplerParameteri(s, GL_TEXTURE_COMPARE_MODE, GL_COMPARE_REF_TO_TEXTURE);
-			glSamplerParameteri(s, GL_TEXTURE_COMPARE_FUNC, GLint(ToGL(inDesc.CompareOp)));
+			glSamplerParameteri(s, GL_TEXTURE_COMPARE_FUNC, GLint(ToGL(inDesc.CompareFunc)));
 		}
 		return {Samplers.Add(s)};
 	}
@@ -429,7 +429,7 @@ public:
 		p.Program = *program;
 		// The VAO holds the vertex format; buffers are attached at draw time to binding 0.
 		glCreateVertexArrays(1, &p.Vao);
-		for (const VertexAttribute& a : inDesc.VertexLayout.Attributes)
+		for (const VertexAttribute& a : inDesc.VertexInput.Attributes)
 		{
 			glEnableVertexArrayAttrib(p.Vao, a.Location);
 			glVertexArrayAttribFormat(p.Vao, a.Location, i32(a.Format) + 1, GL_FLOAT, GL_FALSE, a.Offset);
@@ -576,7 +576,7 @@ public:
 		}
 		glBindFramebuffer(GL_FRAMEBUFFER, fbo);
 		glDisable(GL_SCISSOR_TEST); // would limit the clears
-		const Viewport& vp = inPass.Viewport;
+		const Viewport& vp = inPass.ViewRect;
 		glViewport(vp.X, vp.Y, vp.Width > 0 ? vp.Width : size.x, vp.Height > 0 ? vp.Height : size.y);
 
 		// Clears obey the write masks: open them first.
@@ -680,7 +680,7 @@ public:
 		GLBuffer* b = Buffers.Get(inHandle.Id);
 		if (GLPipeline* p = CurrentPipeline(); b && p)
 		{
-			glVertexArrayVertexBuffer(p->Vao, 0, b->Id, GLintptr(inOffset), GLsizei(p->Desc.VertexLayout.Stride));
+			glVertexArrayVertexBuffer(p->Vao, 0, b->Id, GLintptr(inOffset), GLsizei(p->Desc.VertexInput.Stride));
 		}
 	}
 
@@ -693,7 +693,7 @@ public:
 			return;
 		}
 		glVertexArrayElementBuffer(p->Vao, b->Id);
-		IndexType = inType;
+		BoundIndexType = inType;
 		IndexOffset = inOffset;
 	}
 
@@ -740,8 +740,8 @@ public:
 		{
 			return;
 		}
-		usize indexSize = IndexType == IndexType::eU_INT32 ? 4 : 2;
-		GLenum type = IndexType == IndexType::eU_INT32 ? GL_UNSIGNED_INT : GL_UNSIGNED_SHORT;
+		usize indexSize = BoundIndexType == IndexType::eU_INT32 ? 4 : 2;
+		GLenum type = BoundIndexType == IndexType::eU_INT32 ? GL_UNSIGNED_INT : GL_UNSIGNED_SHORT;
 		auto* offset = reinterpret_cast<const void*>(IndexOffset + inFirstIndex * indexSize);
 		glDrawElementsInstancedBaseVertex(ToGL(p->Desc.Primitive), GLsizei(inIndexCount), type, offset, GLsizei(inInstanceCount), inBaseVertex);
 	}
@@ -821,7 +821,7 @@ private:
 	f32 GpuMs = -1.0f;
 
 	u32 PipelineId = 0; // current graphics pipeline
-	IndexType IndexType = IndexType::eU_INT32;
+	IndexType BoundIndexType = IndexType::eU_INT32;
 	usize IndexOffset = 0;
 };
 

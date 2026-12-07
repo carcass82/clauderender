@@ -73,7 +73,7 @@ struct Scene
 	cr::Float3 Ambient{0.08f};
 	cr::Optional<cr::Float3> Background; // sky / environment radiance; unset = renderer default
 	cr::Optional<SceneCamera> Camera;
-	Environment Environment; // sky cube map; when valid it replaces `background`
+	Environment Sky;         // sky cube map; when valid it replaces `background`
 	f32 Exposure = 1.0f;     // radiance multiplier before tone mapping, > 0
 	f32 Gamma = 2.2f;        // display encoding after tone mapping: colour^(1 / gamma), > 0
 

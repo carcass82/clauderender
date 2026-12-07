@@ -443,7 +443,7 @@ void Dx12PathTracer::SetScene(const cr::Scene& inScene)
 
 	auto upload = [&](u32 inSlot, const auto& inData) { return UploadBuffer(Buffers[inSlot], inData.data(), inData.size() * sizeof(inData[0])); };
 	if (!upload(kTRIANGLES, Scene.Triangles) || !upload(kEDGES, edges) || !upload(kMATERIALS, materials) || !upload(kIMAGES, images)
-	    || !upload(kTEXELS, texels) || !upload(kSRGB, Scene.SrgbToLinear) || !upload(kENVIRONMENT, inScene.Environment.Texels)
+	    || !upload(kTEXELS, texels) || !upload(kSRGB, Scene.SrgbToLinear) || !upload(kENVIRONMENT, inScene.Sky.Texels)
 	    || !upload(kENVIRONMENT_CDF, Scene.EnvironmentCdf))
 	{
 		return;
@@ -569,7 +569,7 @@ void Dx12PathTracer::Render(const cr::Camera& inCamera)
 	                         Scene.Background,
 	                         Scene.Epsilon,
 	                         Scene.HasTranslucent ? 1 : 0,
-	                         Scene.Source->Environment.IsValid() ? Scene.Source->Environment.Size : 0,
+	                         Scene.Source->Sky.IsValid() ? Scene.Source->Sky.Size : 0,
 	                         Scene.Source->Exposure,
 	                         Scene.HostView().EnvironmentRes,
 	                         1.0f / Scene.Source->Gamma};

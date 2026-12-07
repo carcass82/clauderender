@@ -68,7 +68,7 @@ bool UiRhiDrawer::Init()
 	}
 	PipelineDesc desc;
 	desc.Shader = Shader;
-	desc.VertexLayout = {{{0, VertexFormat::eFLOAT2, 0}, {1, VertexFormat::eFLOAT2, 8}, {2, VertexFormat::eFLOAT4, 16}}, sizeof(UiVertex)};
+	desc.VertexInput = {{{0, VertexFormat::eFLOAT2, 0}, {1, VertexFormat::eFLOAT2, 8}, {2, VertexFormat::eFLOAT4, 16}}, sizeof(UiVertex)};
 	desc.Cull = CullMode::eNONE;
 	desc.DepthTest = false;
 	desc.DepthWrite = false;

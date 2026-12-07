@@ -310,7 +310,7 @@ public:
 		for (const sw::Interface& in : shader->Vs->Inputs)
 		{
 			SwPipeline::Attribute a{.MemOffset = in.MemOffset, .Scalars = in.Scalars};
-			for (const VertexAttribute& va : inDesc.VertexLayout.Attributes)
+			for (const VertexAttribute& va : inDesc.VertexInput.Attributes)
 			{
 				if (va.Location == in.Location)
 				{
@@ -405,65 +405,65 @@ public:
 			EndPass();
 		}
 		InPass = true;
-		Target = {};
+		PassTarget = {};
 		KeepTarget.clear();
 		if (SwFramebuffer* fb = Framebuffers.Get(inPass.Framebuffer.Id))
 		{
 			for (auto& c : fb->Colors)
 			{
-				Target.Colors[Target.ColorCount++] = c.get();
+				PassTarget.Colors[PassTarget.ColorCount++] = c.get();
 				KeepTarget.push_back(c);
 			}
-			Target.Depth = fb->Depth.get();
+			PassTarget.Depth = fb->Depth.get();
 			if (fb->Depth)
 			{
 				KeepTarget.push_back(fb->Depth);
 			}
-			Target.DepthLayer = cr::Max(fb->DepthLayer, 0);
-			Target.BaseWidth = fb->BaseWidth;
-			Target.BaseHeight = fb->BaseHeight;
+			PassTarget.DepthLayer = cr::Max(fb->DepthLayer, 0);
+			PassTarget.BaseWidth = fb->BaseWidth;
+			PassTarget.BaseHeight = fb->BaseHeight;
 		}
 		else
 		{
-			Target.Colors[0] = &BackColor;
-			Target.ColorCount = 1;
-			Target.Depth = &BackDepth;
-			Target.BaseWidth = BackColor.BaseWidth;
-			Target.BaseHeight = BackColor.BaseHeight;
+			PassTarget.Colors[0] = &BackColor;
+			PassTarget.ColorCount = 1;
+			PassTarget.Depth = &BackDepth;
+			PassTarget.BaseWidth = BackColor.BaseWidth;
+			PassTarget.BaseHeight = BackColor.BaseHeight;
 		}
-		Target.VpX = inPass.Viewport.X;
-		Target.VpY = inPass.Viewport.Y;
-		Target.VpW = inPass.Viewport.Width > 0 ? inPass.Viewport.Width : Target.BaseWidth;
-		Target.VpH = inPass.Viewport.Height > 0 ? inPass.Viewport.Height : Target.BaseHeight;
-		SetScissor(0, 0, Target.BaseWidth, Target.BaseHeight);
+		PassTarget.VpX = inPass.ViewRect.X;
+		PassTarget.VpY = inPass.ViewRect.Y;
+		PassTarget.VpW = inPass.ViewRect.Width > 0 ? inPass.ViewRect.Width : PassTarget.BaseWidth;
+		PassTarget.VpH = inPass.ViewRect.Height > 0 ? inPass.ViewRect.Height : PassTarget.BaseHeight;
+		SetScissor(0, 0, PassTarget.BaseWidth, PassTarget.BaseHeight);
 
 		// Clears (GL clears the whole attachment, not just the viewport). An attachment of all layers
 		// (depthLayer < 0) is cleared in every layer.
 		if (inPass.ClearColor)
 		{
-			for (i32 i = 0; i < Target.ColorCount; ++i)
+			for (i32 i = 0; i < PassTarget.ColorCount; ++i)
 			{
-				Fill(*Target.Colors[i], -1, inPass.Color);
+				Fill(*PassTarget.Colors[i], -1, inPass.Color);
 			}
 		}
-		if (inPass.ClearDepth && Target.Depth)
+		if (inPass.ClearDepth && PassTarget.Depth)
 		{
 			SwFramebuffer* fb = Framebuffers.Get(inPass.Framebuffer.Id);
-			Fill(*Target.Depth, fb && fb->DepthLayer >= 0 ? fb->DepthLayer : -1, cr::Float4(inPass.Depth));
+			Fill(*PassTarget.Depth, fb && fb->DepthLayer >= 0 ? fb->DepthLayer : -1, cr::Float4(inPass.Depth));
 		}
 
-		TilesX = (Target.BaseWidth + kTILE_SIZE - 1) / kTILE_SIZE;
-		TilesY = (Target.BaseHeight + kTILE_SIZE - 1) / kTILE_SIZE;
+		TilesX = (PassTarget.BaseWidth + kTILE_SIZE - 1) / kTILE_SIZE;
+		TilesY = (PassTarget.BaseHeight + kTILE_SIZE - 1) / kTILE_SIZE;
 		Bins.assign(usize(TilesX) * TilesY, {});
 	}
 
 	// Applied when triangles are set up, so it holds per draw.
 	void SetScissor(i32 inX, i32 inY, i32 inWidth, i32 inHeight) override
 	{
-		Target.ScissorX = inX;
-		Target.ScissorY = inY;
-		Target.ScissorW = inWidth;
-		Target.ScissorH = inHeight;
+		PassTarget.ScissorX = inX;
+		PassTarget.ScissorY = inY;
+		PassTarget.ScissorW = inWidth;
+		PassTarget.ScissorH = inHeight;
 	}
 
 	void EndPass() override
@@ -494,7 +494,7 @@ public:
 	void SetIndexBuffer(BufferHandle inBuffer, IndexType inType, usize inOffset) override
 	{
 		IndexBuffer = {inBuffer, inOffset, 0};
-		IndexType = inType;
+		BoundIndexType = inType;
 	}
 	void BindUniformBuffer(u32 inSlot, BufferHandle inBuffer, usize inOffset, usize inSize) override
 	{
@@ -532,7 +532,7 @@ public:
 			LogError("Software rasterizer: DrawIndexed without an index buffer");
 			return;
 		}
-		const usize indexSize = IndexType == IndexType::eU_INT16 ? 2 : 4;
+		const usize indexSize = BoundIndexType == IndexType::eU_INT16 ? 2 : 4;
 		const u8* base = ib->Data->data() + IndexBuffer.Offset + usize(inFirstIndex) * indexSize;
 		if (IndexBuffer.Offset + (usize(inFirstIndex) + inIndexCount) * indexSize > ib->Data->size())
 		{
@@ -747,7 +747,7 @@ private:
 		const u32 stride = 4 + pipe.VaryingScalars; // clip position + varyings
 		const usize vertexBytes = vb ? vb->Data->size() : 0;
 		const u8* vertexData = vb ? vb->Data->data() + VertexBuffer.Offset : nullptr;
-		const u32 layoutStride = pipe.Desc.VertexLayout.Stride;
+		const u32 layoutStride = pipe.Desc.VertexInput.Stride;
 
 		for (u32 instance = 0; instance < inInstanceCount; ++instance)
 		{
@@ -932,8 +932,8 @@ private:
 		{
 			const f32* v = scratch + verts[k];
 			const f32 invW = 1.0f / v[3];
-			wx[k] = f32(Target.VpX) + (v[0] * invW + 1.0f) * 0.5f * f32(Target.VpW);
-			wy[k] = f32(Target.VpY) + (v[1] * invW + 1.0f) * 0.5f * f32(Target.VpH);
+			wx[k] = f32(PassTarget.VpX) + (v[0] * invW + 1.0f) * 0.5f * f32(PassTarget.VpW);
+			wy[k] = f32(PassTarget.VpY) + (v[1] * invW + 1.0f) * 0.5f * f32(PassTarget.VpH);
 			t.Z[k] = (v[2] * invW + 1.0f) * 0.5f;
 			t.InvW[k] = invW;
 			t.X[k] = cr::LLRound(f64(wx[k]) * kSUB_PIXEL);
@@ -960,7 +960,7 @@ private:
 			const f32 dzdx = (az * by - bz * ay) / det, dzdy = (ax * bz - bx * az) / det;
 			const f32 maxZ = cr::Max({cr::Abs(t.Z[0]), cr::Abs(t.Z[1]), cr::Abs(t.Z[2])});
 			const f32 offset = inPipe.Desc.DepthBiasSlope * cr::Max(cr::Abs(dzdx), cr::Abs(dzdy))
-			                   + inPipe.Desc.DepthBiasConstant * DepthBiasUnit(Target.Depth, maxZ);
+			                   + inPipe.Desc.DepthBiasConstant * DepthBiasUnit(PassTarget.Depth, maxZ);
 			for (f32& z : t.Z)
 			{
 				z += offset;
@@ -990,9 +990,9 @@ private:
 		// Pixel bounds: pixel centers (x + 0.5) inside the triangle's box, clamped to viewport, scissor and target.
 		const i64 minX = cr::Min({t.X[0], t.X[1], t.X[2]}), maxX = cr::Max({t.X[0], t.X[1], t.X[2]});
 		const i64 minY = cr::Min({t.Y[0], t.Y[1], t.Y[2]}), maxY = cr::Max({t.Y[0], t.Y[1], t.Y[2]});
-		const i32 clipX0 = cr::Max({Target.VpX, Target.ScissorX, 0}), clipY0 = cr::Max({Target.VpY, Target.ScissorY, 0});
-		const i32 clipX1 = cr::Min({Target.VpX + Target.VpW, Target.ScissorX + Target.ScissorW, Target.BaseWidth}) - 1;
-		const i32 clipY1 = cr::Min({Target.VpY + Target.VpH, Target.ScissorY + Target.ScissorH, Target.BaseHeight}) - 1;
+		const i32 clipX0 = cr::Max({PassTarget.VpX, PassTarget.ScissorX, 0}), clipY0 = cr::Max({PassTarget.VpY, PassTarget.ScissorY, 0});
+		const i32 clipX1 = cr::Min({PassTarget.VpX + PassTarget.VpW, PassTarget.ScissorX + PassTarget.ScissorW, PassTarget.BaseWidth}) - 1;
+		const i32 clipY1 = cr::Min({PassTarget.VpY + PassTarget.VpH, PassTarget.ScissorY + PassTarget.ScissorH, PassTarget.BaseHeight}) - 1;
 		auto toPixel = [](i64 inFixed) { return i32((inFixed - kSUB_PIXEL / 2) >> kSUB_PIXEL_BITS); };
 		t.MinX = cr::Max(clipX0, toPixel(minX));
 		t.MinY = cr::Max(clipY0, toPixel(minY));
@@ -1024,8 +1024,8 @@ private:
 			return;
 		}
 		const i32 tileX0 = (inTile % TilesX) * kTILE_SIZE, tileY0 = (inTile / TilesX) * kTILE_SIZE;
-		const i32 tileX1 = cr::Min(tileX0 + kTILE_SIZE, Target.BaseWidth) - 1;
-		const i32 tileY1 = cr::Min(tileY0 + kTILE_SIZE, Target.BaseHeight) - 1;
+		const i32 tileX1 = cr::Min(tileX0 + kTILE_SIZE, PassTarget.BaseWidth) - 1;
+		const i32 tileY1 = cr::Min(tileY0 + kTILE_SIZE, PassTarget.BaseHeight) - 1;
 
 		// One interpreter state per fragment program used in this tile.
 		cr::Array<cr::UniquePtr<Invocation>> invocations;
@@ -1053,7 +1053,7 @@ private:
 			const f32* varyings = Varyings.data() + t.Varyings;
 			const u32 nv = pipe.VaryingScalars;
 			const bool lateDepth = fs.FragDepth != UINT32_MAX;
-			const bool depthTest = desc.DepthTest && Target.Depth;
+			const bool depthTest = desc.DepthTest && PassTarget.Depth;
 			const bool shade = !fs.IsEmpty || lateDepth;
 
 			const i32 x0 = cr::Max(t.MinX, tileX0) & ~1, y0 = cr::Max(t.MinY, tileY0) & ~1;
@@ -1195,14 +1195,14 @@ private:
 						}
 						if (depthTest && desc.DepthWrite)
 						{
-							f32* stored = reinterpret_cast<f32*>(Target.Depth->Texel(0, Target.DepthLayer, px, py));
+							f32* stored = reinterpret_cast<f32*>(PassTarget.Depth->Texel(0, PassTarget.DepthLayer, px, py));
 							*stored = z;
 						}
 						if (!desc.ColorWrite || !shade)
 						{
 							continue;
 						}
-						for (i32 c = 0; c < Target.ColorCount; ++c)
+						for (i32 c = 0; c < PassTarget.ColorCount; ++c)
 						{
 							const u32 at = pipe.ColorOutput[usize(c)];
 							if (at == UINT32_MAX)
@@ -1210,7 +1210,7 @@ private:
 								continue;
 							}
 							cr::Float4 color(inv.At(at, l).F, inv.At(at + 1, l).F, inv.At(at + 2, l).F, inv.At(at + 3, l).F);
-							WriteColor(*Target.Colors[c], px, py, color, desc.Blend);
+							WriteColor(*PassTarget.Colors[c], px, py, color, desc.Blend);
 						}
 					}
 				}
@@ -1221,7 +1221,7 @@ private:
 	f32 StoredDepth(i32 inX, i32 inY) const
 	{
 		f32 z;
-		cr::MemCopy(&z, Target.Depth->Texel(0, Target.DepthLayer, inX, inY), 4);
+		cr::MemCopy(&z, PassTarget.Depth->Texel(0, PassTarget.DepthLayer, inX, inY), 4);
 		return z;
 	}
 
@@ -1229,7 +1229,7 @@ private:
 	{
 		if (inBlend != BlendMode::eOPAQUE)
 		{
-			const cr::Float4 dst = inoutTarget.Fetch(0, Target.ColorLayer, inX, inY);
+			const cr::Float4 dst = inoutTarget.Fetch(0, PassTarget.ColorLayer, inX, inY);
 			if (inoutTarget.Format == PixelFormat::eRGB_A8 || inoutTarget.Format == PixelFormat::eRGB_A8_S_RGB)
 			{
 				inColor = cr::Clamp(inColor, 0.0f, 1.0f);
@@ -1247,14 +1247,14 @@ private:
 		}
 		if (inoutTarget.Format == PixelFormat::eRGB_A8)
 		{ // fast path: the back buffer
-			u8* p = inoutTarget.Texel(0, Target.ColorLayer, inX, inY);
+			u8* p = inoutTarget.Texel(0, PassTarget.ColorLayer, inX, inY);
 			for (i32 i = 0; i < 4; ++i)
 			{
 				p[i] = u8(cr::LRound(cr::Clamp(inColor[i], 0.0f, 1.0f) * 255.0f));
 			}
 			return;
 		}
-		inoutTarget.Store(0, Target.ColorLayer, inX, inY, inColor);
+		inoutTarget.Store(0, PassTarget.ColorLayer, inX, inY, inColor);
 	}
 
 	IWindow* Window = nullptr;
@@ -1275,13 +1275,13 @@ private:
 	// Bound state.
 	cr::SharedPtr<const SwPipeline> Pipeline;
 	BufferBinding VertexBuffer, IndexBuffer;
-	IndexType IndexType = IndexType::eU_INT32;
+	IndexType BoundIndexType = IndexType::eU_INT32;
 	cr::StaticArray<BufferBinding, sw::kMAX_BINDINGS> Uniforms{}, Storage{};
 	cr::StaticArray<TextureBinding, sw::kMAX_BINDINGS> Sampled{};
 
 	// Current pass.
 	bool InPass = false;
-	Target Target;
+	Target PassTarget;
 	cr::Array<cr::SharedPtr<SwTexture>> KeepTarget;
 	cr::Array<DrawState> Draws;
 	cr::Array<Triangle> Triangles;

@@ -44,7 +44,7 @@ enum class Kind : u8
 
 struct Type
 {
-	Kind Kind = Kind::eOTHER;
+	Kind TypeKind = Kind::eOTHER;
 	u32 Scalars = 0; // flattened scalar count of a value of this type
 	u32 Element = 0; // vector/matrix/array element, pointer pointee, sampled image's image
 	u32 Count = 0;   // vector size, matrix columns, array length
@@ -86,7 +86,7 @@ enum class Space : u8
 
 struct Pointer
 {
-	Space Space = Space::eMEMORY;
+	Space MemSpace = Space::eMEMORY;
 	u32 Buffer = 0;        // binding slot for Uniform/Storage/Binding
 	u32 Pointee = 0;       // type id
 	u32 MatrixStride = 16; // layout of the pointee (buffers)
@@ -118,7 +118,7 @@ struct Block
 {
 	u32 PhiFirst = 0, PhiEnd = 0; // in Impl::phis
 	u32 First = 0, End = 0;       // in Impl::code
-	Term Term = Term::eRETURN;
+	Term Terminator = Term::eRETURN;
 	u32 Cond = 0;              // register (condition or selector)
 	u16 Target = 0, Other = 0; // block indices
 	u32 CaseFirst = 0, CaseCount = 0;
@@ -365,7 +365,7 @@ private:
 	const Type& Base(u32 inTypeId)
 	{
 		const Type* t = &Types[inTypeId];
-		while (t->Kind == Kind::eVECTOR || t->Kind == Kind::eMATRIX)
+		while (t->TypeKind == Kind::eVECTOR || t->TypeKind == Kind::eMATRIX)
 		{
 			t = &Types[t->Element];
 		}
@@ -380,30 +380,30 @@ private:
 				switch (inOp)
 				{
 				case spv::OpTypeVoid:
-					T(inOperands[1]).Kind = Kind::eVOID;
+					T(inOperands[1]).TypeKind = Kind::eVOID;
 					break;
 				case spv::OpTypeBool:
-					T(inOperands[1]) = {.Kind = Kind::eBOOL, .Scalars = 1};
+					T(inOperands[1]) = {.TypeKind = Kind::eBOOL, .Scalars = 1};
 					break;
 				case spv::OpTypeInt:
 					if (inOperands[2] != 32)
 					{
 						Error("only 32-bit integers are supported");
 					}
-					T(inOperands[1]) = {.Kind = Kind::eINT, .Scalars = 1, .IsSigned = inOperands[3] != 0};
+					T(inOperands[1]) = {.TypeKind = Kind::eINT, .Scalars = 1, .IsSigned = inOperands[3] != 0};
 					break;
 				case spv::OpTypeFloat:
 					if (inOperands[2] != 32)
 					{
 						Error("only 32-bit floats are supported");
 					}
-					T(inOperands[1]) = {.Kind = Kind::eFLOAT, .Scalars = 1};
+					T(inOperands[1]) = {.TypeKind = Kind::eFLOAT, .Scalars = 1};
 					break;
 				case spv::OpTypeVector:
-					T(inOperands[1]) = {.Kind = Kind::eVECTOR, .Scalars = inOperands[3], .Element = inOperands[2], .Count = inOperands[3]};
+					T(inOperands[1]) = {.TypeKind = Kind::eVECTOR, .Scalars = inOperands[3], .Element = inOperands[2], .Count = inOperands[3]};
 					break;
 				case spv::OpTypeMatrix:
-					T(inOperands[1]) = {.Kind = Kind::eMATRIX,
+					T(inOperands[1]) = {.TypeKind = Kind::eMATRIX,
 					                    .Scalars = inOperands[3] * Scalars(inOperands[2]),
 					                    .Element = inOperands[2],
 					                    .Count = inOperands[3]};
@@ -411,15 +411,18 @@ private:
 				case spv::OpTypeArray:
 				{
 					const u32 length = ConstantU32(inOperands[3]);
-					T(inOperands[1]) = {.Kind = Kind::eARRAY, .Scalars = length * Scalars(inOperands[2]), .Element = inOperands[2], .Count = length};
+					T(inOperands[1]) = {.TypeKind = Kind::eARRAY,
+					                    .Scalars = length * Scalars(inOperands[2]),
+					                    .Element = inOperands[2],
+					                    .Count = length};
 					break;
 				}
 				case spv::OpTypeRuntimeArray:
-					T(inOperands[1]) = {.Kind = Kind::eRUNTIME_ARRAY, .Element = inOperands[2]};
+					T(inOperands[1]) = {.TypeKind = Kind::eRUNTIME_ARRAY, .Element = inOperands[2]};
 					break;
 				case spv::OpTypeStruct:
 				{
-					Type t{.Kind = Kind::eSTRUCT};
+					Type t{.TypeKind = Kind::eSTRUCT};
 					for (u32 i = 2; i < inCount; ++i)
 					{
 						t.Members.push_back(inOperands[i]);
@@ -430,23 +433,23 @@ private:
 					break;
 				}
 				case spv::OpTypePointer:
-					T(inOperands[1]) = {.Kind = Kind::ePOINTER, .Scalars = 1, .Element = inOperands[3], .Storage = inOperands[2]};
+					T(inOperands[1]) = {.TypeKind = Kind::ePOINTER, .Scalars = 1, .Element = inOperands[3], .Storage = inOperands[2]};
 					break;
 				case spv::OpTypeImage:
-					T(inOperands[1]) = {.Kind = Kind::eIMAGE, .Scalars = 1, .Dim = inOperands[3], .Arrayed = inOperands[5] != 0};
+					T(inOperands[1]) = {.TypeKind = Kind::eIMAGE, .Scalars = 1, .Dim = inOperands[3], .Arrayed = inOperands[5] != 0};
 					break;
 				case spv::OpTypeSampledImage:
 				{
 					Type t = T(inOperands[2]);
-					t.Kind = Kind::eSAMPLED_IMAGE;
+					t.TypeKind = Kind::eSAMPLED_IMAGE;
 					T(inOperands[1]) = t;
 					break;
 				}
 				case spv::OpTypeSampler:
-					T(inOperands[1]) = {.Kind = Kind::eSAMPLER, .Scalars = 1};
+					T(inOperands[1]) = {.TypeKind = Kind::eSAMPLER, .Scalars = 1};
 					break;
 				case spv::OpTypeFunction:
-					T(inOperands[1]).Kind = Kind::eFUNCTION;
+					T(inOperands[1]).TypeKind = Kind::eFUNCTION;
 					break;
 				case spv::OpConstant:
 				case spv::OpSpecConstant:
@@ -535,7 +538,7 @@ private:
 		case spv::StorageClassStorageBuffer:
 		{
 			const bool storageBuffer = storage == spv::StorageClassStorageBuffer || typeDeco.BufferBlock;
-			p.Space = storageBuffer ? Space::eSTORAGE : Space::eUNIFORM;
+			p.MemSpace = storageBuffer ? Space::eSTORAGE : Space::eUNIFORM;
 			const i32 base = storageBuffer ? i32(kSTORAGE_BUFFER_BINDING_BASE) : i32(kUNIFORM_BINDING_BASE);
 			p.Buffer = u32(cr::Max(deco.Binding - base, 0));
 			if (p.Buffer >= kMAX_BINDINGS)
@@ -546,18 +549,18 @@ private:
 		}
 		case spv::StorageClassUniformConstant:
 		{
-			p.Space = Space::eBINDING;
+			p.MemSpace = Space::eBINDING;
 			p.Buffer = u32(cr::Max(deco.Binding - i32(kTEXTURE_BINDING_BASE), 0));
 			u32 t = pointee;
-			while (T(t).Kind == Kind::eARRAY)
+			while (T(t).TypeKind == Kind::eARRAY)
 			{
 				t = T(t).Element;
 			}
-			if (T(t).Kind == Kind::eIMAGE)
+			if (T(t).TypeKind == Kind::eIMAGE)
 			{
 				Error("storage images and separate textures are not supported");
 			}
-			else if (T(t).Kind == Kind::eSAMPLER)
+			else if (T(t).TypeKind == Kind::eSAMPLER)
 			{
 				Error("separate samplers are not supported (use sampler2D)");
 			}
@@ -628,7 +631,7 @@ private:
 			return;
 		}
 		const Deco& typeDeco = Decos[inType];
-		if (T(inType).Kind == Kind::eSTRUCT && !typeDeco.Members.empty() && typeDeco.Members[0].BuiltIn >= 0)
+		if (T(inType).TypeKind == Kind::eSTRUCT && !typeDeco.Members.empty() && typeDeco.Members[0].BuiltIn >= 0)
 		{
 			for (usize m = 0; m < typeDeco.Members.size(); ++m)
 			{
@@ -646,8 +649,8 @@ private:
 		Interface itf{.Location = u32(deco.Location),
 		              .MemOffset = inBase,
 		              .Scalars = Scalars(inType),
-		              .IsInt = Base(inType).Kind == Kind::eINT,
-		              .Flat = deco.Flat || Base(inType).Kind == Kind::eINT,
+		              .IsInt = Base(inType).TypeKind == Kind::eINT,
+		              .Flat = deco.Flat || Base(inType).TypeKind == Kind::eINT,
 		              .NoPerspective = deco.NoPerspective};
 		(inInput ? Prog.Inputs : Prog.Outputs).push_back(itf);
 	}
@@ -656,7 +659,7 @@ private:
 	void BufferPlan(u32 inType, u32 inMatrixStride, bool inRowMajor, u32 inVectorStride, u32 inBase, cr::Array<u32>& outPlan)
 	{
 		const Type& t = T(inType);
-		switch (t.Kind)
+		switch (t.TypeKind)
 		{
 		case Kind::eBOOL:
 		case Kind::eINT:
@@ -869,7 +872,7 @@ private:
 		}
 
 		const Block& entry = ProgImpl.Blocks[0];
-		Prog.IsEmpty = ProgImpl.Blocks.size() == 1 && entry.First == entry.End && entry.Term == Term::eRETURN;
+		Prog.IsEmpty = ProgImpl.Blocks.size() == 1 && entry.First == entry.End && entry.Terminator == Term::eRETURN;
 		return ErrorText.empty();
 	}
 
@@ -926,17 +929,17 @@ private:
 			case spv::OpUndef:
 				break;
 			case spv::OpBranch:
-				outBlock.Term = Term::eBRANCH;
+				outBlock.Terminator = Term::eBRANCH;
 				outBlock.Target = BlockIndex(in[1]);
 				break;
 			case spv::OpBranchConditional:
-				outBlock.Term = Term::eCONDITIONAL;
+				outBlock.Terminator = Term::eCONDITIONAL;
 				outBlock.Cond = Reg(in[1]);
 				outBlock.Target = BlockIndex(in[2]);
 				outBlock.Other = BlockIndex(in[3]);
 				break;
 			case spv::OpSwitch:
-				outBlock.Term = Term::eSWITCH;
+				outBlock.Terminator = Term::eSWITCH;
 				outBlock.Cond = Reg(in[1]);
 				outBlock.Target = BlockIndex(in[2]);
 				outBlock.CaseFirst = u32(ProgImpl.Cases.size());
@@ -947,14 +950,14 @@ private:
 				outBlock.CaseCount = u32(ProgImpl.Cases.size()) - outBlock.CaseFirst;
 				break;
 			case spv::OpReturn:
-				outBlock.Term = Term::eRETURN;
+				outBlock.Terminator = Term::eRETURN;
 				break;
 			case spv::OpUnreachable:
-				outBlock.Term = Term::eRETURN;
+				outBlock.Terminator = Term::eRETURN;
 				break;
 			case spv::OpKill:
 			case spv::OpTerminateInvocation:
-				outBlock.Term = Term::eKILL;
+				outBlock.Terminator = Term::eKILL;
 				Prog.CanDiscard = true;
 				break;
 			case spv::OpReturnValue:
@@ -995,9 +998,9 @@ private:
 		{
 			ins.A = operand(3);
 			const Pointer& p = PointerOf(inOperands[3]);
-			ins.M = u32(p.Space);
+			ins.M = u32(p.MemSpace);
 			ins.B = p.Buffer;
-			if (p.Space == Space::eUNIFORM || p.Space == Space::eSTORAGE)
+			if (p.MemSpace == Space::eUNIFORM || p.MemSpace == Space::eSTORAGE)
 			{
 				cr::Array<u32> plan;
 				BufferPlan(p.Pointee, p.MatrixStride, p.RowMajor, p.VectorStride, 0, plan);
@@ -1010,7 +1013,7 @@ private:
 		case spv::OpStore:
 		{
 			const Pointer& p = PointerOf(inOperands[1]);
-			if (p.Space != Space::eMEMORY)
+			if (p.MemSpace != Space::eMEMORY)
 			{
 				return Error("stores to buffers or images are not supported");
 			}
@@ -1023,7 +1026,7 @@ private:
 		{
 			const Pointer& dst = PointerOf(inOperands[1]);
 			const Pointer& src = PointerOf(inOperands[2]);
-			if (dst.Space != Space::eMEMORY || src.Space != Space::eMEMORY)
+			if (dst.MemSpace != Space::eMEMORY || src.MemSpace != Space::eMEMORY)
 			{
 				return Error("OpCopyMemory is only supported between variables");
 			}
@@ -1036,7 +1039,7 @@ private:
 		case spv::OpCopyLogical:
 			ins.Op = spv::OpCopyObject;
 			ins.A = operand(3);
-			if (T(type).Kind == Kind::ePOINTER)
+			if (T(type).TypeKind == Kind::ePOINTER)
 			{
 				Pointers[inOperands[2]] = PointerOf(inOperands[3]);
 			}
@@ -1063,7 +1066,7 @@ private:
 			for (u32 k = insert ? 5 : 4; k < inCount; ++k)
 			{
 				const Type& ct = T(t);
-				if (ct.Kind == Kind::eSTRUCT)
+				if (ct.TypeKind == Kind::eSTRUCT)
 				{
 					offset += ct.MemberScalar[inOperands[k]];
 					t = ct.Members[inOperands[k]];
@@ -1311,7 +1314,7 @@ private:
 	{
 		const u32 type = inOperands[1], id = inOperands[2];
 		Pointer p = PointerOf(inOperands[3]);
-		const bool memory = p.Space == Space::eMEMORY || p.Space == Space::eBINDING;
+		const bool memory = p.MemSpace == Space::eMEMORY || p.MemSpace == Space::eBINDING;
 		u32 current = p.Pointee, staticOffset = 0;
 		Instr ins{.Op = spv::OpAccessChain, .Dst = Reg(id), .A = Reg(inOperands[3]), .Extra = u32(ProgImpl.Extra.size())};
 		for (u32 k = 4; k < inCount; ++k)
@@ -1319,7 +1322,7 @@ private:
 			const Type& t = T(current);
 			const u32 index = inOperands[k];
 			u32 stride = 0, next = 0;
-			switch (t.Kind)
+			switch (t.TypeKind)
 			{
 			case Kind::eSTRUCT:
 			{
@@ -1373,12 +1376,12 @@ private:
 			}
 			current = next;
 		}
-		if (T(type).Kind != Kind::ePOINTER)
+		if (T(type).TypeKind != Kind::ePOINTER)
 		{
 			return Error("access chain without a pointer type");
 		}
 		p.Pointee = current;
-		if (T(current).Kind != Kind::eMATRIX && T(current).Kind != Kind::eVECTOR)
+		if (T(current).TypeKind != Kind::eMATRIX && T(current).TypeKind != Kind::eVECTOR)
 		{
 			p.VectorStride = 4;
 		}
@@ -2480,7 +2483,7 @@ u32 Invocation::Run(const Resources& inRes, u32 inLaneMask)
 		LANES
 		{
 			previous[l] = b;
-			switch (blk.Term)
+			switch (blk.Terminator)
 			{
 			case Term::eBRANCH:
 				block[l] = blk.Target;

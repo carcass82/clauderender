@@ -32,7 +32,7 @@ namespace
 struct GltfContext
 {
 	const tinygltf::Model& Model;
-	Scene& Scene;
+	Scene& SceneRef;
 	i32 MaterialBase = 0;     // index of the first glTF material in Scene::materials
 	cr::Map<i32, i32> Images; // glTF image -> Scene::images index (-1 if unusable)
 	cr::Map<i32, i32> Meshes; // glTF mesh -> Scene::meshes index
@@ -127,10 +127,10 @@ i32 LoadTexture(GltfContext& inoutCtx, i32 inTextureIndex)
 	}
 
 	Image image = ConvertImage(inoutCtx.Model.images[source]);
-	i32 index = image.IsValid() ? i32(inoutCtx.Scene.Images.size()) : -1;
+	i32 index = image.IsValid() ? i32(inoutCtx.SceneRef.Images.size()) : -1;
 	if (image.IsValid())
 	{
-		inoutCtx.Scene.Images.push_back(cr::Move(image));
+		inoutCtx.SceneRef.Images.push_back(cr::Move(image));
 	}
 	inoutCtx.Images[source] = index;
 	return index;
@@ -379,8 +379,8 @@ i32 ConvertMesh(GltfContext& inoutCtx, i32 inMeshIndex)
 	}
 	mesh.ComputeBounds();
 
-	i32 index = i32(inoutCtx.Scene.Meshes.size());
-	inoutCtx.Scene.Meshes.push_back(cr::Move(mesh));
+	i32 index = i32(inoutCtx.SceneRef.Meshes.size());
+	inoutCtx.SceneRef.Meshes.push_back(cr::Move(mesh));
 	inoutCtx.Meshes[inMeshIndex] = index;
 	return index;
 }
@@ -427,7 +427,7 @@ void VisitNode(GltfContext& inoutCtx, i32 inNodeIndex, const cr::Float4x4& inPar
 
 	if (node.mesh >= 0 && node.mesh < i32(inoutCtx.Model.meshes.size()))
 	{
-		inoutCtx.Scene.Instances.push_back({ConvertMesh(inoutCtx, node.mesh), world});
+		inoutCtx.SceneRef.Instances.push_back({ConvertMesh(inoutCtx, node.mesh), world});
 	}
 
 	// KHR_lights_punctual: directional and point lights (spot lights become point lights).
@@ -441,7 +441,7 @@ void VisitNode(GltfContext& inoutCtx, i32 inNodeIndex, const cr::Float4x4& inPar
 		light.Direction = cr::Normalize(-cr::Float3(world[2])); // glTF lights point down -Z
 		light.Range = gl.range > 0.0 ? f32(gl.range) : 10.0f;
 		light.Type = gl.type == "directional" ? LightType::eDIRECTIONAL : LightType::ePOINT;
-		inoutCtx.Scene.Lights.push_back(light);
+		inoutCtx.SceneRef.Lights.push_back(light);
 	}
 
 	for (i32 child : node.children)

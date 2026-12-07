@@ -143,7 +143,7 @@ struct SamplerDesc
 	AddressMode Address = AddressMode::eREPEAT;
 	f32 MaxAnisotropy = 1.0f;
 	bool Compare = false; // depth comparison (shadow samplers)
-	CompareOp CompareOp = CompareOp::eLESS_EQUAL;
+	CompareOp CompareFunc = CompareOp::eLESS_EQUAL;
 	cr::Float4 BorderColor{1.0f};
 };
 
@@ -203,7 +203,7 @@ enum class BlendMode
 struct PipelineDesc
 {
 	ShaderHandle Shader;
-	VertexLayout VertexLayout;
+	VertexLayout VertexInput;
 	PrimitiveType Primitive = PrimitiveType::eTRIANGLES;
 	CullMode Cull = CullMode::eBACK;
 	bool DepthTest = true;
@@ -239,7 +239,7 @@ struct PassDesc
 	bool ClearDepth = true;
 	cr::Float4 Color{0.0f, 0.0f, 0.0f, 1.0f};
 	f32 Depth = 1.0f;
-	Viewport Viewport;
+	Viewport ViewRect;
 	cr::String DebugName;
 };
 

@@ -19,7 +19,7 @@ void PtScene::Build(const Scene& inS)
 	Triangles.clear();
 	Materials.clear();
 	Textures.clear();
-	EnvironmentCdf = BuildEnvironmentCdf(inS.Environment);
+	EnvironmentCdf = BuildEnvironmentCdf(inS.Sky);
 	cr::Array<cr::Float3> positions;
 
 	for (const Material& m : inS.Materials)
@@ -123,14 +123,14 @@ PtSceneView PtScene::HostView() const
 	v.Background = Background;
 	v.Epsilon = Epsilon;
 	v.HasTranslucent = HasTranslucent;
-	if (Source && Source->Environment.IsValid())
+	if (Source && Source->Sky.IsValid())
 	{
-		v.Environment = Source->Environment.Texels.data();
-		v.EnvironmentSize = Source->Environment.Size;
+		v.Environment = Source->Sky.Texels.data();
+		v.EnvironmentSize = Source->Sky.Size;
 		if (!EnvironmentCdf.empty())
 		{
 			v.EnvironmentCdf = EnvironmentCdf.data();
-			v.EnvironmentRes = cr::Min(Source->Environment.Size, kENVIRONMENT_MAX_RES);
+			v.EnvironmentRes = cr::Min(Source->Sky.Size, kENVIRONMENT_MAX_RES);
 		}
 	}
 	v.Exposure = Source ? Source->Exposure : 1.0f;

@@ -562,7 +562,7 @@ public:
 			info.maxAnisotropy = cr::Min(inDesc.MaxAnisotropy, Ctx.Properties.limits.maxSamplerAnisotropy);
 		}
 		info.compareEnable = inDesc.Compare;
-		info.compareOp = ToVk(inDesc.CompareOp);
+		info.compareOp = ToVk(inDesc.CompareFunc);
 		// shortcut: only the three standard border colors; custom ones need VK_EXT_custom_border_color.
 		const cr::Float4& c = inDesc.BorderColor;
 		info.borderColor = c == cr::Float4(0.0f)               ? VK_BORDER_COLOR_FLOAT_TRANSPARENT_BLACK
@@ -933,7 +933,7 @@ public:
 
 		// GL viewport: origin bottom-left. The back buffer is flipped (negative height) so the image
 		// is upright; offscreen targets keep GL's bottom-up rows. Winding flips with the viewport.
-		const Viewport& vp = inPass.Viewport;
+		const Viewport& vp = inPass.ViewRect;
 		const f32 w = f32(vp.Width > 0 ? vp.Width : i32(Pass->Extent.width));
 		const f32 h = f32(vp.Height > 0 ? vp.Height : i32(Pass->Extent.height));
 		VkViewport viewport{f32(vp.X), f32(vp.Y), w, h, 0.0f, 1.0f};
@@ -1483,9 +1483,9 @@ private:
 			{VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_FRAGMENT_BIT, shader->Fragment, "main", nullptr},
 		};
 
-		VkVertexInputBindingDescription binding{0, d.VertexLayout.Stride, VK_VERTEX_INPUT_RATE_VERTEX};
+		VkVertexInputBindingDescription binding{0, d.VertexInput.Stride, VK_VERTEX_INPUT_RATE_VERTEX};
 		cr::Array<VkVertexInputAttributeDescription> attributes;
-		for (const VertexAttribute& a : d.VertexLayout.Attributes)
+		for (const VertexAttribute& a : d.VertexInput.Attributes)
 		{
 			if (cr::Find(shader->VertexInputs.begin(), shader->VertexInputs.end(), a.Location) != shader->VertexInputs.end())
 			{

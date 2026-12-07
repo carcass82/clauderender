@@ -38,7 +38,7 @@ protected:
 		bool emissive = cr::AnyOf(scene.Materials.begin(),
 		                          scene.Materials.end(),
 		                          [](const cr::Material& inM) { return inM.Emissive != cr::Float3(0.0f); });
-		if (scene.Lights.empty() && !emissive && !scene.Background && !scene.Environment.IsValid())
+		if (scene.Lights.empty() && !emissive && !scene.Background && !scene.Sky.IsValid())
 		{
 			cr::LogInfo("Scene has no lights: adding a default sun");
 			scene.Lights.push_back(cr::Light{});

@@ -45,7 +45,7 @@ enum class Codec
 // How the texels are stored. For Codec::Masks: bytes per pixel and where each channel is.
 struct Layout
 {
-	Codec Codec = Codec::eNONE;
+	Codec Encoding = Codec::eNONE;
 	u32 Bytes = 0;
 	u32 Mask[4] = {0, 0, 0, 0}; // r, g, b, a; no alpha mask = opaque
 	bool Grey = false;          // copy red to green and blue
@@ -175,7 +175,7 @@ void DecodeBlock(Codec inCodec, const u8* inSrc, u8 (&outRgba)[64])
 struct Surfaces
 {
 	u32 Width = 0, Height = 0;
-	Layout Layout;
+	Layout PixelLayout;
 	u32 RowAlignment = 1; // uncompressed rows (KTX1: 4)
 	bool BottomUp = false;
 	u64 Offset = 0;     // face 0
@@ -195,18 +195,18 @@ u32 BlockBytes(Codec inCodec)
 
 u64 RowBytes(const Layout& inLayout, u32 inWidth, u32 inRowAlignment)
 {
-	return IsBlocks(inLayout.Codec) ? u64((inWidth + 3) / 4) * BlockBytes(inLayout.Codec)
-	                                : (u64(inWidth) * inLayout.Bytes + inRowAlignment - 1) / inRowAlignment * inRowAlignment;
+	return IsBlocks(inLayout.Encoding) ? u64((inWidth + 3) / 4) * BlockBytes(inLayout.Encoding)
+	                                   : (u64(inWidth) * inLayout.Bytes + inRowAlignment - 1) / inRowAlignment * inRowAlignment;
 }
 
 u64 Rows(const Layout& inLayout, u32 inHeight)
 {
-	return IsBlocks(inLayout.Codec) ? (inHeight + 3) / 4 : inHeight;
+	return IsBlocks(inLayout.Encoding) ? (inHeight + 3) / 4 : inHeight;
 }
 
 bool Check(const Surfaces& inS, cr::String& outError)
 {
-	if (inS.Layout.Codec == Codec::eNONE)
+	if (inS.PixelLayout.Encoding == Codec::eNONE)
 	{
 		outError = "unsupported pixel format";
 		return false;
@@ -222,7 +222,7 @@ bool Check(const Surfaces& inS, cr::String& outError)
 // Points `src` at face `face`, after checking that the whole face is inside the file.
 bool LocateFace(const Reader& inReader, const Surfaces& inS, i32 inFace, const u8*& outSrc, cr::String& outError)
 {
-	const u64 bytes = RowBytes(inS.Layout, inS.Width, inS.RowAlignment) * Rows(inS.Layout, inS.Height);
+	const u64 bytes = RowBytes(inS.PixelLayout, inS.Width, inS.RowAlignment) * Rows(inS.PixelLayout, inS.Height);
 	const u64 stride = inS.FaceStride ? inS.FaceStride : (bytes + 3) / 4 * 4;
 	const u64 offset = inS.Offset + stride * u64(inFace);
 	if (offset < inS.Offset || !inReader.Has(offset, bytes))
@@ -237,10 +237,10 @@ bool LocateFace(const Reader& inReader, const Surfaces& inS, i32 inFace, const u
 // Decodes face `face` to RGBA8, top row first.
 bool DecodeRgba8(const Reader& inReader, const Surfaces& inS, i32 inFace, cr::Array<u8>& outPixels, cr::String& outError)
 {
-	const Layout& layout = inS.Layout;
+	const Layout& layout = inS.PixelLayout;
 	const u32 width = inS.Width, height = inS.Height;
-	const bool blocks = IsBlocks(layout.Codec);
-	const u32 blockBytes = BlockBytes(layout.Codec);
+	const bool blocks = IsBlocks(layout.Encoding);
+	const u32 blockBytes = BlockBytes(layout.Encoding);
 	const u64 rowBytes = RowBytes(layout, width, inS.RowAlignment);
 	const u64 rows = Rows(layout, height);
 	const u8* src = nullptr;
@@ -259,7 +259,7 @@ bool DecodeRgba8(const Reader& inReader, const Surfaces& inS, i32 inFace, cr::Ar
 		{
 			for (u32 bx = 0; bx < (width + 3) / 4; ++bx)
 			{
-				DecodeBlock(layout.Codec, src + by * rowBytes + bx * blockBytes, block);
+				DecodeBlock(layout.Encoding, src + by * rowBytes + bx * blockBytes, block);
 				// Blocks at the right and bottom edges may be only partly inside the image.
 				for (u32 y = 0; y < 4 && by * 4 + y < height; ++y)
 				{
@@ -294,12 +294,12 @@ bool DecodeRgba8(const Reader& inReader, const Surfaces& inS, i32 inFace, cr::Ar
 // Decodes face `face` to linear radiance, top row first.
 bool DecodeRadiance(const Reader& inReader, const Surfaces& inS, i32 inFace, cr::Float3* outTexels, cr::String& outError)
 {
-	const Codec codec = inS.Layout.Codec;
+	const Codec codec = inS.PixelLayout.Encoding;
 	const u32 width = inS.Width, height = inS.Height;
 	if (codec == Codec::eHALF || codec == Codec::eFLOAT || codec == Codec::eBC6U || codec == Codec::eBC6S)
 	{
-		const u64 rowBytes = RowBytes(inS.Layout, width, inS.RowAlignment);
-		const u64 rows = Rows(inS.Layout, height);
+		const u64 rowBytes = RowBytes(inS.PixelLayout, width, inS.RowAlignment);
+		const u64 rows = Rows(inS.PixelLayout, height);
 		const u8* src = nullptr;
 		if (!LocateFace(inReader, inS, inFace, src, outError))
 		{
@@ -313,7 +313,7 @@ bool DecodeRadiance(const Reader& inReader, const Surfaces& inS, i32 inFace, cr:
 			{
 				for (u32 x = 0; x < width; ++x)
 				{
-					const u8* p = src + y * rowBytes + usize(x) * inS.Layout.Bytes;
+					const u8* p = src + y * rowBytes + usize(x) * inS.PixelLayout.Bytes;
 					for (i32 k = 0; k < 3; ++k)
 					{
 						if (codec == Codec::eHALF)
@@ -499,7 +499,7 @@ bool ParseDds(const Reader& inReader, Surfaces& outSurfaces, cr::String& outErro
 	}
 	const u32 caps2 = inReader.U32(112);
 	const bool dx10 = offset == 148;
-	outSurfaces = {.Width = width, .Height = height, .Layout = layout, .Offset = offset};
+	outSurfaces = {.Width = width, .Height = height, .PixelLayout = layout, .Offset = offset};
 	outSurfaces.Cube = dx10 ? (inReader.U32(136) & 0x4u) != 0 && inReader.U32(140) == 1 : (caps2 & 0xFE00u) == 0xFE00u; // cube flag and all six faces
 	if (outSurfaces.Cube && Check(outSurfaces, outError))
 	{
@@ -628,14 +628,14 @@ bool ParseKtx1(Reader& inReader, Surfaces& outSurfaces, cr::String& outError)
 	}
 	const bool bottomUp = KtxValue(inReader, 64, keyValueBytes, "KTXorientation").find("T=u") != cr::StringView::npos;
 	const Layout layout = GlLayout(inReader.U32(16), inReader.U32(24), inReader.U32(28));
-	if (inReader.Swap && (layout.Codec == Codec::eHALF || layout.Codec == Codec::eFLOAT))
+	if (inReader.Swap && (layout.Encoding == Codec::eHALF || layout.Encoding == Codec::eFLOAT))
 	{
 		outError = "big endian float data is not supported";
 		return false;
 	}
 	outSurfaces = {.Width = width,
 	               .Height = height,
-	               .Layout = layout,
+	               .PixelLayout = layout,
 	               .RowAlignment = 4,
 	               .BottomUp = bottomUp,
 	               .Offset = 64 + u64(keyValueBytes) + 4,
@@ -725,13 +725,13 @@ bool ParseKtx2(const Reader& inReader, Surfaces& outSurfaces, cr::String& outErr
 	const bool bottomUp = orientation.size() > 1 && orientation[1] == 'u';
 	outSurfaces = {.Width = width,
 	               .Height = height,
-	               .Layout = VkLayout(format),
+	               .PixelLayout = VkLayout(format),
 	               .BottomUp = bottomUp,
 	               .Offset = inReader.U64(80),
 	               .Cube = inReader.U32(36) == 6 && inReader.U32(32) == 0}; // faces, layers
 	if (outSurfaces.Cube && Check(outSurfaces, outError))
 	{ // faces are tightly packed
-		outSurfaces.FaceStride = RowBytes(outSurfaces.Layout, width, 1) * Rows(outSurfaces.Layout, height);
+		outSurfaces.FaceStride = RowBytes(outSurfaces.PixelLayout, width, 1) * Rows(outSurfaces.PixelLayout, height);
 	}
 	return true;
 }
@@ -779,7 +779,7 @@ bool DecodeDdsOrKtx(const u8* inData, usize inSize, Image& outImage, cr::String&
 	{
 		return false;
 	}
-	if (surfaces.Layout.Codec == Codec::eHALF || surfaces.Layout.Codec == Codec::eFLOAT)
+	if (surfaces.PixelLayout.Encoding == Codec::eHALF || surfaces.PixelLayout.Encoding == Codec::eFLOAT)
 	{
 		outError = "float formats are only supported for environment cube maps";
 		return false;

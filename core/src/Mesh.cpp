@@ -27,10 +27,10 @@ void Bounds::Expand(const Bounds& inB)
 
 void MeshData::ComputeBounds()
 {
-	Bounds = {};
+	LocalBounds = {};
 	for (const Vertex& v : Vertices)
 	{
-		Bounds.Expand(v.Position);
+		LocalBounds.Expand(v.Position);
 	}
 }
 
@@ -103,7 +103,7 @@ Bounds Scene::ComputeBounds() const
 	Bounds result;
 	for (const MeshInstance& inst : Instances)
 	{
-		const Bounds& b = Meshes[inst.MeshIndex].Bounds;
+		const Bounds& b = Meshes[inst.MeshIndex].LocalBounds;
 		if (!b.IsValid())
 		{
 			continue;

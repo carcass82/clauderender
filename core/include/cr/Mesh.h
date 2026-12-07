@@ -43,7 +43,7 @@ struct CR_API MeshData
 	cr::Array<Vertex> Vertices;
 	cr::Array<u32> Indices;
 	cr::Array<SubMesh> SubMeshes;
-	Bounds Bounds;
+	Bounds LocalBounds;
 
 	void ComputeBounds();
 	void ComputeNormals();  // smooth normals from triangles

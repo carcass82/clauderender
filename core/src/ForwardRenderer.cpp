@@ -171,7 +171,7 @@ bool ForwardRenderer::Init()
 	ShadowSampler = Device.CreateSampler({.Mipmaps = false,
 	                                      .Address = AddressMode::eCLAMP_TO_BORDER,
 	                                      .Compare = true,
-	                                      .CompareOp = CompareOp::eLESS_EQUAL,
+	                                      .CompareFunc = CompareOp::eLESS_EQUAL,
 	                                      .BorderColor = cr::Float4(1.0f)});
 
 	FrameBuffer = Device.CreateBuffer({BufferType::eUNIFORM, sizeof(FrameData), nullptr, true, "FrameData"});
@@ -186,13 +186,13 @@ bool ForwardRenderer::Init()
 
 	PipelineDesc forward;
 	forward.Shader = ForwardShader;
-	forward.VertexLayout = StandardVertexLayout();
+	forward.VertexInput = StandardVertexLayout();
 	forward.DebugName = "forward";
 	ForwardPipeline = Device.CreatePipeline(forward);
 
 	PipelineDesc shadow;
 	shadow.Shader = ShadowShader;
-	shadow.VertexLayout = StandardVertexLayout();
+	shadow.VertexInput = StandardVertexLayout();
 	shadow.ColorWrite = false;
 	shadow.Cull = CullMode::eNONE; // the ground plane is single sided
 	shadow.DepthBiasConstant = Settings.ShadowBiasConstant;
@@ -277,10 +277,10 @@ void ForwardRenderer::SetScene(const Scene& inScene)
 	}
 	MaterialBuffer = Device.CreateBuffer({BufferType::eUNIFORM, materialBytes.size(), materialBytes.data(), false, "MaterialData"});
 
-	if (inScene.Environment.IsValid())
+	if (inScene.Sky.IsValid())
 	{
-		CreateSky(inScene.Environment);
-		CreateIbl(inScene.Environment);
+		CreateSky(inScene.Sky);
+		CreateIbl(inScene.Sky);
 	}
 
 	// Translucency resources, created the first time a scene needs them.
@@ -288,7 +288,7 @@ void ForwardRenderer::SetScene(const Scene& inScene)
 	{
 		PipelineDesc blend;
 		blend.Shader = ForwardShader;
-		blend.VertexLayout = StandardVertexLayout();
+		blend.VertexInput = StandardVertexLayout();
 		blend.DepthWrite = false;
 		blend.Blend = BlendMode::eALPHA;
 		blend.DebugName = "forward blend";
@@ -307,7 +307,7 @@ void ForwardRenderer::SetScene(const Scene& inScene)
 			{.MinFilter = Filter::eNEAREST, .MagFilter = Filter::eNEAREST, .Mipmaps = false, .Address = AddressMode::eCLAMP_TO_EDGE});
 		PipelineDesc composite;
 		composite.Shader = CompositeShader;
-		composite.VertexLayout = {{{0, VertexFormat::eFLOAT3, 0}}, 12};
+		composite.VertexInput = {{{0, VertexFormat::eFLOAT3, 0}}, 12};
 		composite.Cull = CullMode::eNONE;
 		composite.DepthCompare = CompareOp::eALWAYS; // writes the opaque depth everywhere
 		composite.DebugName = "composite";
@@ -339,7 +339,7 @@ void ForwardRenderer::CreateSky(const Environment& inEnvironment)
 		SkyShader = LoadShader(Device, "sky");
 		PipelineDesc sky;
 		sky.Shader = SkyShader;
-		sky.VertexLayout = {{{0, VertexFormat::eFLOAT3, 0}}, 12};
+		sky.VertexInput = {{{0, VertexFormat::eFLOAT3, 0}}, 12};
 		sky.Cull = CullMode::eNONE;
 		sky.DepthTest = false; // drawn first, behind everything
 		sky.DepthWrite = false;
@@ -513,7 +513,7 @@ void ForwardRenderer::UpdateFrameData(const Camera& inCamera)
 	for (usize i = 0; i < SceneRef->Instances.size(); ++i)
 	{
 		const cr::Float4x4& model = SceneRef->Instances[i].Transform;
-		const Bounds& b = SceneRef->Meshes[SceneRef->Instances[i].MeshIndex].Bounds;
+		const Bounds& b = SceneRef->Meshes[SceneRef->Instances[i].MeshIndex].LocalBounds;
 		// shortcut: sphere of the largest half extent, exact for spheres; fine as a glass thickness guess.
 		const f32 scale = cr::Max({cr::Length(cr::Float3(model[0])), cr::Length(cr::Float3(model[1])), cr::Length(cr::Float3(model[2]))});
 		const cr::Float3 half = b.IsValid() ? b.Extent() * 0.5f : cr::Float3(0.0f);
@@ -566,7 +566,7 @@ void ForwardRenderer::DrawTranslucent(const Camera& inCamera)
 	{
 		const MeshInstance& inst = SceneRef->Instances[i];
 		const MeshData& mesh = SceneRef->Meshes[inst.MeshIndex];
-		const cr::Float3 center(inst.Transform * cr::Float4(mesh.Bounds.Center(), 1.0f));
+		const cr::Float3 center(inst.Transform * cr::Float4(mesh.LocalBounds.Center(), 1.0f));
 		const f32 distance = cr::Length(center - inCamera.Position);
 		for (usize s = 0; s < mesh.SubMeshes.size(); ++s)
 		{

@@ -674,7 +674,7 @@ public:
 		d.Filter = D3D12_FILTER(filter);
 		d.AddressU = d.AddressV = d.AddressW = ToD3D(inDesc.Address);
 		d.MaxAnisotropy = aniso ? UINT(cr::Clamp(inDesc.MaxAnisotropy, 1.0f, 16.0f)) : 1;
-		d.ComparisonFunc = inDesc.Compare ? ToD3D(inDesc.CompareOp) : D3D12_COMPARISON_FUNC_NEVER;
+		d.ComparisonFunc = inDesc.Compare ? ToD3D(inDesc.CompareFunc) : D3D12_COMPARISON_FUNC_NEVER;
 		for (i32 i = 0; i < 4; ++i)
 		{
 			d.BorderColor[i] = inDesc.BorderColor[i];
@@ -735,7 +735,7 @@ public:
 		p.Desc = inDesc;
 		p.Shader = shader->Data;
 		p.States = cr::MakeShared<cr::Map<PsoKey, ComPtr<ID3D12PipelineState>>>();
-		for (const VertexAttribute& a : inDesc.VertexLayout.Attributes)
+		for (const VertexAttribute& a : inDesc.VertexInput.Attributes)
 		{
 			D3D12_INPUT_ELEMENT_DESC e{};
 			e.SemanticName = "TEXCOORD";
@@ -953,7 +953,7 @@ public:
 			List->ClearDepthStencilView(dsv, D3D12_CLEAR_FLAG_DEPTH | D3D12_CLEAR_FLAG_STENCIL, inPass.Depth, 0, 0, nullptr);
 		}
 
-		const Viewport& vp = inPass.Viewport;
+		const Viewport& vp = inPass.ViewRect;
 		const i32 w = vp.Width > 0 ? vp.Width : width;
 		const i32 h = vp.Height > 0 ? vp.Height : height;
 		CurViewport = {f32(vp.X), f32(fb ? vp.Y : height - (vp.Y + h)), f32(w), f32(h), 0.0f, 1.0f};
@@ -1294,7 +1294,7 @@ private:
 			D3D12_VERTEX_BUFFER_VIEW v{};
 			v.BufferLocation = b->Resource->GetGPUVirtualAddress() + VertexOffset;
 			v.SizeInBytes = UINT(b->Size - VertexOffset);
-			v.StrideInBytes = p->Desc.VertexLayout.Stride;
+			v.StrideInBytes = p->Desc.VertexInput.Stride;
 			List->IASetVertexBuffers(0, 1, &v);
 		}
 		return true;

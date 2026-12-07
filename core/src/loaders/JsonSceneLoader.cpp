@@ -64,7 +64,7 @@ cr::Float4x4 Transform(const json& inJ)
 struct Context
 {
 	cr::Path Dir;
-	Scene& Scene;
+	Scene& SceneRef;
 	cr::Map<cr::String, i32> Materials; // name -> index
 	cr::Map<cr::String, i32> Images;    // path -> index
 
@@ -84,8 +84,8 @@ struct Context
 		{
 			throw SceneError("cannot load texture '" + path + "'");
 		}
-		Images[path] = i32(Scene.Images.size());
-		Scene.Images.push_back(cr::Move(image));
+		Images[path] = i32(SceneRef.Images.size());
+		SceneRef.Images.push_back(cr::Move(image));
 		return Images[path];
 	}
 
@@ -126,7 +126,7 @@ MeshData MakeShape(const json& inObj)
 
 void Parse(const json& inRoot, Context& inoutCtx)
 {
-	Scene& scene = inoutCtx.Scene;
+	Scene& scene = inoutCtx.SceneRef;
 	scene.Ambient = Vec3(inRoot, "ambient", scene.Ambient);
 	if (inRoot.contains("background"))
 	{
@@ -136,7 +136,7 @@ void Parse(const json& inRoot, Context& inoutCtx)
 	if (inRoot.contains("environment"))
 	{
 		const cr::String path = (inoutCtx.Dir / inRoot["environment"].get<cr::String>()).string();
-		if (!LoadEnvironment(path, scene.Environment))
+		if (!LoadEnvironment(path, scene.Sky))
 		{
 			throw SceneError("cannot load environment '" + path + "'");
 		}

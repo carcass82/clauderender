@@ -523,7 +523,7 @@ public:
 		d.Filter = D3D11_FILTER(filter);
 		d.AddressU = d.AddressV = d.AddressW = ToD3D(inDesc.Address);
 		d.MaxAnisotropy = aniso ? UINT(cr::Clamp(inDesc.MaxAnisotropy, 1.0f, 16.0f)) : 1;
-		d.ComparisonFunc = inDesc.Compare ? ToD3D(inDesc.CompareOp) : D3D11_COMPARISON_NEVER;
+		d.ComparisonFunc = inDesc.Compare ? ToD3D(inDesc.CompareFunc) : D3D11_COMPARISON_NEVER;
 		for (i32 i = 0; i < 4; ++i)
 		{
 			d.BorderColor[i] = inDesc.BorderColor[i];
@@ -586,7 +586,7 @@ public:
 		p.Topology = ToD3D(inDesc.Primitive);
 
 		cr::Array<D3D11_INPUT_ELEMENT_DESC> elements;
-		for (const VertexAttribute& a : inDesc.VertexLayout.Attributes)
+		for (const VertexAttribute& a : inDesc.VertexInput.Attributes)
 		{
 			D3D11_INPUT_ELEMENT_DESC e{};
 			e.SemanticName = "TEXCOORD";
@@ -822,7 +822,7 @@ public:
 
 		// GL viewports start at the bottom left. Offscreen targets store rows bottom-up, so their y is
 		// the row; the back buffer is stored top first.
-		const Viewport& vp = inPass.Viewport;
+		const Viewport& vp = inPass.ViewRect;
 		const i32 w = vp.Width > 0 ? vp.Width : width;
 		const i32 h = vp.Height > 0 ? vp.Height : height;
 		D3D11_VIEWPORT viewport{};
@@ -1014,7 +1014,7 @@ private:
 		if (Dx11Buffer* b = Buffers.Get(VertexBuffer))
 		{
 			ID3D11Buffer* buffer = b->Buffer.Get();
-			const UINT stride = p->Desc.VertexLayout.Stride;
+			const UINT stride = p->Desc.VertexInput.Stride;
 			const UINT offset = UINT(VertexOffset);
 			Context->IASetVertexBuffers(0, 1, &buffer, &stride, &offset);
 		}

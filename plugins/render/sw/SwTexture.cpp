@@ -152,7 +152,7 @@ bool Compare(cr::CompareOp inOp, f32 inReference, f32 inTexel)
 
 f32 CompareTexel(const SwTexture& inTex, const SwSampler& inS, i32 inMip, i32 inLayer, i32 inX, i32 inY, f32 inReference)
 {
-	return Compare(inS.Desc.CompareOp, inReference, TexelOrBorder(inTex, inS, inMip, inLayer, inX, inY).x) ? 1.0f : 0.0f;
+	return Compare(inS.Desc.CompareFunc, inReference, TexelOrBorder(inTex, inS, inMip, inLayer, inX, inY).x) ? 1.0f : 0.0f;
 }
 
 f32 CompareLevel(const SwTexture& inTex, const SwSampler& inS, cr::Float2 inUv, i32 inLayer, i32 inMip, Filter inFilter, f32 inReference)
