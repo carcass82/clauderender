@@ -827,4 +827,4 @@ private:
 
 } // namespace
 
-CR_DECLARE_PLUGIN(eRENDER, "gl", "OpenGL Raster", GLDevice)
+CR_DECLARE_PLUGIN(eRENDER, "gl", "OpenGL", GLDevice)

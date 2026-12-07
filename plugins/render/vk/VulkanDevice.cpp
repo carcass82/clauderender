@@ -1744,4 +1744,4 @@ private:
 
 } // namespace
 
-CR_DECLARE_PLUGIN(eRENDER, "vk", "Vulkan Raster", VulkanDevice)
+CR_DECLARE_PLUGIN(eRENDER, "vk", "Vulkan", VulkanDevice)

@@ -27,4 +27,4 @@ public:
 
 } // namespace
 
-CR_DECLARE_PLUGIN(eRENDER, "pt", "Software Path Tracer", PtDevice)
+CR_DECLARE_PLUGIN(eRENDER, "pt", "Software PT", PtDevice)

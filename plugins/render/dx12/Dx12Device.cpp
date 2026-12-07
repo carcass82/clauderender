@@ -1989,4 +1989,4 @@ private:
 
 } // namespace
 
-CR_DECLARE_PLUGIN(eRENDER, "dx12", "Direct3D 12 Raster", Dx12Device)
+CR_DECLARE_PLUGIN(eRENDER, "dx12", "Direct3D 12", Dx12Device)

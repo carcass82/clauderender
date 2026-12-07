@@ -56,4 +56,4 @@ public:
 
 } // namespace
 
-CR_DECLARE_PLUGIN(eRENDER, "cuda", "CUDA Path Tracer", CudaDevice)
+CR_DECLARE_PLUGIN(eRENDER, "cuda", "CUDA PT", CudaDevice)

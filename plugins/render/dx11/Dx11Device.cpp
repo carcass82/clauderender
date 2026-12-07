@@ -1317,4 +1317,4 @@ private:
 
 } // namespace
 
-CR_DECLARE_PLUGIN(eRENDER, "dx11", "Direct3D 11 Raster", Dx11Device)
+CR_DECLARE_PLUGIN(eRENDER, "dx11", "Direct3D 11", Dx11Device)
