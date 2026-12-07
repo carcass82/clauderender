@@ -46,6 +46,7 @@ bool Application::Startup()
 
 	// --exposure wins over the scene file.
 	SceneData.Exposure = cr::Max(1e-4f, ParsedArgs.GetFloat("exposure", SceneData.Exposure)); // NaN: 1e-4
+	SceneData.Gamma = cr::Max(0.1f, ParsedArgs.GetFloat("gamma", SceneData.Gamma));
 
 	// The render kernel decides what the window has to create (GL context, Vulkan surface, ...).
 	DevicePlugin = PluginLoader::LoadRenderDevice(renderName);
@@ -128,6 +129,7 @@ int Application::Run(int inArgc, char** inArgv)
 		          "  --height <n>         window height (default: %d)\n"
 		          "  --exposure <f>       radiance multiplier before tone mapping (default: "
 		          "scene, else 1)\n"
+		          "  --gamma <g>          display gamma (default: scene, else 2.2)\n"
 		          "  --novsync            disable vsync\n"
 		          "  --noui               no on-screen UI\n"
 		          "  --gpu <n>            GPU index (vk, vkpt, cuda, dx11, dx12, dx12pt)\n"
@@ -176,6 +178,8 @@ int Application::Run(int inArgc, char** inArgv)
 	auto last = cr::Now();
 	auto fpsStart = last;
 	int fpsFrames = 0;
+	double updateSum = 0.0, renderSum = 0.0, gpuSum = 0.0; // ms over the fps window
+	int gpuFrames = 0;
 	while (!Quit)
 	{
 		WindowPlugin->PollEvents(InputData);
@@ -208,9 +212,20 @@ int Application::Run(int inArgc, char** inArgv)
 			break;
 		}
 
+		const auto updateStart = cr::Now();
 		OnUpdate(dt);
+		updateSum += cr::ElapsedMs(updateStart);
 		DevicePlugin->BeginFrame();
+		const auto renderStart = cr::Now();
+		DevicePlugin->BeginGpuTimer();
 		OnRender();
+		DevicePlugin->EndGpuTimer();
+		renderSum += cr::ElapsedMs(renderStart);
+		if (const float gpuMs = DevicePlugin->GpuTimeMs(); gpuMs >= 0.0f)
+		{
+			gpuSum += gpuMs;
+			++gpuFrames;
+		}
 		if (Ui)
 		{
 			OnUi();
@@ -234,6 +249,13 @@ int Application::Run(int inArgc, char** inArgv)
 		const double elapsed = cr::SecondsBetween(fpsStart, presented);
 		if (elapsed >= 0.5)
 		{
+			CurrentStats = {.Fps = float(fpsFrames / elapsed),
+			                .FrameMs = float(elapsed * 1000.0 / fpsFrames),
+			                .UpdateMs = float(updateSum / fpsFrames),
+			                .RenderMs = float(renderSum / fpsFrames),
+			                .GpuRenderMs = gpuFrames > 0 ? float(gpuSum / gpuFrames) : -1.0f};
+			updateSum = renderSum = gpuSum = 0.0;
+			gpuFrames = 0;
 			cr::String title = cr::FormatString("{} - {:.0f} fps", Title, fpsFrames / elapsed);
 			if (const cr::String status = OnStatus(); !status.empty())
 			{

@@ -25,6 +25,26 @@ CudaPathTracer::CudaPathTracer(cr::IWindow& inWindow, cr::CpuFramebuffer& inFram
 {
 }
 
+CudaPathTracer::~CudaPathTracer()
+{
+	if (TimerBegin)
+	{
+		cudaEventDestroy(TimerBegin);
+	}
+	if (TimerEnd)
+	{
+		cudaEventDestroy(TimerEnd);
+	}
+}
+
+bool CudaPathTracer::Init()
+{
+	// Without the events there is simply no GPU time.
+	CUDA_CHECK(cudaEventCreate(&TimerBegin));
+	CUDA_CHECK(cudaEventCreate(&TimerEnd));
+	return true;
+}
+
 void CudaPathTracer::SetScene(const cr::Scene& inScene)
 {
 	Scene.Build(inScene);
@@ -100,12 +120,26 @@ void CudaPathTracer::Render(const cr::Camera& inCamera)
 	}
 	DeviceView.Lights = Lights.Data();
 	DeviceView.Exposure = Scene.Source->Exposure;
+	DeviceView.InvGamma = 1.0f / Scene.Source->Gamma;
 	DeviceView.LightCount = u32(lights.size());
 
-	if (!CUDA_CHECK(LaunchShadeKernel(DeviceView, View, SampleCount, Accum.Data(), Pixels.Data()))
-	    || !CUDA_CHECK(cudaMemcpy(Framebuffer.Pixels.data(), Pixels.Data(), pixelCount * sizeof(u32), cudaMemcpyDeviceToHost)))
+	if (TimerBegin && TimerEnd)
+	{
+		cudaEventRecord(TimerBegin);
+	}
+	const bool launched = CUDA_CHECK(LaunchShadeKernel(DeviceView, View, SampleCount, Accum.Data(), Pixels.Data()));
+	if (TimerBegin && TimerEnd)
+	{
+		cudaEventRecord(TimerEnd);
+	}
+	if (!launched || !CUDA_CHECK(cudaMemcpy(Framebuffer.Pixels.data(), Pixels.Data(), pixelCount * sizeof(u32), cudaMemcpyDeviceToHost)))
 	{
 		return;
+	}
+	float gpuMs = 0.0f; // the copy waited for the kernel, so both events have happened
+	if (TimerBegin && TimerEnd && cudaEventElapsedTime(&gpuMs, TimerBegin, TimerEnd) == cudaSuccess)
+	{
+		Framebuffer.GpuMs = gpuMs;
 	}
 	++SampleCount;
 

@@ -10,6 +10,7 @@
 #include <cr/ForwardRenderer.h>
 #include <cr/Log.h>
 #include <cr/Renderer.h>
+#include <cr/Types.h>
 #include <cr/Ui.h>
 #include <cr/base/Algorithm.h>
 #include <cr/base/FileSystem.h>
@@ -31,6 +32,7 @@ protected:
 	{
 		cr::Scene& scene = GetScene();
 		SceneLabel = "Scene: " + (Args().Has("scene") ? cr::Path(Args().Get("scene")).filename().string() : cr::String("demo (built-in)"));
+		TriangleLabel = "Triangles: " + GroupDigits(CountTriangles(scene));
 		// Bare model files often carry no lights: add a sun so there is something to see.
 		// Scenes that define a background (an environment light) are left as they are.
 		bool emissive = cr::AnyOf(scene.Materials.begin(),
@@ -91,9 +93,10 @@ protected:
 	void OnUi() override
 	{
 		cr::ui::BeginPanel("Controls");
-		cr::ui::Text(SceneLabel);
-		// Every renderer reads the exposure each frame.
+		DrawStats();
+		// Every renderer reads these two each frame.
 		cr::ui::SpinBox("Exposure", GetScene().Exposure, 0.1f, 1e-4f);
+		cr::ui::SpinBox("Gamma", GetScene().Gamma, 0.1f, 0.1f);
 		cr::ui::EndPanel();
 	}
 
@@ -102,10 +105,52 @@ protected:
 	void OnShutdown() override { Renderer.reset(); } // before the device goes away
 
 private:
+	// Triangles drawn: every instance counts.
+	static u64 CountTriangles(const cr::Scene& inScene)
+	{
+		u64 triangles = 0;
+		for (const cr::MeshInstance& instance : inScene.Instances)
+		{
+			for (const cr::SubMesh& sub : inScene.Meshes[instance.MeshIndex].SubMeshes)
+			{
+				triangles += sub.IndexCount / 3;
+			}
+		}
+		return triangles;
+	}
+
+	// 1234567 -> "1,234,567"
+	static cr::String GroupDigits(u64 inValue)
+	{
+		cr::String text = cr::ToString(inValue);
+		for (int i = int(text.size()) - 3; i > 0; i -= 3)
+		{
+			text.insert(usize(i), 1, ',');
+		}
+		return text;
+	}
+
+	void DrawStats()
+	{
+		const cr::FrameStats& stats = Stats();
+		cr::ui::BeginGroupBox("Stats");
+		cr::ui::Text(SceneLabel);
+		cr::ui::Text(cr::FormatString("Window: {} ({})", WindowDescription().DisplayName, WindowDescription().FileName));
+		cr::ui::Text(cr::FormatString("Render: {} ({})", DeviceDescription().DisplayName, DeviceDescription().FileName));
+		cr::ui::Text(cr::FormatString("FPS: {:.1f}", stats.Fps));
+		cr::ui::Text(cr::FormatString("Frame: {:.2f} ms", stats.FrameMs));
+		cr::ui::Text(cr::FormatString("Update: {:.2f} ms", stats.UpdateMs));
+		cr::ui::Text(cr::FormatString("Render (CPU): {:.2f} ms", stats.RenderMs));
+		cr::ui::Text(stats.GpuRenderMs < 0.0f ? cr::String("Render (GPU): n/a") : cr::FormatString("Render (GPU): {:.2f} ms", stats.GpuRenderMs));
+		cr::ui::Text(TriangleLabel);
+		cr::ui::EndGroupBox();
+	}
+
 	cr::Camera Camera;
 	cr::FlyCameraController Controller;
 	cr::UniquePtr<cr::IRenderer> Renderer;
 	cr::String SceneLabel;
+	cr::String TriangleLabel;
 };
 
 CR_APP_MAIN(ViewerApp)

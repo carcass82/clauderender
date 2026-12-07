@@ -14,5 +14,5 @@ void main()
     vec3 direction = p.xyz / p.w - frame.cameraPosition.xyz;
     vec3 color = textureLod(environment, vec3(direction.xy, -direction.z), 0.0).rgb * frame.ambient.w;
     color = color / (1.0 + color);
-    outColor = vec4(pow(color, vec3(1.0 / 2.2)), 1.0);
+    outColor = vec4(pow(color, vec3(frame.display.y)), 1.0);
 }

@@ -67,8 +67,9 @@ class CudaPathTracer final : public cr::IRenderer
 {
 public:
 	CudaPathTracer(cr::IWindow& inWindow, cr::CpuFramebuffer& inFramebuffer);
+	~CudaPathTracer() override;
 
-	bool Init() override { return true; }
+	bool Init() override;
 	void SetScene(const cr::Scene& inScene) override;
 	void Render(const cr::Camera& inCamera) override;
 	cr::String Status() const override;
@@ -96,4 +97,6 @@ private:
 	DeviceArray<u32> Pixels;
 	u32 SampleCount = 0;
 	double TotalMs = 0.0;
+	cudaEvent_t TimerBegin = nullptr; // around the shading kernel
+	cudaEvent_t TimerEnd = nullptr;
 };

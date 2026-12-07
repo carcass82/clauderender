@@ -142,6 +142,7 @@ void Parse(const json& inRoot, Context& inoutCtx)
 		}
 	}
 	scene.Exposure = cr::Max(Float(inRoot, "exposure", scene.Exposure), 1e-4f);
+	scene.Gamma = cr::Max(Float(inRoot, "gamma", scene.Gamma), 0.1f);
 
 	if (inRoot.contains("camera"))
 	{

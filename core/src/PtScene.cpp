@@ -134,6 +134,7 @@ PtSceneView PtScene::HostView() const
 		}
 	}
 	v.Exposure = Source ? Source->Exposure : 1.0f;
+	v.InvGamma = 1.0f / (Source ? Source->Gamma : 2.2f);
 	return v;
 }
 

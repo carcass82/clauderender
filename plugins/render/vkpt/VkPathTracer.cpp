@@ -53,6 +53,7 @@ struct PushConstants
 	int EnvironmentSize;
 	float Exposure;
 	int EnvironmentRes; // 0 = no importance sampling
+	float InvGamma;
 };
 static_assert(sizeof(PushConstants) <= 128); // guaranteed push constant size
 
@@ -99,6 +100,7 @@ VkPathTracer::~VkPathTracer()
 	vkDestroyPipelineLayout(device, PipelineLayout, nullptr);
 	vkDestroyDescriptorSetLayout(device, SetLayout, nullptr);
 	vkDestroyFence(device, Fence, nullptr);
+	Timer.Destroy(device);
 	vkDestroyCommandPool(device, CommandPool, nullptr);
 }
 
@@ -121,6 +123,7 @@ bool VkPathTracer::Init()
 		return false;
 	}
 	VkFenceCreateInfo fenceInfo{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
+	Timer.Create(Context.PhysicalDevice, device, Context.QueueFamily, 1);
 	if (!VK_CHECK(vkCreateFence(device, &fenceInfo, nullptr, &Fence)))
 	{
 		return false;
@@ -617,7 +620,8 @@ void VkPathTracer::Render(const cr::Camera& inCamera)
 	                         Scene.HasTranslucent ? 1 : 0,
 	                         Scene.Source->Environment.IsValid() ? Scene.Source->Environment.Size : 0,
 	                         Scene.Source->Exposure,
-	                         Scene.HostView().EnvironmentRes};
+	                         Scene.HostView().EnvironmentRes,
+	                         1.0f / Scene.Source->Gamma};
 	const bool ok = Submit(
 		[&](VkCommandBuffer inCommands)
 		{
@@ -629,7 +633,10 @@ void VkPathTracer::Render(const cr::Camera& inCamera)
 			vkCmdBindPipeline(inCommands, VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR, Pipeline);
 			vkCmdBindDescriptorSets(inCommands, VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR, PipelineLayout, 0, 1, &Set, 0, nullptr);
 			vkCmdPushConstants(inCommands, PipelineLayout, VK_SHADER_STAGE_RAYGEN_BIT_KHR, 0, sizeof(push), &push);
+			Timer.Reset(inCommands, 0);
+			Timer.Begin(inCommands, 0);
 			vkCmdTraceRaysKHR(inCommands, &RaygenRegion, &MissRegion, &HitRegion, &CallableRegion, u32(View.Width), u32(View.Height), 1);
+			Timer.End(inCommands, 0);
 			FullBarrier(inCommands);
 			const VkBufferCopy copy{0, 0, pixelCount * sizeof(u32)};
 			vkCmdCopyBuffer(inCommands, Buffers[kPIXELS].Buffer, Readback.Buffer, 1, &copy);
@@ -640,6 +647,7 @@ void VkPathTracer::Render(const cr::Camera& inCamera)
 		return;
 	}
 	cr::MemCopy(Framebuffer.Pixels.data(), Readback.Mapped, pixelCount * sizeof(u32));
+	Framebuffer.GpuMs = Timer.Read(Context.Device, 0); // Submit() waited for the commands
 	++SampleCount;
 
 	TotalMs += cr::ElapsedMs(start);

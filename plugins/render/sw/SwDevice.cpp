@@ -1293,4 +1293,4 @@ private:
 
 } // namespace
 
-CR_DECLARE_PLUGIN(eRENDER, "sw", SwDevice)
+CR_DECLARE_PLUGIN(eRENDER, "sw", "Software Raster", SwDevice)

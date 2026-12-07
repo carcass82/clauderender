@@ -15,6 +15,10 @@ CR_API void EndPanel();
 
 CR_API void Text(cr::StringView inText);
 
+// A titled, bordered group inside a panel. Every BeginGroupBox() needs an EndGroupBox().
+CR_API void BeginGroupBox(const char* inTitle);
+CR_API void EndGroupBox();
+
 // A number field with -/+ buttons; values below `inMin` are raised to it. True when the value changed.
 CR_API bool SpinBox(const char* inLabel, float& inoutValue, float inStep, float inMin);
 

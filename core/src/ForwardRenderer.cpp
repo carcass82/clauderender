@@ -46,7 +46,8 @@ struct FrameData
 	cr::Float4 SunColor;       // rgb = color * intensity, w = 1 if there is a sun
 	cr::Float4 ShadowParams;   // x = 1 / shadow map size, y = point light count, w = shadows enabled
 	cr::Float4x4 InvViewProj;
-	cr::Float4 Ibl; // x = 1 when lit by the environment; yzw: constants of Ibl.h
+	cr::Float4 Ibl;     // x = 1 when lit by the environment; yzw: constants of Ibl.h
+	cr::Float4 Display; // x = gamma, y = 1 / gamma
 };
 
 struct ObjectData
@@ -489,6 +490,7 @@ void ForwardRenderer::UpdateFrameData(const Camera& inCamera)
 	frame.SunViewProj = SunViewProj;
 	frame.CameraPosition = cr::Float4(inCamera.Position, 1.0f);
 	frame.Ambient = cr::Float4(SceneRef->Ambient, SceneRef->Exposure);
+	frame.Display = cr::Float4(SceneRef->Gamma, 1.0f / SceneRef->Gamma, 0.0f, 0.0f);
 	frame.Ibl = cr::Float4(Prefiltered && IblTable ? 1.0f : 0.0f, float(kIBL_LEVELS - 1), float(kIBL_TABLE_SIZE), float(kIBL_MAX_EXPONENT_LOG2));
 	if (sun)
 	{
@@ -678,7 +680,7 @@ cr::Float4 ForwardRenderer::ClearColor() const
 		// Same tone map + gamma as forward.frag, so the sky matches the path tracer's.
 		const cr::Float3 exposed = *SceneRef->Background * SceneRef->Exposure;
 		cr::Float3 c = exposed / (1.0f + exposed);
-		return cr::Float4(cr::Pow(c, cr::Float3(1.0f / 2.2f)), 1.0f);
+		return cr::Float4(cr::Pow(c, cr::Float3(1.0f / SceneRef->Gamma)), 1.0f);
 	}
 	return Settings.ClearColor;
 }

@@ -81,7 +81,7 @@ vec3 SceneRadiance(vec3 origin, vec3 dir, vec2 uv)
     vec4 clip = frame.viewProj * vec4(origin + dir * dist, 1.0);
     if (clip.w <= 0.0)   // behind the camera: nothing on screen
         return frame.ibl.x > 0.0 ? Environment(dir, 0.0) : frame.ambient.rgb;
-    vec3 c = pow(texture(sceneColor, clip.xy / clip.w * 0.5 + 0.5).rgb, vec3(2.2));
+    vec3 c = pow(texture(sceneColor, clip.xy / clip.w * 0.5 + 0.5).rgb, vec3(frame.display.x));
     return c / max(1.0 - c, vec3(1.0 / 255.0)) / frame.ambient.w;   // undo exposure and tone map of main()
 }
 
@@ -173,5 +173,5 @@ void main()
     // Reinhard tone map + gamma: the back buffer is not sRGB.
     color *= frame.ambient.w;   // exposure
     color = color / (1.0 + color);
-    outColor = vec4(pow(color, vec3(1.0 / 2.2)), blended ? alpha : 1.0);
+    outColor = vec4(pow(color, vec3(frame.display.y)), blended ? alpha : 1.0);
 }

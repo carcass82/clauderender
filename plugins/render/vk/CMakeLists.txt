@@ -8,4 +8,5 @@ cr_add_plugin(render_vk
         VulkanContext.h
         VulkanFormats.h
         VulkanSwapchain.h
+        VulkanTimer.h
     LIBS volk vma cr_glsl)

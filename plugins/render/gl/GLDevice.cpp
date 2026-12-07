@@ -193,11 +193,17 @@ public:
 		glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
 		glPixelStorei(GL_PACK_ALIGNMENT, 1);
 		glEnable(GL_TEXTURE_CUBE_MAP_SEAMLESS);
+		glCreateQueries(GL_TIMESTAMP, GLsizei(TimerQueries.size()), TimerQueries.data());
 		return true;
 	}
 
 	void Shutdown() override
 	{
+		if (TimerQueries[0]) // not after a failed Init(): the entry points may be missing
+		{
+			glDeleteQueries(GLsizei(TimerQueries.size()), TimerQueries.data());
+			TimerQueries = {};
+		}
 		Buffers.ForEach([](GLBuffer& inB) { glDeleteBuffers(1, &inB.Id); });
 		Textures.ForEach([](GLTexture& inT) { glDeleteTextures(1, &inT.Id); });
 		Samplers.ForEach([](GLuint& inS) { glDeleteSamplers(1, &inS); });
@@ -513,6 +519,46 @@ public:
 
 	cr::Int2 BackbufferSize() const override { return Window->GetFramebufferSize(); }
 
+	// Pairs of timestamp queries used in turn, so reading one never waits for the GPU.
+	void BeginGpuTimer() override
+	{
+		for (int i = 0; i < kTIMERS; ++i)
+		{
+			const int pair = (Timer + i) % kTIMERS; // oldest first: the newest result wins
+			GLint available = 0;
+			if (TimerPending[pair])
+			{
+				glGetQueryObjectiv(TimerQueries[pair * 2 + 1], GL_QUERY_RESULT_AVAILABLE, &available);
+			}
+			if (available)
+			{
+				GLuint64 begin = 0, end = 0;
+				glGetQueryObjectui64v(TimerQueries[pair * 2], GL_QUERY_RESULT, &begin);
+				glGetQueryObjectui64v(TimerQueries[pair * 2 + 1], GL_QUERY_RESULT, &end);
+				GpuMs = float(double(end - begin) * 1e-6);
+				TimerPending[pair] = false;
+			}
+		}
+		TimerOpen = !TimerPending[Timer];
+		if (TimerOpen)
+		{
+			glQueryCounter(TimerQueries[Timer * 2], GL_TIMESTAMP);
+		}
+	}
+
+	void EndGpuTimer() override
+	{
+		if (TimerOpen)
+		{
+			glQueryCounter(TimerQueries[Timer * 2 + 1], GL_TIMESTAMP);
+			TimerPending[Timer] = true;
+			Timer = (Timer + 1) % kTIMERS;
+			TimerOpen = false;
+		}
+	}
+
+	float GpuTimeMs() const override { return GpuMs; }
+
 	void BeginPass(const PassDesc& inPass) override
 	{
 		if (!inPass.DebugName.empty())
@@ -767,6 +813,13 @@ private:
 	HandlePool<GLPipeline> Pipelines;
 	HandlePool<GLFramebuffer> Framebuffers;
 
+	static constexpr int kTIMERS = 4;
+	cr::StaticArray<GLuint, kTIMERS * 2> TimerQueries{};
+	cr::StaticArray<bool, kTIMERS> TimerPending{};
+	int Timer = 0;
+	bool TimerOpen = false;
+	float GpuMs = -1.0f;
+
 	u32 PipelineId = 0; // current graphics pipeline
 	IndexType IndexType = IndexType::eU_INT32;
 	usize IndexOffset = 0;
@@ -774,4 +827,4 @@ private:
 
 } // namespace
 
-CR_DECLARE_PLUGIN(eRENDER, "gl", GLDevice)
+CR_DECLARE_PLUGIN(eRENDER, "gl", "OpenGL Raster", GLDevice)

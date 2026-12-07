@@ -18,6 +18,7 @@
 #include "VulkanContext.h"
 #include "VulkanFormats.h"
 #include "VulkanSwapchain.h"
+#include "VulkanTimer.h"
 
 #include <cr/HandlePool.h>
 #include <cr/Plugin.h>
@@ -102,6 +103,7 @@ struct Frame
 	void* StagingPtr = nullptr;
 	VkDeviceSize StagingUsed = 0;
 	cr::Array<cr::Function<void()>> Deletions; // run once the GPU finished this frame
+	bool Timed = false;                        // this frame wrote its pair of timestamps
 };
 
 // The attachments of the current pass, kept so the pass can be suspended and resumed.
@@ -258,6 +260,7 @@ public:
 		CapsInfo.Rasterization = true;
 		CapsInfo.ComputeShaders = true;
 		CapsInfo.MaxTextureSize = int(Ctx.Properties.limits.maxImageDimension2D);
+		Timer.Create(Ctx.PhysicalDevice, Ctx.Device, Ctx.QueueFamily, kFRAMES_IN_FLIGHT);
 		return true;
 	}
 
@@ -302,6 +305,7 @@ public:
 		Readback = {};
 		vkDestroyCommandPool(Ctx.Device, UploadPool, nullptr);
 		vkDestroyFence(Ctx.Device, UploadFence, nullptr);
+		Timer.Destroy(Ctx.Device);
 		DestroySwapchain();
 		vkDestroyPipelineLayout(Ctx.Device, PipelineLayout, nullptr);
 		vkDestroyDescriptorSetLayout(Ctx.Device, SetLayout, nullptr);
@@ -723,6 +727,11 @@ public:
 		vkWaitForFences(Ctx.Device, 1, &f.Fence, VK_TRUE, UINT64_MAX);
 		RunDeletions(f);
 		f.StagingUsed = 0;
+		if (f.Timed) // the fence says its timestamps are there
+		{
+			GpuMs = Timer.Read(Ctx.Device, FrameIndex);
+			f.Timed = false;
+		}
 
 		// Recreate the swapchain when the window size changed or presenting reported it out of date.
 		cr::Int2 size = Window->GetFramebufferSize();
@@ -764,6 +773,7 @@ public:
 		vkResetCommandPool(Ctx.Device, f.Pool, 0);
 		BeginCommandBuffer(f.Cmd);
 		Recording = true;
+		Timer.Reset(f.Cmd, FrameIndex);
 		if (ImageIndex != UINT32_MAX)
 		{
 			// The previous contents are not needed (as after a GL swap).
@@ -816,6 +826,25 @@ public:
 		FrameIndex = (FrameIndex + 1) % kFRAMES_IN_FLIGHT;
 		BoundPipeline = VK_NULL_HANDLE;
 	}
+
+	void BeginGpuTimer() override
+	{
+		if (Recording)
+		{
+			Timer.Begin(CurrentCmd(), FrameIndex);
+		}
+	}
+
+	void EndGpuTimer() override
+	{
+		if (Recording && Timer.Pool)
+		{
+			Timer.End(CurrentCmd(), FrameIndex);
+			Frames[FrameIndex].Timed = true;
+		}
+	}
+
+	float GpuTimeMs() const override { return GpuMs; }
 
 	void BeginPass(const PassDesc& inPass) override
 	{
@@ -1685,6 +1714,8 @@ private:
 	cr::StaticArray<Frame, kFRAMES_IN_FLIGHT> Frames{};
 	u32 FrameIndex = 0;
 	u32 ImageIndex = UINT32_MAX;
+	VulkanTimer Timer;
+	float GpuMs = -1.0f;
 	bool Recording = false;    // between BeginFrame and EndFrame
 	bool WaitForImage = false; // the next submit must wait for imageAcquired
 	VkCommandPool UploadPool = VK_NULL_HANDLE;
@@ -1713,4 +1744,4 @@ private:
 
 } // namespace
 
-CR_DECLARE_PLUGIN(eRENDER, "vk", VulkanDevice)
+CR_DECLARE_PLUGIN(eRENDER, "vk", "Vulkan Raster", VulkanDevice)

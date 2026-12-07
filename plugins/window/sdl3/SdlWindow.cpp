@@ -262,4 +262,4 @@ private:
 
 } // namespace
 
-CR_DECLARE_PLUGIN(eWINDOW, "sdl3", SdlWindow)
+CR_DECLARE_PLUGIN(eWINDOW, "sdl3", "SDL3", SdlWindow)

@@ -44,6 +44,7 @@ layout(push_constant, scalar) uniform Push {
     int environmentSize;
     float exposure;
     int environmentRes;
+    float invGamma;
 } pc;
 
 layout(location = 0) rayPayloadEXT int hitTriangle;
@@ -503,7 +504,7 @@ uint ToPixel(vec3 c)
 {
     c *= pc.exposure;
     c = c / (1.0 + c);
-    c = vec3(Pow(c.r, 1.0 / 2.2), Pow(c.g, 1.0 / 2.2), Pow(c.b, 1.0 / 2.2));
+    c = vec3(Pow(c.r, pc.invGamma), Pow(c.g, pc.invGamma), Pow(c.b, pc.invGamma));
     uvec3 bytes = uvec3(clamp(c, 0.0, 1.0) * 255.0 + 0.5);
     return bytes.r | (bytes.g << 8) | (bytes.b << 16) | 0xff000000u;
 }

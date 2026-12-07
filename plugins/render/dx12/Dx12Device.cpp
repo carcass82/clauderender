@@ -321,6 +321,7 @@ struct FrameData
 	UINT RingBase = 0; // first SRV set of this frame's ring segment
 	UINT RingUsed = 0;
 	cr::Array<ComPtr<ID3D12Object>> Deferred; // released once the GPU is done with the frame
+	bool Timed = false;                       // this frame resolved its pair of timestamps
 };
 
 class Dx12Device final : public IRenderDevice
@@ -347,6 +348,7 @@ public:
 		}
 		CapsInfo.ApiName = "Direct3D 12";
 		CapsInfo.Rasterization = true;
+		CreateTimer();
 		CapsInfo.ComputeShaders = false;
 		CapsInfo.MaxTextureSize = 16384;
 		LogInfo("Direct3D 12 device: {}", CapsInfo.DeviceName);
@@ -390,6 +392,8 @@ public:
 		}
 		BackDepth.Reset();
 		SwapChain.Reset();
+		TimerHeap.Reset();
+		TimerReadback.Reset();
 		List.Reset();
 		Queue.Reset();
 		InfoQueue.Reset();
@@ -853,12 +857,34 @@ public:
 		Frame = (Frame + 1) % kFRAMES;
 		WaitFor(Frames[Frame].Fence);
 		RecycleFrame(Frames[Frame]);
+		ReadTimer();
 		Frames[Frame].Allocator->Reset();
 		List->Reset(Frames[Frame].Allocator.Get(), nullptr);
 		BeginCommandList();
 	}
 
 	cr::Int2 BackbufferSize() const override { return Size; }
+
+	// One pair of timestamps per frame in flight, resolved into a readback buffer.
+	void BeginGpuTimer() override
+	{
+		if (TimerHeap)
+		{
+			List->EndQuery(TimerHeap.Get(), D3D12_QUERY_TYPE_TIMESTAMP, Frame * 2);
+		}
+	}
+
+	void EndGpuTimer() override
+	{
+		if (TimerHeap)
+		{
+			List->EndQuery(TimerHeap.Get(), D3D12_QUERY_TYPE_TIMESTAMP, Frame * 2 + 1);
+			List->ResolveQueryData(TimerHeap.Get(), D3D12_QUERY_TYPE_TIMESTAMP, Frame * 2, 2, TimerReadback.Get(), Frame * 2 * sizeof(u64));
+			Frames[Frame].Timed = true;
+		}
+	}
+
+	float GpuTimeMs() const override { return GpuMs; }
 
 	void BeginPass(const PassDesc& inPass) override
 	{
@@ -1853,6 +1879,48 @@ private:
 		LogInfo("Direct3D 12 debug layer: {} errors or warnings", problems);
 	}
 
+	// Without the heap or its buffer there is simply no GPU time.
+	void CreateTimer()
+	{
+		D3D12_QUERY_HEAP_DESC heap{};
+		heap.Type = D3D12_QUERY_HEAP_TYPE_TIMESTAMP;
+		heap.Count = kFRAMES * 2;
+		if (FAILED(Queue->GetTimestampFrequency(&TimerFrequency)) || FAILED(Device->CreateQueryHeap(&heap, IID_PPV_ARGS(&TimerHeap)))
+		    || !CreateResource(HeapType(D3D12_HEAP_TYPE_READBACK),
+		                       BufferResourceDesc(heap.Count * sizeof(u64)),
+		                       D3D12_RESOURCE_STATE_COPY_DEST,
+		                       nullptr,
+		                       TimerReadback))
+		{
+			TimerHeap.Reset();
+		}
+	}
+
+	// The timestamps of the current frame slot, once the fence said the GPU is done with it.
+	void ReadTimer()
+	{
+		FrameData& f = Frames[Frame];
+		if (!f.Timed)
+		{
+			return;
+		}
+		f.Timed = false;
+		const D3D12_RANGE range{Frame * 2 * sizeof(u64), (Frame * 2 + 2) * sizeof(u64)};
+		const D3D12_RANGE written{0, 0};
+		void* mapped = nullptr;
+		if (SUCCEEDED(TimerReadback->Map(0, &range, &mapped)))
+		{
+			const u64* ticks = static_cast<const u64*>(mapped) + Frame * 2;
+			GpuMs = float(double(ticks[1] - ticks[0]) * 1000.0 / double(TimerFrequency));
+			TimerReadback->Unmap(0, &written);
+		}
+	}
+
+	ComPtr<ID3D12QueryHeap> TimerHeap;
+	ComPtr<ID3D12Resource> TimerReadback;
+	UINT64 TimerFrequency = 0;
+	float GpuMs = -1.0f;
+
 	IWindow* Window = nullptr;
 	HWND Hwnd = nullptr;
 	bool Debug = false;
@@ -1921,4 +1989,4 @@ private:
 
 } // namespace
 
-CR_DECLARE_PLUGIN(eRENDER, "dx12", Dx12Device)
+CR_DECLARE_PLUGIN(eRENDER, "dx12", "Direct3D 12 Raster", Dx12Device)

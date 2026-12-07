@@ -75,6 +75,7 @@ struct Scene
 	cr::Optional<SceneCamera> Camera;
 	Environment Environment; // sky cube map; when valid it replaces `background`
 	float Exposure = 1.0f;   // radiance multiplier before tone mapping, > 0
+	float Gamma = 2.2f;      // display encoding after tone mapping: colour^(1 / gamma), > 0
 
 	CR_API Bounds ComputeBounds() const;
 };

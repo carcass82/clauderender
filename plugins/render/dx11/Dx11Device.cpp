@@ -266,6 +266,7 @@ public:
 		CapsInfo.Rasterization = true;
 		CapsInfo.ComputeShaders = false;
 		CapsInfo.MaxTextureSize = 16384;
+		CreateTimers();
 		LogInfo("Direct3D 11 device: {} (feature level {}.{})", CapsInfo.DeviceName, int(FeatureLevel) >> 12, (int(FeatureLevel) >> 8) & 0xf);
 		return true;
 	}
@@ -291,6 +292,7 @@ public:
 		BackRtv.Reset();
 		BackDsv.Reset();
 		BackDepth.Reset();
+		Timers = {};
 		SwapChain.Reset();
 		Context1.Reset();
 		Context.Reset();
@@ -739,6 +741,37 @@ public:
 	}
 
 	cr::Int2 BackbufferSize() const override { return Size; }
+
+	// Query sets used in turn, so reading one never waits for the GPU.
+	void BeginGpuTimer() override
+	{
+		for (int i = 0; i < kTIMERS; ++i)
+		{
+			CollectTimer((Timer + i) % kTIMERS); // oldest first: the newest result wins
+		}
+		TimerQueries& t = Timers[Timer];
+		TimerOpen = t.Disjoint && !t.Pending;
+		if (TimerOpen)
+		{
+			Context->Begin(t.Disjoint.Get());
+			Context->End(t.Begin.Get());
+		}
+	}
+
+	void EndGpuTimer() override
+	{
+		if (TimerOpen)
+		{
+			TimerQueries& t = Timers[Timer];
+			Context->End(t.End.Get());
+			Context->End(t.Disjoint.Get());
+			t.Pending = true;
+			Timer = (Timer + 1) % kTIMERS;
+			TimerOpen = false;
+		}
+	}
+
+	float GpuTimeMs() const override { return GpuMs; }
 
 	void BeginPass(const PassDesc& inPass) override
 	{
@@ -1200,6 +1233,51 @@ private:
 		LogInfo("Direct3D 11 debug layer: {} errors or warnings", problems);
 	}
 
+	static constexpr int kTIMERS = 4;
+	struct TimerQueries
+	{
+		ComPtr<ID3D11Query> Disjoint, Begin, End;
+		bool Pending = false;
+	};
+
+	void CreateTimers()
+	{
+		const D3D11_QUERY_DESC disjoint{D3D11_QUERY_TIMESTAMP_DISJOINT, 0};
+		const D3D11_QUERY_DESC timestamp{D3D11_QUERY_TIMESTAMP, 0};
+		for (TimerQueries& t : Timers)
+		{
+			if (FAILED(Device->CreateQuery(&disjoint, &t.Disjoint)) || FAILED(Device->CreateQuery(&timestamp, &t.Begin))
+			    || FAILED(Device->CreateQuery(&timestamp, &t.End)))
+			{
+				t = {};
+			}
+		}
+	}
+
+	void CollectTimer(int inIndex)
+	{
+		TimerQueries& t = Timers[inIndex];
+		D3D11_QUERY_DATA_TIMESTAMP_DISJOINT disjoint{};
+		UINT64 begin = 0, end = 0;
+		const UINT flags = D3D11_ASYNC_GETDATA_DONOTFLUSH;
+		if (!t.Pending || Context->GetData(t.Disjoint.Get(), &disjoint, sizeof(disjoint), flags) != S_OK
+		    || Context->GetData(t.Begin.Get(), &begin, sizeof(begin), flags) != S_OK
+		    || Context->GetData(t.End.Get(), &end, sizeof(end), flags) != S_OK)
+		{
+			return;
+		}
+		t.Pending = false;
+		if (!disjoint.Disjoint && disjoint.Frequency > 0)
+		{
+			GpuMs = float(double(end - begin) * 1000.0 / double(disjoint.Frequency));
+		}
+	}
+
+	cr::StaticArray<TimerQueries, kTIMERS> Timers;
+	int Timer = 0;
+	bool TimerOpen = false;
+	float GpuMs = -1.0f;
+
 	IWindow* Window = nullptr;
 	HWND Hwnd = nullptr;
 	bool Debug = false;
@@ -1239,4 +1317,4 @@ private:
 
 } // namespace
 
-CR_DECLARE_PLUGIN(eRENDER, "dx11", Dx11Device)
+CR_DECLARE_PLUGIN(eRENDER, "dx11", "Direct3D 11 Raster", Dx11Device)

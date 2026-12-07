@@ -207,6 +207,17 @@ void EndPanel()
 	ImGui::End();
 }
 
+void BeginGroupBox(const char* inTitle)
+{
+	ImGui::BeginChild(inTitle, ImVec2(0.0f, 0.0f), ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeX | ImGuiChildFlags_AutoResizeY);
+	ImGui::SeparatorText(inTitle);
+}
+
+void EndGroupBox()
+{
+	ImGui::EndChild();
+}
+
 void Text(cr::StringView inText)
 {
 	ImGui::TextUnformatted(inText.data(), inText.data() + inText.size());

@@ -15,6 +15,16 @@ namespace cr
 
 class UiLayer;
 
+// Performance of the main loop, averaged over about half a second (zero until the first one).
+struct FrameStats
+{
+	float Fps = 0.0f;
+	float FrameMs = 0.0f;      // the whole loop, including the wait for vsync
+	float UpdateMs = 0.0f;     // OnUpdate()
+	float RenderMs = 0.0f;     // CPU time of OnRender()
+	float GpuRenderMs = -1.0f; // GPU time of the work OnRender() submitted; negative: not measured
+};
+
 // Base class for every app / technique. Subclass it, override the On*() hooks, call Run().
 //
 // Command line handled here:
@@ -23,6 +33,7 @@ class UiLayer;
 //   --scene <file>        scene to load (.json scene file, .obj, .gltf); default: built-in demo scene
 //   --width/--height <n>  window size
 //   --exposure <f>        radiance multiplier before tone mapping (default: scene file, else 1)
+//   --gamma <g>           display gamma (default: scene file, else 2.2)
 //   --novsync             disable vsync
 //   --noui                no on-screen UI (clean screenshots)
 //   --gpu <n>             GPU index for kernels that can choose (vk, vkpt, cuda); default: chosen by the kernel
@@ -58,6 +69,9 @@ protected:
 	// The scene from --scene (or the demo scene). Loaded before OnInit(), shared by every render kernel.
 	Scene& GetScene() { return SceneData; }
 	u64 FrameIndex() const { return CurrentFrame; }
+	const FrameStats& Stats() const { return CurrentStats; }
+	const PluginDescription& WindowDescription() const { return WindowPlugin.Description(); }
+	const PluginDescription& DeviceDescription() const { return DevicePlugin.Description(); }
 	void RequestQuit() { Quit = true; }
 
 private:
@@ -73,6 +87,7 @@ private:
 	PluginObject<IWindow> WindowPlugin; // declared first: must outlive the device
 	PluginObject<IRenderDevice> DevicePlugin;
 	cr::UniquePtr<UiLayer> Ui; // null with --noui
+	FrameStats CurrentStats;
 	u64 CurrentFrame = 0;
 	bool Quit = false;
 };

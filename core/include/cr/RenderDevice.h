@@ -74,6 +74,13 @@ public:
 	// Limits drawing to a rectangle (origin bottom left, like Viewport) until the pass ends.
 	virtual void SetScissor(int inX, int inY, int inWidth, int inHeight) = 0;
 
+	// --- GPU timing ---
+	// Measure the GPU work submitted between the two calls (once per frame, outside any pass).
+	virtual void BeginGpuTimer() {}
+	virtual void EndGpuTimer() {}
+	// The latest result in ms, a few frames old; negative when there is none (no GPU, no support).
+	virtual float GpuTimeMs() const { return -1.0f; }
+
 	// --- Commands (inside a pass, except Dispatch) ---
 	virtual void SetPipeline(PipelineHandle inPipeline) = 0;
 	virtual void SetVertexBuffer(BufferHandle inBuffer, usize inOffset = 0) = 0;

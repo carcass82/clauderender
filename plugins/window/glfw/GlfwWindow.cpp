@@ -410,4 +410,4 @@ private:
 
 } // namespace
 
-CR_DECLARE_PLUGIN(eWINDOW, "glfw", GlfwWindow)
+CR_DECLARE_PLUGIN(eWINDOW, "glfw", "GLFW", GlfwWindow)

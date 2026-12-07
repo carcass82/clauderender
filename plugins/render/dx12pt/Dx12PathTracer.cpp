@@ -63,8 +63,9 @@ struct PushConstants
 	int EnvironmentSize;
 	float Exposure;
 	int EnvironmentRes; // 0 = no importance sampling
+	float InvGamma;
 };
-static_assert(sizeof(PushConstants) == 96);
+static_assert(sizeof(PushConstants) == 100);
 
 constexpr UINT kROOT_CONSTANTS = sizeof(PushConstants) / 4;
 constexpr UINT kFIRST_SRV_PARAM = 2; // 0: constants, 1: acceleration structure
@@ -161,7 +162,32 @@ bool Dx12PathTracer::Init()
 		return false;
 	}
 	Event = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+	CreateTimer();
 	return Event && CreatePipeline();
+}
+
+void Dx12PathTracer::CreateTimer()
+{
+	D3D12_QUERY_HEAP_DESC heap{};
+	heap.Type = D3D12_QUERY_HEAP_TYPE_TIMESTAMP;
+	heap.Count = 2;
+	if (FAILED(Context.Queue->GetTimestampFrequency(&TimerFrequency)) || FAILED(Context.Device->CreateQueryHeap(&heap, IID_PPV_ARGS(&TimerHeap)))
+	    || !CreateBuffer(TimerReadback, 2 * sizeof(u64), Heap::eREADBACK))
+	{
+		TimerHeap.Reset();
+	}
+}
+
+void Dx12PathTracer::ReadTimer()
+{
+	void* mapped = nullptr;
+	if (TimerHeap && SUCCEEDED(TimerReadback->Map(0, nullptr, &mapped)))
+	{
+		const u64* ticks = static_cast<const u64*>(mapped);
+		Framebuffer.GpuMs = float(double(ticks[1] - ticks[0]) * 1000.0 / double(TimerFrequency));
+		const D3D12_RANGE written{0, 0};
+		TimerReadback->Unmap(0, &written);
+	}
 }
 
 bool Dx12PathTracer::CreatePipeline()
@@ -545,7 +571,8 @@ void Dx12PathTracer::Render(const cr::Camera& inCamera)
 	                         Scene.HasTranslucent ? 1 : 0,
 	                         Scene.Source->Environment.IsValid() ? Scene.Source->Environment.Size : 0,
 	                         Scene.Source->Exposure,
-	                         Scene.HostView().EnvironmentRes};
+	                         Scene.HostView().EnvironmentRes,
+	                         1.0f / Scene.Source->Gamma};
 	const bool ok = Submit(
 		[&](ID3D12GraphicsCommandList4* inCommands)
 		{
@@ -568,7 +595,16 @@ void Dx12PathTracer::Render(const cr::Camera& inCamera)
 			dispatch.Width = UINT(View.Width);
 			dispatch.Height = UINT(View.Height);
 			dispatch.Depth = 1;
+			if (TimerHeap)
+			{
+				inCommands->EndQuery(TimerHeap.Get(), D3D12_QUERY_TYPE_TIMESTAMP, 0);
+			}
 			inCommands->DispatchRays(&dispatch);
+			if (TimerHeap)
+			{
+				inCommands->EndQuery(TimerHeap.Get(), D3D12_QUERY_TYPE_TIMESTAMP, 1);
+				inCommands->ResolveQueryData(TimerHeap.Get(), D3D12_QUERY_TYPE_TIMESTAMP, 0, 2, TimerReadback.Get(), 0);
+			}
 
 			D3D12_RESOURCE_BARRIER toCopy = Transition(Pixels.Get(), D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_COPY_SOURCE);
 			inCommands->ResourceBarrier(1, &toCopy);
@@ -588,6 +624,7 @@ void Dx12PathTracer::Render(const cr::Camera& inCamera)
 	}
 	cr::MemCopy(Framebuffer.Pixels.data(), mapped, pixelCount * sizeof(u32));
 	Readback->Unmap(0, nullptr);
+	ReadTimer(); // Submit() waited for the commands
 	++SampleCount;
 
 	TotalMs += cr::ElapsedMs(start);

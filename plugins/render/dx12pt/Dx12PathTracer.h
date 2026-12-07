@@ -66,6 +66,8 @@ private:
 	bool Submit(Record&& inRecord); // records, executes and waits
 	bool BuildAccel(ComPtr<ID3D12Resource>& outAccel, const D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_INPUTS& inInputs);
 	bool CreatePipeline();
+	void CreateTimer();
+	void ReadTimer();
 
 	const Dx12PtContext& Context;
 	cr::IWindow& Window;
@@ -79,6 +81,9 @@ private:
 	ComPtr<ID3D12RootSignature> RootSignature;
 	ComPtr<ID3D12StateObject> Pipeline;
 	ComPtr<ID3D12Resource> ShaderTable;
+	ComPtr<ID3D12QueryHeap> TimerHeap; // two timestamps around the dispatch; null: no GPU time
+	ComPtr<ID3D12Resource> TimerReadback;
+	UINT64 TimerFrequency = 0;
 
 	cr::PtScene Scene;
 	cr::StaticArray<ComPtr<ID3D12Resource>, kSLOT_COUNT> Buffers;

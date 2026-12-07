@@ -1,6 +1,7 @@
 #pragma once
 
 #include "VulkanCommon.h"
+#include "VulkanTimer.h"
 
 #include <cr/PtScene.h>
 #include <cr/Renderer.h>
@@ -90,6 +91,7 @@ private:
 	VkCommandPool CommandPool = VK_NULL_HANDLE;
 	VkCommandBuffer Commands = VK_NULL_HANDLE;
 	VkFence Fence = VK_NULL_HANDLE;
+	VulkanTimer Timer;
 	VkDescriptorSetLayout SetLayout = VK_NULL_HANDLE;
 	VkPipelineLayout PipelineLayout = VK_NULL_HANDLE;
 	VkPipeline Pipeline = VK_NULL_HANDLE;

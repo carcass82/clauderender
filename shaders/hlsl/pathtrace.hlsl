@@ -39,6 +39,7 @@ cbuffer Push : register(b0)
     float3 up; uint lightCount;
     float3 background; float epsilon;
     int hasTranslucent; int environmentSize; float exposure; int environmentRes;
+    float invGamma;
 };
 
 struct Payload { int hitTriangle; };
@@ -526,7 +527,7 @@ uint ToPixel(float3 c)
 {
     c *= exposure;
     c = c / (1.0 + c);
-    c = float3(Pow(c.r, 1.0 / 2.2), Pow(c.g, 1.0 / 2.2), Pow(c.b, 1.0 / 2.2));
+    c = float3(Pow(c.r, invGamma), Pow(c.g, invGamma), Pow(c.b, invGamma));
     uint3 bytes = (uint3)(clamp(c, 0.0, 1.0) * 255.0 + 0.5);
     return bytes.r | (bytes.g << 8) | (bytes.b << 16) | 0xff000000u;
 }

@@ -17,6 +17,7 @@ struct CpuFramebuffer
 	int Width = 0;
 	int Height = 0;
 	cr::Array<u32> Pixels;
+	float GpuMs = -1.0f; // GPU time of the renderer's last frame; negative: not measured
 };
 
 // Base for kernels that do not rasterize (path tracers): they provide their own IRenderer
@@ -50,6 +51,7 @@ public:
 
 	cr::Int2 BackbufferSize() const override { return Window->GetFramebufferSize(); }
 	CpuFramebuffer* CpuTarget() override { return &CpuFrame; }
+	float GpuTimeMs() const override { return CpuFrame.GpuMs; }
 
 	bool ReadBackbuffer(cr::Array<u8>& outRgba, int& outWidth, int& outHeight) override
 	{

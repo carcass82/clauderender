@@ -177,7 +177,7 @@ PluginObject<typename PluginInterface<Kind>::Type> LoadPlugin(const cr::String& 
 	}
 
 	LogInfo("Loaded {} plugin '{}'", KindName(Kind), info->Name);
-	return PluginObject<T>(object, info->Destroy, cr::Move(library));
+	return PluginObject<T>(object, info->Destroy, cr::Move(library), {path.filename().string(), info->DisplayName});
 }
 
 } // namespace

@@ -177,4 +177,4 @@ private:
 
 } // namespace
 
-CR_DECLARE_PLUGIN(eRENDER, "dx12pt", Dx12PtDevice)
+CR_DECLARE_PLUGIN(eRENDER, "dx12pt", "Direct3D 12 Path Tracer", Dx12PtDevice)

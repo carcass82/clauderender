@@ -75,6 +75,7 @@ struct PtSceneView
 	const cr::Float3* Environment = nullptr; // cube map replacing `background` (cr/CubeMap.h)
 	int EnvironmentSize = 0;
 	float Exposure = 1.0f;
+	float InvGamma = 1.0f / 2.2f;
 	const float* EnvironmentCdf = nullptr; // importance sampling (cr/EnvironmentSampling.h)
 	int EnvironmentRes = 0;
 };
@@ -111,11 +112,11 @@ CR_HD inline cr::Float3 PtSky(const PtSceneView& inScene, const cr::Float3& inDi
 }
 
 // Same tone map + gamma as shaders/glsl/forward.frag, so kernels can be compared.
-CR_HD inline u32 PtToPixel(cr::Float3 inC, float inExposure)
+CR_HD inline u32 PtToPixel(cr::Float3 inC, float inExposure, float inInvGamma)
 {
 	inC *= inExposure;
 	inC = inC / (1.0f + inC);
-	inC = cr::Pow(inC, cr::Float3(1.0f / 2.2f));
+	inC = cr::Pow(inC, cr::Float3(inInvGamma));
 	auto byte = [](float inV) { return u32(cr::Clamp(inV, 0.0f, 1.0f) * 255.0f + 0.5f); };
 	return byte(inC.r) | (byte(inC.g) << 8) | (byte(inC.b) << 16) | 0xff000000u; // RGBA8 in memory
 }
@@ -473,7 +474,7 @@ CR_HD inline u32 PtShadePixel(const PtSceneView& inScene, const PtView& inView, 
 	{
 		inoutAccum += l;
 	}
-	return PtToPixel(inoutAccum * (1.0f / float(inSampleIndex + 1)), inScene.Exposure);
+	return PtToPixel(inoutAccum * (1.0f / float(inSampleIndex + 1)), inScene.Exposure, inScene.InvGamma);
 }
 
 } // namespace cr

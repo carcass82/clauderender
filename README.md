@@ -116,7 +116,18 @@ Controls: WASD/QE move, hold right mouse button to look, Shift moves faster, F1 
 
 ## On-screen UI
 
-A panel shows the scene being rendered and an exposure spinbox. It works on every kernel and window plugin, and it is part of `--screenshot` images; pass `--noui` for clean renders (e.g. to compare kernels). While the mouse is over the panel, or a field is being typed into, the camera does not react and Esc does not quit.
+A panel shows a **Stats** box and spinboxes for exposure and gamma. It works on every kernel and window plugin, and it is part of `--screenshot` images; pass `--noui` for clean renders (e.g. to compare kernels). While the mouse is over the panel, or a field is being typed into, the camera does not react and Esc does not quit.
+
+The Stats box has the scene name, the window and render plugins (name and file), the triangle count (summed over instances) and these timings, averaged over the last half second:
+
+| Line | Measures |
+|---|---|
+| FPS, Frame | the whole main loop, so with vsync it follows the display |
+| Update | `OnUpdate`; CPU only, it submits no GPU work |
+| Render (CPU) | CPU time spent in `OnRender` |
+| Render (GPU) | GPU time of the work submitted by `OnRender`; `n/a` on `sw` and `pt`, which use no GPU |
+
+The UI itself is in neither Render line. With vsync on an idle GPU may lower its clock, so the GPU time can read higher than under load; use `--novsync` to measure.
 
 Apps add widgets in `Application::OnUi()` with the functions of `cr/Ui.h`:
 
@@ -124,7 +135,9 @@ Apps add widgets in `Application::OnUi()` with the functions of `cr/Ui.h`:
 void OnUi() override
 {
     cr::ui::BeginPanel("Controls");
-    cr::ui::Text("Scene: cornell.json");
+    cr::ui::BeginGroupBox("Stats");
+    cr::ui::Text(cr::FormatString("FPS: {:.1f}", Stats().Fps));
+    cr::ui::EndGroupBox();
     cr::ui::SpinBox("Exposure", GetScene().Exposure, 0.1f, 1e-4f);  // value, step, minimum
     cr::ui::EndPanel();
 }
@@ -157,7 +170,7 @@ Shaders are read from `shaders/<language>/` in the source tree at startup. You c
 | `vkpt` | Vulkan 1.3 + KHR ray tracing | The same path tracer, ported to GLSL, on hardware ray tracing |
 | `dx12pt` | Direct3D 12 + DXR (Windows) | The same path tracer, ported to HLSL, on hardware ray tracing |
 
-Apps call `cr::CreateRenderer(Device())`. It returns the kernel's own renderer if it has one (`IRenderDevice::CreateRenderer()`), otherwise a `ForwardRenderer`. Every kernel renders the same `cr::Scene` and `cr::Camera`, so screenshots of one scene can be compared directly. All kernels use the same tone mapping (Reinhard + gamma 2.2).
+Apps call `cr::CreateRenderer(Device())`. It returns the kernel's own renderer if it has one (`IRenderDevice::CreateRenderer()`), otherwise a `ForwardRenderer`. Every kernel renders the same `cr::Scene` and `cr::Camera`, so screenshots of one scene can be compared directly. All kernels use the same tone mapping (Reinhard + gamma, 2.2 by default).
 
 The path tracer. Its integrator is `core/include/cr/PathTracing.h`: header-only code that compiles for both CPU and GPU (`CR_HD`). Scene preparation is in `cr::PtScene`. `pt` (`plugins/render/pathtracer`) and `cuda` (`plugins/render/cuda`) only drive it, so they trace the same paths with the same random numbers:
 - **Progressive:** each frame adds 1 sample per pixel. Accumulation restarts when the camera moves or the window is resized. `--frames N` therefore gives N spp. The window title shows fps (all kernels), plus spp and ms/spp for the path tracers.
@@ -234,6 +247,8 @@ The GL, Vulkan and software raster kernels can't use emissive surfaces as lights
 - Cube arrays and mip levels below the top one are ignored or rejected. Volume textures are not supported.
 
 **Exposure:** `"exposure"` in a scene file or `--exposure <f>` (wins) multiplies radiance before the Reinhard tone map. Default 1.
+
+**Gamma:** `"gamma"` in a scene file or `--gamma <g>` (wins) is the exponent of the output encoding, applied after the tone map. Default 2.2, minimum 0.1. It does not change how textures are decoded.
 
 **Textures:** anything stb reads (PNG, JPEG, TGA, BMP, ...), plus DDS, KTX1 and KTX2, recognised by content. DDS and KTX are decoded to RGBA8 at load time (`core/src/loaders/CompressedImage.cpp`), so every kernel supports them:
 - **Formats:** BC1-BC7 and 8-bit uncompressed.
@@ -347,7 +362,7 @@ For something completely different, skip `ForwardRenderer` and use `Device()` di
 ## Adding a plugin
 
 1. Implement `cr::IWindow` or `cr::IRenderDevice` in `plugins/<kind>/<name>/`.
-2. Add `CR_DECLARE_PLUGIN(Window, "name", MyWindow)` (or `Render`) once in a `.cpp` file.
+2. Add `CR_DECLARE_PLUGIN(eWINDOW, "name", "Friendly Name", MyWindow)` (or `eRENDER`) once in a `.cpp` file.
 3. Add `cr_add_plugin(<kind>_<name> SOURCES ... LIBS ...)` and `add_subdirectory` it from the top-level CMake file.
 
 A render kernel states which API it needs (`RequiredApi()`), and the window plugin prepares that API.
@@ -355,6 +370,7 @@ A render kernel states which API it needs (`RequiredApi()`), and the window plug
 A kernel that doesn't rasterize sets `caps.rasterization = false` and returns its own renderer from `CreateRenderer()`. `ForwardRenderer::Init()` then refuses to run on it, with a clear error.
 
 For the UI, a raster kernel implements `SetScissor`, a kernel that presents a CPU image returns it from `CpuTarget()`, and a window plugin fills the mouse, key and `TextInput` fields of `InputState` (overriding `GetWindowSize()` if mouse coordinates are not framebuffer pixels).
+For the GPU time, a kernel implements `BeginGpuTimer`, `EndGpuTimer` and `GpuTimeMs` without ever waiting for the GPU; one that renders into a CPU image stores the time in `CpuFramebuffer::GpuMs` instead. Both are optional.
 
 Plugins and apps must be built with the same compiler: the interfaces are C++ classes.
 If you change `IWindow`, `IRenderDevice` or `PluginInfo`, bump `kPLUGIN_ABI_VERSION`.

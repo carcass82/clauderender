@@ -284,4 +284,4 @@ private:
 
 } // namespace
 
-CR_DECLARE_PLUGIN(eRENDER, "vkpt", VkPtDevice)
+CR_DECLARE_PLUGIN(eRENDER, "vkpt", "Vulkan Path Tracer", VkPtDevice)
