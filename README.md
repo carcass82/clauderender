@@ -16,7 +16,7 @@ System dependencies (nothing is downloaded at build time):
 
 | Library | Needed for |
 |---|---|
-| glm, stb, nlohmann_json | core (required) |
+| glm, stb, nlohmann_json, Dear ImGui 1.92+ (with its CMake package) | core (required) |
 | SDL3 | `window_sdl3` plugin |
 | GLFW 3.4+ | `window_glfw` plugin (same features as `window_sdl3`) |
 | OpenGL, GLEW | `render_gl` plugin |
@@ -57,7 +57,7 @@ You need:
 - [vcpkg](https://github.com/microsoft/vcpkg), with the `VCPKG_ROOT` environment variable pointing to it, and the libraries installed once:
 
   ```powershell
-  & "$env:VCPKG_ROOT\vcpkg.exe" install --triplet x64-windows glm stb nlohmann-json "sdl3[vulkan]" glfw3 glew opengl-registry egl-registry glslang spirv-tools spirv-headers spirv-cross
+  & "$env:VCPKG_ROOT\vcpkg.exe" install --triplet x64-windows glm stb nlohmann-json imgui "sdl3[vulkan]" glfw3 glew opengl-registry egl-registry glslang spirv-tools spirv-headers spirv-cross
   ```
 - The [Vulkan SDK](https://vulkan.lunarg.com/) for `render_vk` and `render_vkpt` (headers, and the validation layer used by `--debug`).
 - The CUDA toolkit for `render_cuda` (tested: 13.5).
@@ -109,10 +109,28 @@ On Windows, replace `./build/bin/cr_viewer` with `.\build\windows-release\bin\cr
 ./build/bin/cr_viewer --frames 60 --screenshot out.png
 ```
 
-Other options: `--width`, `--height`, `--novsync`, `--gpu <n>` (Vulkan kernels and CUDA: GPU index as listed in the log; Vulkan defaults to the first discrete GPU, CUDA to device 0).
+Other options: `--width`, `--height`, `--novsync`, `--noui`, `--gpu <n>` (Vulkan kernels and CUDA: GPU index as listed in the log; Vulkan defaults to the first discrete GPU, CUDA to device 0).
 On Windows machines with two GPUs, the `gl` kernel runs on the one Windows assigns to the program (often the integrated one; change it in Settings > System > Display > Graphics). The log shows which.
 
 Controls: WASD/QE move, hold right mouse button to look, Shift moves faster, F1 toggles shadows, Esc quits.
+
+## On-screen UI
+
+A panel shows the scene being rendered and an exposure spinbox. It works on every kernel and window plugin, and it is part of `--screenshot` images; pass `--noui` for clean renders (e.g. to compare kernels). While the mouse is over the panel, or a field is being typed into, the camera does not react and Esc does not quit.
+
+Apps add widgets in `Application::OnUi()` with the functions of `cr/Ui.h`:
+
+```cpp
+void OnUi() override
+{
+    cr::ui::BeginPanel("Controls");
+    cr::ui::Text("Scene: cornell.json");
+    cr::ui::SpinBox("Exposure", GetScene().Exposure, 0.1f, 1e-4f);  // value, step, minimum
+    cr::ui::EndPanel();
+}
+```
+
+The UI is [Dear ImGui](https://github.com/ocornut/imgui), named only in `core/src/ui/`. Its stock backends are not used: input comes from `cr::InputState`, raster kernels draw it through `IRenderDevice` (`shaders/glsl/ui.vert/.frag`), and the path tracers blend it into their CPU image. Clicks or key presses repeated faster than the frame rate count once per frame, which can be noticed on the slow kernels.
 
 Translucent objects in `ForwardRenderer` (`gl`, `vk`, `sw`) are drawn after the opaque ones, back to front, with depth writes off:
 - **Blended** (`opacity` < 1): alpha blending in the main pass.
@@ -335,6 +353,8 @@ For something completely different, skip `ForwardRenderer` and use `Device()` di
 A render kernel states which API it needs (`RequiredApi()`), and the window plugin prepares that API.
 `IWindow` has hooks for Vulkan (`GetVulkanInstanceExtensions`, `CreateVulkanSurface`), used by `render_vk`, and `GetNativeWindowHandle` (the `HWND`), used by the Direct3D kernels (`GraphicsApi::Direct3D`). It also has `PresentPixels`, for kernels that use `GraphicsApi::None` and produce a CPU image (the path tracers and `sw` use it). `window_sdl3` implements it with an SDL surface blit; GLFW has no software surface, so `window_glfw` creates a small GL 3.3 context for such kernels and blits a texture with `glBlitFramebuffer`. Kernels that do not rasterize can derive from `cr::RendererOnlyDevice` (`cr/RendererOnlyDevice.h`): raster stubs, presentation and screenshots are already done there.
 A kernel that doesn't rasterize sets `caps.rasterization = false` and returns its own renderer from `CreateRenderer()`. `ForwardRenderer::Init()` then refuses to run on it, with a clear error.
+
+For the UI, a raster kernel implements `SetScissor`, a kernel that presents a CPU image returns it from `CpuTarget()`, and a window plugin fills the mouse, key and `TextInput` fields of `InputState` (overriding `GetWindowSize()` if mouse coordinates are not framebuffer pixels).
 
 Plugins and apps must be built with the same compiler: the interfaces are C++ classes.
 If you change `IWindow`, `IRenderDevice` or `PluginInfo`, bump `kPLUGIN_ABI_VERSION`.

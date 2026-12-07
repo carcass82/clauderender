@@ -120,6 +120,7 @@ struct Target
 	int ColorLayer = 0, DepthLayer = 0;
 	int BaseWidth = 0, BaseHeight = 0;
 	int VpX = 0, VpY = 0, VpW = 0, VpH = 0;
+	int ScissorX = 0, ScissorY = 0, ScissorW = 0, ScissorH = 0;
 };
 
 // Polygon vertex during clipping: clip position + varyings.
@@ -434,6 +435,7 @@ public:
 		Target.VpY = inPass.Viewport.Y;
 		Target.VpW = inPass.Viewport.Width > 0 ? inPass.Viewport.Width : Target.BaseWidth;
 		Target.VpH = inPass.Viewport.Height > 0 ? inPass.Viewport.Height : Target.BaseHeight;
+		SetScissor(0, 0, Target.BaseWidth, Target.BaseHeight);
 
 		// Clears (GL clears the whole attachment, not just the viewport). An attachment of all layers
 		// (depthLayer < 0) is cleared in every layer.
@@ -453,6 +455,15 @@ public:
 		TilesX = (Target.BaseWidth + kTILE_SIZE - 1) / kTILE_SIZE;
 		TilesY = (Target.BaseHeight + kTILE_SIZE - 1) / kTILE_SIZE;
 		Bins.assign(usize(TilesX) * TilesY, {});
+	}
+
+	// Applied when triangles are set up, so it holds per draw.
+	void SetScissor(int inX, int inY, int inWidth, int inHeight) override
+	{
+		Target.ScissorX = inX;
+		Target.ScissorY = inY;
+		Target.ScissorW = inWidth;
+		Target.ScissorH = inHeight;
 	}
 
 	void EndPass() override
@@ -976,12 +987,12 @@ private:
 			Varyings.insert(Varyings.end(), v, v + nv);
 		}
 
-		// Pixel bounds: pixel centers (x + 0.5) inside the triangle's box, clamped to viewport and target.
+		// Pixel bounds: pixel centers (x + 0.5) inside the triangle's box, clamped to viewport, scissor and target.
 		const i64 minX = cr::Min({t.X[0], t.X[1], t.X[2]}), maxX = cr::Max({t.X[0], t.X[1], t.X[2]});
 		const i64 minY = cr::Min({t.Y[0], t.Y[1], t.Y[2]}), maxY = cr::Max({t.Y[0], t.Y[1], t.Y[2]});
-		const int clipX0 = cr::Max(Target.VpX, 0), clipY0 = cr::Max(Target.VpY, 0);
-		const int clipX1 = cr::Min(Target.VpX + Target.VpW, Target.BaseWidth) - 1;
-		const int clipY1 = cr::Min(Target.VpY + Target.VpH, Target.BaseHeight) - 1;
+		const int clipX0 = cr::Max({Target.VpX, Target.ScissorX, 0}), clipY0 = cr::Max({Target.VpY, Target.ScissorY, 0});
+		const int clipX1 = cr::Min({Target.VpX + Target.VpW, Target.ScissorX + Target.ScissorW, Target.BaseWidth}) - 1;
+		const int clipY1 = cr::Min({Target.VpY + Target.VpH, Target.ScissorY + Target.ScissorH, Target.BaseHeight}) - 1;
 		auto toPixel = [](i64 inFixed) { return int((inFixed - kSUB_PIXEL / 2) >> kSUB_PIXEL_BITS); };
 		t.MinX = cr::Max(clipX0, toPixel(minX));
 		t.MinY = cr::Max(clipY0, toPixel(minY));
@@ -1223,7 +1234,16 @@ private:
 			{
 				inColor = cr::Clamp(inColor, 0.0f, 1.0f);
 			}
-			inColor = inBlend == BlendMode::eALPHA ? inColor * inColor.a + dst * (1.0f - inColor.a) : inColor + dst;
+			if (inBlend == BlendMode::eALPHA)
+			{
+				const float a = inColor.a;
+				inColor = inColor * a + dst * (1.0f - a);
+				inColor.a = a + dst.a * (1.0f - a);
+			}
+			else
+			{
+				inColor += dst;
+			}
 		}
 		if (inoutTarget.Format == PixelFormat::eRGB_A8)
 		{ // fast path: the back buffer

@@ -37,6 +37,8 @@ public:
 	virtual bool Create(const WindowDesc& inDesc) = 0;
 	virtual void PollEvents(InputState& inoutInput) = 0;
 	virtual cr::Int2 GetFramebufferSize() const = 0;
+	// Size in the units of the mouse position (differs from the framebuffer on scaled displays).
+	virtual cr::Int2 GetWindowSize() const { return GetFramebufferSize(); }
 	virtual void SetTitle(const cr::String& inTitle) = 0;
 	virtual void SetRelativeMouse(bool inEnabled) = 0;
 

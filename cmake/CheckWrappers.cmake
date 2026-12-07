@@ -1,5 +1,5 @@
 # Fails when a source file names glm or the STL outside the wrapper headers (core/include/cr/base,
-# cr/Types.h, cr/HostDevice.h). Run as: cmake -DCR_ROOT=<source dir> -P CheckWrappers.cmake
+# cr/Types.h, cr/HostDevice.h), or Dear ImGui outside core/src/ui. Run as: cmake -DCR_ROOT=<source dir> -P CheckWrappers.cmake
 cmake_minimum_required(VERSION 3.26)
 
 # C and C++ standard library headers; platform and third-party headers are not listed.
@@ -32,6 +32,19 @@ foreach(source IN LISTS sources)
     endforeach()
 endforeach()
 
+# Dear ImGui: apps use cr/Ui.h.
+foreach(source IN LISTS sources)
+    if(source MATCHES "^core/src/ui/")
+        continue()
+    endif()
+    file(STRINGS "${CR_ROOT}/${source}" lines REGEX "ImGui::|#[ 	]*include[ 	]*[<\"]imgui")
+    foreach(line IN LISTS lines)
+        string(STRIP "${line}" line)
+        string(APPEND failures "
+  ${source}: ${line}")
+    endforeach()
+endforeach()
+
 if(failures)
-    message(FATAL_ERROR "Use the cr/base wrappers instead of glm and the STL:${failures}")
+    message(FATAL_ERROR "Use the cr/base wrappers instead of glm and the STL, and cr/Ui.h instead of ImGui:${failures}")
 endif()

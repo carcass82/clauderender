@@ -9,6 +9,8 @@ namespace cr
 void InputState::BeginFrame()
 {
 	KeyPressed.fill(false);
+	MousePressed.fill(false);
+	TextInput.clear();
 	MouseDelta = cr::Float2(0.0f);
 	WheelDelta = 0.0f;
 	Resized = false;
@@ -26,6 +28,16 @@ void InputState::SetKey(Key inKey, bool inDown)
 		KeyPressed[i] = true;
 	}
 	KeyDown[i] = inDown;
+}
+
+void InputState::SetMouseButton(MouseButton inButton, bool inDown)
+{
+	const usize i = usize(inButton);
+	if (inDown && !MouseDown[i])
+	{
+		MousePressed[i] = true;
+	}
+	MouseDown[i] = inDown;
 }
 
 } // namespace cr

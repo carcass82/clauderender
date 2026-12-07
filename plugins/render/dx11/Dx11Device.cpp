@@ -612,7 +612,8 @@ public:
 		{
 			const bool alpha = inDesc.Blend == BlendMode::eALPHA;
 			rt.BlendEnable = TRUE;
-			rt.SrcBlend = rt.SrcBlendAlpha = alpha ? D3D11_BLEND_SRC_ALPHA : D3D11_BLEND_ONE;
+			rt.SrcBlend = alpha ? D3D11_BLEND_SRC_ALPHA : D3D11_BLEND_ONE;
+			rt.SrcBlendAlpha = D3D11_BLEND_ONE;
 			rt.DestBlend = rt.DestBlendAlpha = alpha ? D3D11_BLEND_INV_SRC_ALPHA : D3D11_BLEND_ONE;
 			rt.BlendOp = rt.BlendOpAlpha = D3D11_BLEND_OP_ADD;
 		}
@@ -641,6 +642,7 @@ public:
 			r.DepthBias = INT(cr::LRound(inDesc.DepthBiasConstant));
 			r.SlopeScaledDepthBias = inDesc.DepthBiasSlope;
 			r.DepthClipEnable = TRUE;
+			r.ScissorEnable = TRUE; // the whole target unless SetScissor() narrows it
 			if (FAILED(Device->CreateRasterizerState(&r, &p.Rasterizer[flipped])))
 			{
 				LogError("Direct3D 11: rasterizer state of pipeline '{}' failed", inDesc.DebugName);
@@ -797,6 +799,16 @@ public:
 		viewport.Height = float(h);
 		viewport.MaxDepth = 1.0f;
 		Context->RSSetViewports(1, &viewport);
+		PassHeight = height;
+		const D3D11_RECT whole{0, 0, LONG(width), LONG(height)};
+		Context->RSSetScissorRects(1, &whole);
+	}
+
+	void SetScissor(int inX, int inY, int inWidth, int inHeight) override
+	{
+		const int top = Flipped ? inY : PassHeight - (inY + inHeight); // rows as the viewport's
+		const D3D11_RECT rect{inX, top, inX + inWidth, top + inHeight};
+		Context->RSSetScissorRects(1, &rect);
 	}
 
 	void EndPass() override {}
@@ -1219,6 +1231,7 @@ private:
 	HandlePool<Dx11Framebuffer> Framebuffers;
 
 	bool Flipped = false; // the current pass renders to an offscreen target
+	int PassHeight = 0;
 	u32 PipelineId = 0;
 	u32 VertexBuffer = 0;
 	usize VertexOffset = 0;

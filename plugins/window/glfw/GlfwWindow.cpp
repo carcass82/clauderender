@@ -51,6 +51,12 @@ Key TranslateKey(int inKey)
 		return Key::eTAB;
 	case GLFW_KEY_BACKSPACE:
 		return Key::eBACKSPACE;
+	case GLFW_KEY_DELETE:
+		return Key::eDELETE;
+	case GLFW_KEY_HOME:
+		return Key::eHOME;
+	case GLFW_KEY_END:
+		return Key::eEND;
 	case GLFW_KEY_LEFT:
 		return Key::eLEFT;
 	case GLFW_KEY_RIGHT:
@@ -73,6 +79,21 @@ Key TranslateKey(int inKey)
 		return Key::eRIGHT_ALT;
 	default:
 		return Key::eUNKNOWN;
+	}
+}
+
+void AppendUtf8(cr::String& inoutText, unsigned int inCodepoint)
+{
+	if (inCodepoint < 0x80)
+	{
+		inoutText += char(inCodepoint);
+		return;
+	}
+	const int tail = inCodepoint < 0x800 ? 1 : inCodepoint < 0x10000 ? 2 : 3;
+	inoutText += char((0xff00 >> (tail + 1)) | (inCodepoint >> (6 * tail)));
+	for (int i = tail - 1; i >= 0; --i)
+	{
+		inoutText += char(0x80 | ((inCodepoint >> (6 * i)) & 0x3f));
 	}
 }
 
@@ -184,6 +205,13 @@ public:
 		return {w, h};
 	}
 
+	cr::Int2 GetWindowSize() const override
+	{
+		int w = 0, h = 0;
+		glfwGetWindowSize(Window, &w, &h);
+		return {w, h};
+	}
+
 	void SetTitle(const cr::String& inTitle) override { glfwSetWindowTitle(Window, inTitle.c_str()); }
 
 	void SetRelativeMouse(bool inEnabled) override
@@ -272,7 +300,7 @@ private:
 									                                                            : -1;
 									   if (cr::InputState* in = Self(inW).Input; in && index >= 0)
 									   {
-										   in->MouseDown[usize(index)] = inAction == GLFW_PRESS;
+										   in->SetMouseButton(cr::MouseButton(index), inAction == GLFW_PRESS);
 									   }
 								   });
 		glfwSetCursorPosCallback(Window,
@@ -291,6 +319,14 @@ private:
 									 self.Cursor = position;
 									 self.HasCursor = true;
 								 });
+		glfwSetCharCallback(Window,
+		                    [](GLFWwindow* inW, unsigned int inCodepoint)
+		                    {
+								if (cr::InputState* in = Self(inW).Input)
+								{
+									AppendUtf8(in->TextInput, inCodepoint);
+								}
+							});
 		glfwSetScrollCallback(Window,
 		                      [](GLFWwindow* inW, double, double inY)
 		                      {

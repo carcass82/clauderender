@@ -935,6 +935,14 @@ public:
 		List->RSSetViewports(1, &CurViewport);
 		List->RSSetScissorRects(1, &Scissor);
 		CurrentPso = nullptr;
+		PassHeight = height;
+	}
+
+	void SetScissor(int inX, int inY, int inWidth, int inHeight) override
+	{
+		const int top = Flipped ? inY : PassHeight - (inY + inHeight); // rows as the viewport's
+		Scissor = {inX, top, inX + inWidth, top + inHeight};
+		List->RSSetScissorRects(1, &Scissor);
 	}
 
 	void EndPass() override {}
@@ -1370,7 +1378,8 @@ private:
 		{
 			const bool alpha = d.Blend == BlendMode::eALPHA;
 			rt.BlendEnable = TRUE;
-			rt.SrcBlend = rt.SrcBlendAlpha = alpha ? D3D12_BLEND_SRC_ALPHA : D3D12_BLEND_ONE;
+			rt.SrcBlend = alpha ? D3D12_BLEND_SRC_ALPHA : D3D12_BLEND_ONE;
+			rt.SrcBlendAlpha = D3D12_BLEND_ONE;
 			rt.DestBlend = rt.DestBlendAlpha = alpha ? D3D12_BLEND_INV_SRC_ALPHA : D3D12_BLEND_ONE;
 		}
 		D3D12_RASTERIZER_DESC& r = pd.RasterizerState;
@@ -1893,6 +1902,7 @@ private:
 
 	// Current command state.
 	bool Flipped = false; // the pass renders to an offscreen target
+	int PassHeight = 0;
 	bool StateDirty = false;
 	bool TablesDirty = true;
 	UINT UniformDirty = 0xff;

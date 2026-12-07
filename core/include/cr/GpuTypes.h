@@ -196,7 +196,7 @@ enum class CullMode
 enum class BlendMode
 {
 	eOPAQUE,
-	eALPHA,
+	eALPHA, // "over": colour by the source alpha, and an opaque target stays opaque
 	eADDITIVE
 };
 

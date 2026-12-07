@@ -7,10 +7,13 @@
 #include "cr/Scene.h"
 #include "cr/Types.h"
 #include "cr/Window.h"
+#include "cr/base/Memory.h"
 #include "cr/base/String.h"
 
 namespace cr
 {
+
+class UiLayer;
 
 // Base class for every app / technique. Subclass it, override the On*() hooks, call Run().
 //
@@ -21,6 +24,7 @@ namespace cr
 //   --width/--height <n>  window size
 //   --exposure <f>        radiance multiplier before tone mapping (default: scene file, else 1)
 //   --novsync             disable vsync
+//   --noui                no on-screen UI (clean screenshots)
 //   --gpu <n>             GPU index for kernels that can choose (vk, vkpt, cuda); default: chosen by the kernel
 //   --debug               debug graphics context + validation
 //   --frames <n>          quit after n frames (automation)
@@ -39,6 +43,8 @@ protected:
 	virtual bool OnInit() { return true; }
 	virtual void OnUpdate(float /*dt*/) {}
 	virtual void OnRender() {}
+	// Widgets (cr/Ui.h) of the app, once per frame. Not called with --noui.
+	virtual void OnUi() {}
 	virtual void OnResize(int /*width*/, int /*height*/) {}
 	virtual void OnShutdown() {}
 	// Appended to the window title after the fps counter.
@@ -46,7 +52,8 @@ protected:
 
 	IWindow& Window() { return *WindowPlugin; }
 	IRenderDevice& Device() { return *DevicePlugin; }
-	const InputState& Input() const { return InputData; }
+	// The input meant for the app: without the mouse over the UI or the keys typed into it.
+	const InputState& Input() const { return AppInput; }
 	const CommandLine& Args() const { return ParsedArgs; }
 	// The scene from --scene (or the demo scene). Loaded before OnInit(), shared by every render kernel.
 	Scene& GetScene() { return SceneData; }
@@ -60,10 +67,12 @@ private:
 
 	cr::String Title;
 	CommandLine ParsedArgs;
-	InputState InputData;
+	InputState InputData; // as the window reports it
+	InputState AppInput;
 	Scene SceneData;
 	PluginObject<IWindow> WindowPlugin; // declared first: must outlive the device
 	PluginObject<IRenderDevice> DevicePlugin;
+	cr::UniquePtr<UiLayer> Ui; // null with --noui
 	u64 CurrentFrame = 0;
 	bool Quit = false;
 };

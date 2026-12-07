@@ -49,9 +49,15 @@ bool VulkanSwapchain::Create(const VulkanContext& inCtx, u32 inWidth, u32 inHeig
 	}
 
 	// On Wayland the surface has no size of its own (0xFFFFFFFF): use the window's.
-	Extent = caps.currentExtent.width != UINT32_MAX ? caps.currentExtent : VkExtent2D{inWidth, inHeight};
-	Extent.width = cr::Clamp(Extent.width, caps.minImageExtent.width, caps.maxImageExtent.width);
-	Extent.height = cr::Clamp(Extent.height, caps.minImageExtent.height, caps.maxImageExtent.height);
+	VkExtent2D extent = caps.currentExtent.width != UINT32_MAX ? caps.currentExtent : VkExtent2D{inWidth, inHeight};
+	extent.width = cr::Clamp(extent.width, caps.minImageExtent.width, caps.maxImageExtent.width);
+	extent.height = cr::Clamp(extent.height, caps.minImageExtent.height, caps.maxImageExtent.height);
+	// A minimized window has a 0x0 surface, although the window may still report its old size
+	// (SDL3 on Windows): no swapchain can be made until it is restored.
+	if (extent.width == 0 || extent.height == 0)
+	{
+		return false;
+	}
 
 	u32 imageCount = caps.minImageCount + 1;
 	if (caps.maxImageCount > 0)
@@ -64,7 +70,7 @@ bool VulkanSwapchain::Create(const VulkanContext& inCtx, u32 inWidth, u32 inHeig
 	info.minImageCount = imageCount;
 	info.imageFormat = chosen.format;
 	info.imageColorSpace = chosen.colorSpace;
-	info.imageExtent = Extent;
+	info.imageExtent = extent;
 	info.imageArrayLayers = 1;
 	// TRANSFER_SRC: ReadBackbuffer() copies from it.
 	info.imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
@@ -82,6 +88,7 @@ bool VulkanSwapchain::Create(const VulkanContext& inCtx, u32 inWidth, u32 inHeig
 	Destroy(inCtx);
 	Swapchain = created;
 	Format = chosen.format;
+	Extent = extent;
 
 	vkGetSwapchainImagesKHR(inCtx.Device, Swapchain, &count, nullptr);
 	Images.resize(count);

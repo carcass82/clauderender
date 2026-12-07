@@ -17,6 +17,7 @@ ctest --preset windows-release
 - Outputs go to `build/<preset>/bin/` (executables) and `bin/plugins/` (plugins). Note the checked-out `build/` dir may use a different generator (VS solution); prefer presets.
 - Configurations: `Debug`, `Development` (optimized + debug info, replaces `RelWithDebInfo`), `Release`.
 - Single test: `ctest --preset windows-release -R <name>`. Tests: `spirv_interpreter` (`cr_spirv_test`, in `plugins/render/sw`), the image test in `core/tests` and `wrapper_containment` (`cmake/CheckWrappers.cmake`).
+- Pass `--noui` when comparing screenshots across kernels or commits: the UI panel is captured otherwise.
 - Run: `cr_viewer --scene assets/scenes/cornell.json --render <gl|vk|sw|dx11|dx12|pt|cuda|vkpt|dx12pt> [--window sdl3|glfw] [--frames N --screenshot out.png]`. `--list-plugins` and `--help` list options.
 - Plugins are toggled with `CR_BUILD_*` CMake options (autodetected from installed libs); the configure step prints which are enabled. Use `-DCR_BUILD_RENDER_CUDA=OFF` without a CUDA toolkit.
 - Style: see "Coding style" below. `.clang-format` (layout) and `.clang-tidy` (naming) are checked in; format new code with clang-format, and check naming with `clang-tidy -p <build dir> <file>` (the presets write `compile_commands.json`).
@@ -24,8 +25,9 @@ ctest --preset windows-release
 
 ## Architecture
 
-- **`core/` (`crcore`)**: scene data, loaders (JSON/OBJ/glTF, DDS/KTX), `Camera`, the `IRenderDevice` RHI (immediate-mode: set state, bind, draw), the scene-level `IRenderer` interface, `ForwardRenderer`, `Application` base class, IBL (`core/src/Ibl.cpp`), utilities (`ThreadPool`, `Pcg32`, `TriangleBvh`).
+- **`core/` (`crcore`)**: scene data, loaders (JSON/OBJ/glTF, DDS/KTX), `Camera`, the `IRenderDevice` RHI (immediate-mode: set state, bind, draw), the scene-level `IRenderer` interface, `ForwardRenderer`, `Application` base class, IBL (`core/src/Ibl.cpp`), the on-screen UI (`core/src/ui/`), utilities (`ThreadPool`, `Pcg32`, `TriangleBvh`).
 - **Plugins** (`plugins/<kind>/<name>/`, loaded at runtime from `<exe dir>/plugins` by `PluginLoader`): `window_*` implement `IWindow`; `render_*` implement `IRenderDevice` ("render kernels"). Each plugin has one `CR_DECLARE_PLUGIN(...)`. Plugins and apps must use the same compiler (C++ class ABI). **Bump `kPLUGIN_ABI_VERSION` in `core/include/cr/Plugin.h` when changing `IWindow`, `IRenderDevice` or `PluginInfo`.**
+- **UI**: Dear ImGui, wrapped. Apps use only `cr/Ui.h` (`cr::ui::...`) from `Application::OnUi()`; add a wrapper there for a new widget. ImGui is named only in `core/src/ui/` (checked by `wrapper_containment`). Raster kernels draw it through the RHI, path tracers on the CPU into their `CpuFramebuffer`.
 - **Apps** (`apps/<name>/`): built with `cr_add_app`; `CR_APP_MAIN(Class)` on an `Application` subclass. The app asks `cr::CreateRenderer(Device())`, which returns the kernel's own renderer if it provides one, otherwise a `ForwardRenderer`.
 - **Two renderer families**, all rendering the same `cr::Scene`/`cr::Camera` so screenshots are comparable across kernels:
   - Raster (`gl`, `vk`, `sw`, `dx11`, `dx12`): `ForwardRenderer` over the RHI, running the *same GLSL* in `shaders/glsl/`. `vk` compiles it to SPIR-V via `plugins/common/GlslCompiler` (binding ranges remapped); `sw` interprets that SPIR-V on the CPU (`plugins/render/sw/Spirv.cpp`); `dx11`/`dx12` (Windows) translate it to HLSL with SPIRV-Cross (`plugins/common_d3d/HlslTranslator`, tested by `cr_hlsl_test`) and flip clip y for offscreen targets to keep GL row order.

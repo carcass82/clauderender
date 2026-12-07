@@ -20,6 +20,8 @@ struct DeviceOptions
 	int GpuIndex = -1;  // --gpu <n>: physical device index, -1 = kernel's choice
 };
 
+struct CpuFramebuffer; // cr/RendererOnlyDevice.h
+
 // The render kernel interface. Every backend (OpenGL, Vulkan, software, ...) implements it.
 // It is intentionally immediate-mode: set state, bind resources, draw.
 class IRenderDevice
@@ -36,6 +38,8 @@ public:
 	virtual cr::String ShaderLanguage() const = 0;
 	// Kernels that render scenes their own way (not through rasterization) return their renderer here.
 	virtual cr::UniquePtr<IRenderer> CreateRenderer() { return nullptr; }
+	// Kernels that present a CPU image return it, so the UI can be drawn into it before EndFrame().
+	virtual CpuFramebuffer* CpuTarget() { return nullptr; }
 
 	// --- Resources ---
 	virtual BufferHandle CreateBuffer(const BufferDesc& inDesc) = 0;
@@ -67,6 +71,8 @@ public:
 
 	virtual void BeginPass(const PassDesc& inPass) = 0;
 	virtual void EndPass() = 0;
+	// Limits drawing to a rectangle (origin bottom left, like Viewport) until the pass ends.
+	virtual void SetScissor(int inX, int inY, int inWidth, int inHeight) = 0;
 
 	// --- Commands (inside a pass, except Dispatch) ---
 	virtual void SetPipeline(PipelineHandle inPipeline) = 0;

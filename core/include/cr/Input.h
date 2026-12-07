@@ -4,6 +4,7 @@
 #include "cr/Types.h"
 #include "cr/base/Containers.h"
 #include "cr/base/MathTypes.h"
+#include "cr/base/String.h"
 
 namespace cr
 {
@@ -74,6 +75,9 @@ enum class Key : u16
 	eRIGHT_CTRL,
 	eLEFT_ALT,
 	eRIGHT_ALT,
+	eDELETE,
+	eHOME,
+	eEND,
 	eCOUNT
 };
 
@@ -91,9 +95,11 @@ struct CR_API InputState
 	cr::StaticArray<bool, usize(Key::eCOUNT)> KeyDown{};
 	cr::StaticArray<bool, usize(Key::eCOUNT)> KeyPressed{}; // went down this frame
 	cr::StaticArray<bool, usize(MouseButton::eCOUNT)> MouseDown{};
+	cr::StaticArray<bool, usize(MouseButton::eCOUNT)> MousePressed{}; // went down this frame
 	cr::Float2 MousePosition{0.0f};
 	cr::Float2 MouseDelta{0.0f};
 	float WheelDelta = 0.0f;
+	cr::String TextInput; // characters typed this frame (UTF-8)
 	bool QuitRequested = false;
 	bool Resized = false;
 
@@ -101,6 +107,7 @@ struct CR_API InputState
 	void BeginFrame();
 
 	void SetKey(Key inKey, bool inDown);
+	void SetMouseButton(MouseButton inButton, bool inDown);
 
 	bool IsDown(Key inKey) const { return KeyDown[usize(inKey)]; }
 	bool WasPressed(Key inKey) const { return KeyPressed[usize(inKey)]; }

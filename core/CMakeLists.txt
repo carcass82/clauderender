@@ -38,9 +38,12 @@ set(CORE_HEADERS
     include/cr/ShaderLibrary.h
     include/cr/ThreadPool.h
     include/cr/Types.h
+    include/cr/Ui.h
     include/cr/Window.h
     src/Ibl.h
     src/loaders/CompressedImage.h
+    src/ui/UiDraw.h
+    src/ui/UiLayer.h
 )
 
 set(CORE_SOURCES
@@ -66,6 +69,9 @@ set(CORE_SOURCES
     src/loaders/JsonSceneLoader.cpp
     src/loaders/ObjLoader.cpp
     src/loaders/GltfLoader.cpp
+    src/ui/Ui.cpp
+    src/ui/UiCpu.cpp
+    src/ui/UiDraw.cpp
 )
 
 add_library(crcore SHARED ${CORE_SOURCES} ${CORE_HEADERS})
@@ -73,7 +79,7 @@ add_library(crcore SHARED ${CORE_SOURCES} ${CORE_HEADERS})
 source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES ${CORE_SOURCES} ${CORE_HEADERS})
 target_include_directories(crcore PUBLIC include PRIVATE src)
 target_include_directories(crcore SYSTEM PRIVATE ${STB_INCLUDE_DIR})
-target_link_libraries(crcore PUBLIC glm::glm Threads::Threads ${CMAKE_DL_LIBS} PRIVATE nlohmann_json::nlohmann_json tinyobjloader tinygltf bcdec)
+target_link_libraries(crcore PUBLIC glm::glm Threads::Threads ${CMAKE_DL_LIBS} PRIVATE nlohmann_json::nlohmann_json tinyobjloader tinygltf bcdec imgui::imgui)
 target_compile_definitions(crcore
     PUBLIC
         CR_SHADER_DIR="${PROJECT_SOURCE_DIR}/shaders"

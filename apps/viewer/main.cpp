@@ -10,7 +10,9 @@
 #include <cr/ForwardRenderer.h>
 #include <cr/Log.h>
 #include <cr/Renderer.h>
+#include <cr/Ui.h>
 #include <cr/base/Algorithm.h>
+#include <cr/base/FileSystem.h>
 #include <cr/base/Math.h>
 #include <cr/base/MathTypes.h>
 #include <cr/base/Memory.h>
@@ -28,6 +30,7 @@ protected:
 	bool OnInit() override
 	{
 		cr::Scene& scene = GetScene();
+		SceneLabel = "Scene: " + (Args().Has("scene") ? cr::Path(Args().Get("scene")).filename().string() : cr::String("demo (built-in)"));
 		// Bare model files often carry no lights: add a sun so there is something to see.
 		// Scenes that define a background (an environment light) are left as they are.
 		bool emissive = cr::AnyOf(scene.Materials.begin(),
@@ -85,6 +88,15 @@ protected:
 
 	void OnRender() override { Renderer->Render(Camera); }
 
+	void OnUi() override
+	{
+		cr::ui::BeginPanel("Controls");
+		cr::ui::Text(SceneLabel);
+		// Every renderer reads the exposure each frame.
+		cr::ui::SpinBox("Exposure", GetScene().Exposure, 0.1f, 1e-4f);
+		cr::ui::EndPanel();
+	}
+
 	cr::String OnStatus() override { return Renderer->Status(); }
 
 	void OnShutdown() override { Renderer.reset(); } // before the device goes away
@@ -93,6 +105,7 @@ private:
 	cr::Camera Camera;
 	cr::FlyCameraController Controller;
 	cr::UniquePtr<cr::IRenderer> Renderer;
+	cr::String SceneLabel;
 };
 
 CR_APP_MAIN(ViewerApp)

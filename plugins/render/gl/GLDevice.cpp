@@ -529,6 +529,7 @@ public:
 			size = {fb->Width, fb->Height};
 		}
 		glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+		glDisable(GL_SCISSOR_TEST); // would limit the clears
 		const Viewport& vp = inPass.Viewport;
 		glViewport(vp.X, vp.Y, vp.Width > 0 ? vp.Width : size.x, vp.Height > 0 ? vp.Height : size.y);
 
@@ -550,8 +551,15 @@ public:
 		}
 	}
 
+	void SetScissor(int inX, int inY, int inWidth, int inHeight) override
+	{
+		glEnable(GL_SCISSOR_TEST);
+		glScissor(inX, inY, inWidth, inHeight);
+	}
+
 	void EndPass() override
 	{
+		glDisable(GL_SCISSOR_TEST); // would also limit blits
 		if (InDebugGroup)
 		{
 			glPopDebugGroup();
@@ -602,7 +610,7 @@ public:
 			break;
 		case BlendMode::eALPHA:
 			glEnable(GL_BLEND);
-			glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+			glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
 			break;
 		case BlendMode::eADDITIVE:
 			glEnable(GL_BLEND);

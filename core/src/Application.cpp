@@ -10,6 +10,7 @@
 #include "cr/base/Memory.h"
 #include "cr/base/String.h"
 #include "cr/base/Time.h"
+#include "ui/UiLayer.h"
 
 namespace cr
 {
@@ -79,12 +80,22 @@ bool Application::Startup()
 		return false;
 	}
 	LogInfo("Render kernel: {} ({})", DevicePlugin->Caps().ApiName, DevicePlugin->Caps().DeviceName);
+	if (!ParsedArgs.Has("noui"))
+	{
+		Ui = cr::MakeUnique<UiLayer>(*DevicePlugin);
+		if (!Ui->Init())
+		{
+			LogWarning("UI unavailable");
+			Ui.reset();
+		}
+	}
 	return true;
 }
 
 void Application::Shutdown()
 {
 	// Destroy in reverse order: device resources need the window (GL context) alive.
+	Ui.reset();
 	if (DevicePlugin)
 	{
 		DevicePlugin->Shutdown();
@@ -118,6 +129,7 @@ int Application::Run(int inArgc, char** inArgv)
 		          "  --exposure <f>       radiance multiplier before tone mapping (default: "
 		          "scene, else 1)\n"
 		          "  --novsync            disable vsync\n"
+		          "  --noui               no on-screen UI\n"
 		          "  --gpu <n>            GPU index (vk, vkpt, cuda, dx11, dx12, dx12pt)\n"
 		          "  --debug              debug graphics context / Vulkan validation\n"
 		          "  --frames <n>         quit after n frames\n"
@@ -167,7 +179,7 @@ int Application::Run(int inArgc, char** inArgv)
 	while (!Quit)
 	{
 		WindowPlugin->PollEvents(InputData);
-		if (InputData.QuitRequested || InputData.WasPressed(Key::eESCAPE))
+		if (InputData.QuitRequested)
 		{
 			break;
 		}
@@ -182,9 +194,28 @@ int Application::Run(int inArgc, char** inArgv)
 		float dt = cr::SecondsBetween<float>(last, now);
 		last = now;
 
+		if (Ui)
+		{
+			Ui->NewFrame(InputData, WindowPlugin->GetWindowSize(), WindowPlugin->GetFramebufferSize(), dt);
+			AppInput = Ui->AppInput(InputData);
+		}
+		else
+		{
+			AppInput = InputData;
+		}
+		if (AppInput.WasPressed(Key::eESCAPE))
+		{
+			break;
+		}
+
 		OnUpdate(dt);
 		DevicePlugin->BeginFrame();
 		OnRender();
+		if (Ui)
+		{
+			OnUi();
+			Ui->Render();
+		}
 		++CurrentFrame;
 		bool lastFrame = maxFrames > 0 && CurrentFrame >= u64(maxFrames);
 		// Read back before presenting: the back buffer content is undefined after a swap.

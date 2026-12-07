@@ -920,6 +920,18 @@ public:
 		BindingsDirty = true;
 	}
 
+	void SetScissor(int inX, int inY, int inWidth, int inHeight) override
+	{
+		if (!Pass)
+		{
+			return;
+		}
+		// Rows as in BeginPass: the back buffer is stored top first, offscreen targets bottom-up.
+		const int top = Pass->Backbuffer ? int(Pass->Extent.height) - (inY + inHeight) : inY;
+		const VkRect2D scissor{{inX, top}, {u32(inWidth), u32(inHeight)}};
+		vkCmdSetScissor(CurrentCmd(), 0, 1, &scissor);
+	}
+
 	void EndPass() override
 	{
 		if (SkipPass)
@@ -1494,7 +1506,8 @@ private:
 		{
 			const bool alpha = d.Blend == BlendMode::eALPHA;
 			blend.blendEnable = VK_TRUE;
-			blend.srcColorBlendFactor = blend.srcAlphaBlendFactor = alpha ? VK_BLEND_FACTOR_SRC_ALPHA : VK_BLEND_FACTOR_ONE;
+			blend.srcColorBlendFactor = alpha ? VK_BLEND_FACTOR_SRC_ALPHA : VK_BLEND_FACTOR_ONE;
+			blend.srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
 			blend.dstColorBlendFactor = blend.dstAlphaBlendFactor = alpha ? VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA : VK_BLEND_FACTOR_ONE;
 			blend.colorBlendOp = blend.alphaBlendOp = VK_BLEND_OP_ADD;
 		}

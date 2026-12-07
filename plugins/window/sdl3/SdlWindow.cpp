@@ -44,6 +44,12 @@ Key TranslateScancode(SDL_Scancode inSc)
 		return Key::eTAB;
 	case SDL_SCANCODE_BACKSPACE:
 		return Key::eBACKSPACE;
+	case SDL_SCANCODE_DELETE:
+		return Key::eDELETE;
+	case SDL_SCANCODE_HOME:
+		return Key::eHOME;
+	case SDL_SCANCODE_END:
+		return Key::eEND;
 	case SDL_SCANCODE_LEFT:
 		return Key::eLEFT;
 	case SDL_SCANCODE_RIGHT:
@@ -135,6 +141,7 @@ public:
 			SDL_GL_MakeCurrent(Window, GlContext);
 			SDL_GL_SetSwapInterval(inDesc.Vsync ? 1 : 0);
 		}
+		SDL_StartTextInput(Window); // SDL_EVENT_TEXT_INPUT for the UI's text fields
 		cr::LogInfo("SDL3 window created (video driver: {})", SDL_GetCurrentVideoDriver());
 		return true;
 	}
@@ -168,10 +175,13 @@ public:
 				                                                    : -1;
 				if (button >= 0)
 				{
-					inoutInput.MouseDown[button] = e.type == SDL_EVENT_MOUSE_BUTTON_DOWN;
+					inoutInput.SetMouseButton(cr::MouseButton(button), e.type == SDL_EVENT_MOUSE_BUTTON_DOWN);
 				}
 				break;
 			}
+			case SDL_EVENT_TEXT_INPUT:
+				inoutInput.TextInput += e.text.text;
+				break;
 			case SDL_EVENT_MOUSE_WHEEL:
 				inoutInput.WheelDelta += e.wheel.y;
 				break;
@@ -188,6 +198,13 @@ public:
 	{
 		int w = 0, h = 0;
 		SDL_GetWindowSizeInPixels(Window, &w, &h);
+		return {w, h};
+	}
+
+	cr::Int2 GetWindowSize() const override
+	{
+		int w = 0, h = 0;
+		SDL_GetWindowSize(Window, &w, &h);
 		return {w, h};
 	}
 

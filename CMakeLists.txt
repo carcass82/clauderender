@@ -54,6 +54,7 @@ include(cmake/CrHelpers.cmake)
 find_package(glm CONFIG REQUIRED)
 find_path(STB_INCLUDE_DIR stb_image.h PATH_SUFFIXES stb REQUIRED)
 find_package(nlohmann_json CONFIG REQUIRED)
+find_package(imgui CONFIG REQUIRED)   # core library only: we draw it and feed it input ourselves
 find_package(Threads REQUIRED)
 
 find_package(SDL3 CONFIG QUIET)

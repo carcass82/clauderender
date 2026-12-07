@@ -49,6 +49,7 @@ public:
 	}
 
 	cr::Int2 BackbufferSize() const override { return Window->GetFramebufferSize(); }
+	CpuFramebuffer* CpuTarget() override { return &CpuFrame; }
 
 	bool ReadBackbuffer(cr::Array<u8>& outRgba, int& outWidth, int& outHeight) override
 	{
@@ -77,6 +78,7 @@ public:
 	void DestroyFramebuffer(FramebufferHandle) override {}
 	void BeginPass(const PassDesc&) override { Unsupported(); }
 	void EndPass() override {}
+	void SetScissor(int, int, int, int) override { Unsupported(); }
 	void SetPipeline(PipelineHandle) override { Unsupported(); }
 	void SetVertexBuffer(BufferHandle, usize) override { Unsupported(); }
 	void SetIndexBuffer(BufferHandle, IndexType, usize) override { Unsupported(); }
