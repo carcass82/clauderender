@@ -35,8 +35,6 @@ cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug
 cmake --build build
 ```
 
-The `linux-debug` and `linux-release` presets do the same in `build/<preset>/`.
-
 ### Configurations
 
 `Debug` (default), `Development` (optimized with debug info; replaces CMake's `RelWithDebInfo`) and `Release`. The window title shows which one is running.
@@ -71,24 +69,25 @@ Build from a shell with the 64-bit MSVC environment. In PowerShell (adjust the V
 Then:
 
 ```powershell
-cmake --preset windows-release
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl `
+      -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_ROOT\scripts\buildsystems\vcpkg.cmake" -DVCPKG_TARGET_TRIPLET=x64-windows
 ```
 
 ```powershell
-cmake --build --preset windows-release
+cmake --build build
 ```
 
 ```powershell
-ctest --preset windows-release
+ctest --test-dir build --output-on-failure
 ```
 
-Use `windows-debug` for a debug build. The programs are in `build\<preset>\bin\`; the DLLs they need from vcpkg are copied next to them and next to the plugins.
+Use `-DCMAKE_BUILD_TYPE=Debug` for a debug build. The programs are in `build\bin\`; the DLLs they need from vcpkg are copied next to them and next to the plugins.
 
 The configure step prints which plugins and loaders are enabled.
 
 ## Run
 
-On Windows, replace `./build/bin/cr_viewer` with `.\build\windows-release\bin\cr_viewer.exe`.
+On Windows, replace `./build/bin/cr_viewer` with `.\build\bin\cr_viewer.exe`.
 
 ```sh
 ./build/bin/cr_viewer                               # defaults: --window sdl3 --render gl

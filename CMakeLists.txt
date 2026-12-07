@@ -22,8 +22,9 @@ foreach(_flags C_FLAGS CXX_FLAGS EXE_LINKER_FLAGS SHARED_LINKER_FLAGS MODULE_LIN
         set(CMAKE_${_flags}_DEVELOPMENT "${CMAKE_${_flags}_RELWITHDEBINFO}")
     endif()
 endforeach()
-# System and vcpkg libraries have no Development build: use their release ones.
-set(CMAKE_MAP_IMPORTED_CONFIG_DEVELOPMENT "RelWithDebInfo;Release;None;")
+# System and vcpkg libraries have no Development build: use their release ones, or the only one
+# they have (packages built without a build type export NOCONFIG, e.g. Arch's imgui).
+set(CMAKE_MAP_IMPORTED_CONFIG_DEVELOPMENT "RelWithDebInfo;Release;None;NoConfig;")
 
 if(WIN32)
     # windows.h (pulled in by GL, volk, ...) must not define min/max macros.

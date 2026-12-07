@@ -8,19 +8,20 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 C++20, CMake >= 3.26, Ninja. On Windows, dependencies come from vcpkg (`VCPKG_ROOT` must be set) and the shell must be a 64-bit MSVC environment (Launch-VsDevShell.ps1 with `-Arch amd64`).
 
-```powershell
-cmake --preset windows-release      # or windows-debug; linux-debug / linux-release on Linux
-cmake --build --preset windows-release
-ctest --preset windows-release
+```sh
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release   # Windows: add the vcpkg flags, see README.md
+cmake --build build
+ctest --test-dir build --output-on-failure
 ```
 
-- Outputs go to `build/<preset>/bin/` (executables) and `bin/plugins/` (plugins). Note the checked-out `build/` dir may use a different generator (VS solution); prefer presets.
+- **Correctness check: every change must also compile with clang, on Windows too**, then pass `ctest`. Use a separate directory: `cmake -S . -B build/clang -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++` (Windows: `clang-cl` for both, plus the vcpkg flags). Clang does not replace GCC here: it accepts a member named like its type (`Viewport Viewport;`), which GCC rejects.
+- Outputs go to `build/bin/` (executables) and `build/bin/plugins/` (plugins); multi-config generators use `build/bin/<config>/`. An existing `build/` dir may use such a generator (Ninja Multi-Config, VS solution): then pass `--config` to the build and `-C` to ctest.
 - Configurations: `Debug`, `Development` (optimized + debug info, replaces `RelWithDebInfo`), `Release`.
-- Single test: `ctest --preset windows-release -R <name>`. Tests: `spirv_interpreter` (`cr_spirv_test`, in `plugins/render/sw`), the image test in `core/tests` and `wrapper_containment` (`cmake/CheckWrappers.cmake`: wrappers and short number types).
+- Single test: `ctest --test-dir build -R <name>`. Tests: `spirv_interpreter` (`cr_spirv_test`, in `plugins/render/sw`), the image test in `core/tests` and `wrapper_containment` (`cmake/CheckWrappers.cmake`: wrappers and short number types).
 - Pass `--noui` when comparing screenshots across kernels or commits: the UI panel is captured otherwise.
 - Run: `cr_viewer --scene assets/scenes/cornell.json --render <gl|vk|sw|dx11|dx12|pt|cuda|vkpt|dx12pt> [--window sdl3|glfw] [--frames N --screenshot out.png]`. `--list-plugins` and `--help` list options.
 - Plugins are toggled with `CR_BUILD_*` CMake options (autodetected from installed libs); the configure step prints which are enabled. Use `-DCR_BUILD_RENDER_CUDA=OFF` without a CUDA toolkit.
-- Style: see "Coding style" below. `.clang-format` (layout) and `.clang-tidy` (naming) are checked in; format new code with clang-format, and check naming with `clang-tidy -p <build dir> <file>` (the presets write `compile_commands.json`).
+- Style: see "Coding style" below. `.clang-format` (layout) and `.clang-tidy` (naming) are checked in; format new code with clang-format, and check naming with `clang-tidy -p <build dir> <file>` (the build writes `compile_commands.json`).
 - GLSL shaders are read from `shaders/glsl/` at runtime from the source tree, so shader edits need no rebuild.
 
 ## Architecture
