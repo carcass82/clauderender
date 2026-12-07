@@ -14,15 +14,15 @@ namespace cr
 
 struct CubeCoord
 {
-	int Face;
-	float S, T; // 0..1
+	i32 Face;
+	f32 S, T; // 0..1
 };
 
 CR_HD inline CubeCoord CubeFromDirection(const cr::Float3& inD)
 {
-	const float ax = cr::FAbs(inD.x), ay = cr::FAbs(inD.y), az = cr::FAbs(inD.z);
-	int face;
-	float sc, tc, ma;
+	const f32 ax = cr::FAbs(inD.x), ay = cr::FAbs(inD.y), az = cr::FAbs(inD.z);
+	i32 face;
+	f32 sc, tc, ma;
 	if (az >= ax && az >= ay)
 	{
 		face = inD.z < 0.0f ? 5 : 4;
@@ -55,9 +55,9 @@ CR_HD inline cr::Float3 CubeFromWorld(const cr::Float3& inD)
 }
 
 // Inverse of the table above. (s, t) outside 0..1 point past the face's edge.
-CR_HD inline cr::Float3 CubeDirection(int inFace, float inS, float inT)
+CR_HD inline cr::Float3 CubeDirection(i32 inFace, f32 inS, f32 inT)
 {
-	const float sc = 2.0f * inS - 1.0f, tc = 2.0f * inT - 1.0f;
+	const f32 sc = 2.0f * inS - 1.0f, tc = 2.0f * inT - 1.0f;
 	switch (inFace)
 	{
 	case 0:
@@ -78,27 +78,27 @@ CR_HD inline cr::Float3 CubeDirection(int inFace, float inS, float inT)
 // Bilinear and seamless: texels past an edge come from the neighbouring face. `fetch(face, x, y)`
 // returns one texel of a size x size face.
 template<typename T, typename Fetch>
-CR_HD T SampleCubeBilinear(const cr::Float3& inDirection, int inSize, const Fetch& inFetch)
+CR_HD T SampleCubeBilinear(const cr::Float3& inDirection, i32 inSize, const Fetch& inFetch)
 {
 	const CubeCoord c = CubeFromDirection(inDirection);
-	const float x = c.S * inSize - 0.5f, y = c.T * inSize - 0.5f;
-	const float fx = cr::Floor(x), fy = cr::Floor(y);
-	const float tx = x - fx, ty = y - fy;
-	auto texel = [&](int inIx, int inIy)
+	const f32 x = c.S * inSize - 0.5f, y = c.T * inSize - 0.5f;
+	const f32 fx = cr::Floor(x), fy = cr::Floor(y);
+	const f32 tx = x - fx, ty = y - fy;
+	auto texel = [&](i32 inIx, i32 inIy)
 	{
-		int face = c.Face;
+		i32 face = c.Face;
 		if (inIx < 0 || inIy < 0 || inIx >= inSize || inIy >= inSize)
 		{
 			const CubeCoord n = CubeFromDirection(CubeDirection(face, (inIx + 0.5f) / inSize, (inIy + 0.5f) / inSize));
 			face = n.Face;
-			inIx = int(n.S * inSize);
-			inIy = int(n.T * inSize);
+			inIx = i32(n.S * inSize);
+			inIy = i32(n.T * inSize);
 			inIx = inIx < 0 ? 0 : (inIx >= inSize ? inSize - 1 : inIx);
 			inIy = inIy < 0 ? 0 : (inIy >= inSize ? inSize - 1 : inIy);
 		}
 		return T(inFetch(face, inIx, inIy));
 	};
-	const int ix = int(fx), iy = int(fy);
+	const i32 ix = i32(fx), iy = i32(fy);
 	const T top = texel(ix, iy) * (1.0f - tx) + texel(ix + 1, iy) * tx;
 	const T bottom = texel(ix, iy + 1) * (1.0f - tx) + texel(ix + 1, iy + 1) * tx;
 	return top * (1.0f - ty) + bottom * ty;

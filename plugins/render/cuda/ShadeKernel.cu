@@ -7,12 +7,12 @@
 namespace
 {
 
-constexpr int kBLOCK_SIZE = 16; // 16x16 outPixels per block, like the CPU tiles
+constexpr i32 kBLOCK_SIZE = 16; // 16x16 outPixels per block, like the CPU tiles
 
 __global__ void ShadeKernel(cr::PtSceneView inScene, cr::PtView inView, u32 inSampleIndex, cr::Float3* inoutAccum, u32* outPixels)
 {
-	const int x = int(blockIdx.x * blockDim.x + threadIdx.x);
-	const int y = int(blockIdx.y * blockDim.y + threadIdx.y);
+	const i32 x = i32(blockIdx.x * blockDim.x + threadIdx.x);
+	const i32 y = i32(blockIdx.y * blockDim.y + threadIdx.y);
 	if (x >= inView.Width || y >= inView.Height)
 	{
 		return;

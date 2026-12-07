@@ -13,7 +13,7 @@
 //  - vertex inputs and stage-to-stage varyings use the semantic TEXCOORD<location>.
 struct HlslOptions
 {
-	int ShaderModel = 50; // 50 = 5.0 (FXC), 60 or more for DXC
+	i32 ShaderModel = 50; // 50 = 5.0 (FXC), 60 or more for DXC
 	bool FlipY = false;   // vertex shaders only
 };
 

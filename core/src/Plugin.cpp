@@ -88,7 +88,7 @@ public:
 	{
 #if defined(_WIN32)
 		const DWORD code = GetLastError();
-		return "LoadLibrary error " + cr::ToString(code) + ": " + cr::SystemErrorMessage(int(code));
+		return "LoadLibrary error " + cr::ToString(code) + ": " + cr::SystemErrorMessage(i32(code));
 #else
 		const char* err = dlerror();
 		return err ? err : "unknown error";

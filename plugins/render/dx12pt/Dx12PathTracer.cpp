@@ -25,45 +25,45 @@ static_assert(sizeof(cr::PtTriangle) == 19 * 4 && sizeof(cr::BvhTriangle) == 10 
 struct GpuMaterial
 {
 	cr::Float3 Diffuse, Specular, Emissive;
-	float Shininess, DiffuseProbability;
-	int DiffuseTexture;
-	float Opacity;
-	int Blend;
-	float Transmission, Ior;
+	f32 Shininess, DiffuseProbability;
+	i32 DiffuseTexture;
+	f32 Opacity;
+	i32 Blend;
+	f32 Transmission, Ior;
 	cr::Float3 Tint;
 };
 struct GpuLight
 {
-	int Type;
+	i32 Type;
 	cr::Float3 Color;
-	float Intensity;
+	f32 Intensity;
 	cr::Float3 Position, Direction;
-	float Range;
-	int CastShadows;
+	f32 Range;
+	i32 CastShadows;
 };
 struct GpuImage
 {
-	int Width, Height;
+	i32 Width, Height;
 	u32 Offset; // first texel
 };
 // Root constants: the cbuffer `Push`, where a float3 plus a scalar fill one 16-byte register.
 struct PushConstants
 {
 	cr::Float3 Position;
-	int Width;
+	i32 Width;
 	cr::Float3 Forward;
-	int Height;
+	i32 Height;
 	cr::Float3 Right;
 	u32 SampleIndex;
 	cr::Float3 Up;
 	u32 LightCount;
 	cr::Float3 Background;
-	float Epsilon;
-	int HasTranslucent;
-	int EnvironmentSize;
-	float Exposure;
-	int EnvironmentRes; // 0 = no importance sampling
-	float InvGamma;
+	f32 Epsilon;
+	i32 HasTranslucent;
+	i32 EnvironmentSize;
+	f32 Exposure;
+	i32 EnvironmentRes; // 0 = no importance sampling
+	f32 InvGamma;
 };
 static_assert(sizeof(PushConstants) == 100);
 
@@ -78,7 +78,7 @@ bool Check(HRESULT inHr, const char* inWhat)
 {
 	if (FAILED(inHr))
 	{
-		cr::LogError("Direct3D 12 path tracer: {} failed (0x{:08x})", inWhat, unsigned(inHr));
+		cr::LogError("Direct3D 12 path tracer: {} failed (0x{:08x})", inWhat, u32(inHr));
 		return false;
 	}
 	return true;
@@ -184,7 +184,7 @@ void Dx12PathTracer::ReadTimer()
 	if (TimerHeap && SUCCEEDED(TimerReadback->Map(0, nullptr, &mapped)))
 	{
 		const u64* ticks = static_cast<const u64*>(mapped);
-		Framebuffer.GpuMs = float(double(ticks[1] - ticks[0]) * 1000.0 / double(TimerFrequency));
+		Framebuffer.GpuMs = f32(f64(ticks[1] - ticks[0]) * 1000.0 / f64(TimerFrequency));
 		const D3D12_RANGE written{0, 0};
 		TimerReadback->Unmap(0, &written);
 	}
@@ -240,7 +240,7 @@ bool Dx12PathTracer::CreatePipeline()
 	hitGroup.HitGroupExport = L"HitGroup";
 	hitGroup.Type = D3D12_HIT_GROUP_TYPE_TRIANGLES;
 	hitGroup.ClosestHitShaderImport = L"ClosestHit";
-	D3D12_RAYTRACING_SHADER_CONFIG shaderConfig{sizeof(int), sizeof(float) * 2}; // payload, barycentrics
+	D3D12_RAYTRACING_SHADER_CONFIG shaderConfig{sizeof(i32), sizeof(f32) * 2}; // payload, barycentrics
 	D3D12_GLOBAL_ROOT_SIGNATURE globalRoot{RootSignature.Get()};
 	D3D12_RAYTRACING_PIPELINE_CONFIG pipelineConfig{1}; // the path loop is in the ray generation shader
 	const D3D12_STATE_SUBOBJECT subobjects[] = {

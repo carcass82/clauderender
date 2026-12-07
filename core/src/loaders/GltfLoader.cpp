@@ -33,14 +33,14 @@ struct GltfContext
 {
 	const tinygltf::Model& Model;
 	Scene& Scene;
-	int MaterialBase = 0;     // index of the first glTF material in Scene::materials
-	cr::Map<int, int> Images; // glTF image -> Scene::images index (-1 if unusable)
-	cr::Map<int, int> Meshes; // glTF mesh -> Scene::meshes index
+	i32 MaterialBase = 0;     // index of the first glTF material in Scene::materials
+	cr::Map<i32, i32> Images; // glTF image -> Scene::images index (-1 if unusable)
+	cr::Map<i32, i32> Meshes; // glTF mesh -> Scene::meshes index
 };
 
-cr::Float3 ToVec3(const cr::Array<double>& inV, cr::Float3 inFallback)
+cr::Float3 ToVec3(const cr::Array<f64>& inV, cr::Float3 inFallback)
 {
-	return inV.size() >= 3 ? cr::Float3(float(inV[0]), float(inV[1]), float(inV[2])) : inFallback;
+	return inV.size() >= 3 ? cr::Float3(f32(inV[0]), f32(inV[1]), f32(inV[2])) : inFallback;
 }
 
 // Converts a decoded glTF image (1-4 channels, 8 or 16 bits) to an RGBA8 cr::Image.
@@ -61,7 +61,7 @@ Image ConvertImage(const tinygltf::Image& inSrc)
 	for (usize i = 0; i < usize(inSrc.width) * inSrc.height; ++i)
 	{
 		u8 c[4] = {0, 0, 0, 255};
-		for (int k = 0; k < inSrc.component; ++k)
+		for (i32 k = 0; k < inSrc.component; ++k)
 		{
 			// 16-bit data is little endian: keep the most significant byte.
 			c[k] = inSrc.image[(i * inSrc.component + k) * bytesPerChannel + (bytesPerChannel - 1)];
@@ -78,13 +78,13 @@ Image ConvertImage(const tinygltf::Image& inSrc)
 
 // tinygltf decodes images itself (with stb): hand DDS and KTX ones to our decoder.
 bool LoadImageData(tinygltf::Image* outImage,
-                   const int inIndex,
+                   const i32 inIndex,
                    cr::String* outError,
                    cr::String* outWarning,
-                   int inWidth,
-                   int inHeight,
-                   const unsigned char* inBytes,
-                   int inSize,
+                   i32 inWidth,
+                   i32 inHeight,
+                   const u8* inBytes,
+                   i32 inSize,
                    void* inUserData)
 {
 	if (inSize <= 0 || !IsDdsOrKtx(inBytes, usize(inSize)))
@@ -110,14 +110,14 @@ bool LoadImageData(tinygltf::Image* outImage,
 	return true;
 }
 
-int LoadTexture(GltfContext& inoutCtx, int inTextureIndex)
+i32 LoadTexture(GltfContext& inoutCtx, i32 inTextureIndex)
 {
-	if (inTextureIndex < 0 || inTextureIndex >= int(inoutCtx.Model.textures.size()))
+	if (inTextureIndex < 0 || inTextureIndex >= i32(inoutCtx.Model.textures.size()))
 	{
 		return -1;
 	}
-	int source = inoutCtx.Model.textures[inTextureIndex].source;
-	if (source < 0 || source >= int(inoutCtx.Model.images.size()))
+	i32 source = inoutCtx.Model.textures[inTextureIndex].source;
+	if (source < 0 || source >= i32(inoutCtx.Model.images.size()))
 	{
 		return -1;
 	}
@@ -127,7 +127,7 @@ int LoadTexture(GltfContext& inoutCtx, int inTextureIndex)
 	}
 
 	Image image = ConvertImage(inoutCtx.Model.images[source]);
-	int index = image.IsValid() ? int(inoutCtx.Scene.Images.size()) : -1;
+	i32 index = image.IsValid() ? i32(inoutCtx.Scene.Images.size()) : -1;
 	if (image.IsValid())
 	{
 		inoutCtx.Scene.Images.push_back(cr::Move(image));
@@ -143,7 +143,7 @@ Material ConvertMaterial(GltfContext& inoutCtx, const tinygltf::Material& inM)
 	Material mat;
 	mat.Name = inM.name;
 	mat.Diffuse = ToVec3(pbr.baseColorFactor, cr::Float3(1.0f));
-	mat.Opacity = pbr.baseColorFactor.size() >= 4 ? float(pbr.baseColorFactor[3]) : 1.0f;
+	mat.Opacity = pbr.baseColorFactor.size() >= 4 ? f32(pbr.baseColorFactor[3]) : 1.0f;
 	if (inM.alphaMode == "OPAQUE")
 	{
 		mat.Opacity = 1.0f; // alpha is ignored for opaque materials
@@ -153,20 +153,20 @@ Material ConvertMaterial(GltfContext& inoutCtx, const tinygltf::Material& inM)
 	{
 		if (it->second.Has("transmissionFactor"))
 		{
-			mat.Transmission = cr::Clamp(float(it->second.Get("transmissionFactor").GetNumberAsDouble()), 0.0f, 1.0f);
+			mat.Transmission = cr::Clamp(f32(it->second.Get("transmissionFactor").GetNumberAsDouble()), 0.0f, 1.0f);
 		}
 	}
 	if (auto it = inM.extensions.find("KHR_materials_ior"); it != inM.extensions.end())
 	{
 		if (it->second.Has("ior"))
 		{
-			mat.Ior = cr::Max(float(it->second.Get("ior").GetNumberAsDouble()), 1.0f);
+			mat.Ior = cr::Max(f32(it->second.Get("ior").GetNumberAsDouble()), 1.0f);
 		}
 	}
-	float roughness = cr::Clamp(float(pbr.roughnessFactor), 0.0f, 1.0f);
-	float r4 = roughness * roughness * roughness * roughness;
+	f32 roughness = cr::Clamp(f32(pbr.roughnessFactor), 0.0f, 1.0f);
+	f32 r4 = roughness * roughness * roughness * roughness;
 	mat.Shininess = cr::Clamp(2.0f / cr::Max(r4, 1e-4f) - 2.0f, 1.0f, 2048.0f);
-	float metallic = cr::Clamp(float(pbr.metallicFactor), 0.0f, 1.0f);
+	f32 metallic = cr::Clamp(f32(pbr.metallicFactor), 0.0f, 1.0f);
 	mat.Specular = cr::Mix(cr::Float3(0.04f), mat.Diffuse, metallic);
 	mat.Diffuse *= 1.0f - metallic;
 	mat.DiffuseTexture = LoadTexture(inoutCtx, pbr.baseColorTexture.index);
@@ -177,9 +177,9 @@ Material ConvertMaterial(GltfContext& inoutCtx, const tinygltf::Material& inM)
 
 // Reads an accessor as `components` floats per element (normalized integers are converted).
 // shortcut: sparse accessors are not supported; add them if a model needs them.
-bool ReadFloats(const tinygltf::Model& inModel, int inAccessorIndex, int inComponents, cr::Array<float>& outValues)
+bool ReadFloats(const tinygltf::Model& inModel, i32 inAccessorIndex, i32 inComponents, cr::Array<f32>& outValues)
 {
-	if (inAccessorIndex < 0 || inAccessorIndex >= int(inModel.accessors.size()))
+	if (inAccessorIndex < 0 || inAccessorIndex >= i32(inModel.accessors.size()))
 	{
 		return false;
 	}
@@ -190,8 +190,8 @@ bool ReadFloats(const tinygltf::Model& inModel, int inAccessorIndex, int inCompo
 	}
 	const tinygltf::BufferView& view = inModel.bufferViews[acc.bufferView];
 	const tinygltf::Buffer& buffer = inModel.buffers[view.buffer];
-	const int componentSize = tinygltf::GetComponentSizeInBytes(u32(acc.componentType));
-	const int stride = acc.ByteStride(view);
+	const i32 componentSize = tinygltf::GetComponentSizeInBytes(u32(acc.componentType));
+	const i32 stride = acc.ByteStride(view);
 	if (componentSize <= 0 || stride <= 0)
 	{
 		return false;
@@ -206,10 +206,10 @@ bool ReadFloats(const tinygltf::Model& inModel, int inAccessorIndex, int inCompo
 	for (usize i = 0; i < acc.count; ++i)
 	{
 		const u8* element = buffer.data.data() + start + i * stride;
-		for (int c = 0; c < inComponents; ++c)
+		for (i32 c = 0; c < inComponents; ++c)
 		{
 			const u8* p = element + c * componentSize;
-			float v = 0.0f;
+			f32 v = 0.0f;
 			switch (acc.componentType)
 			{
 			case TINYGLTF_COMPONENT_TYPE_FLOAT:
@@ -234,9 +234,9 @@ bool ReadFloats(const tinygltf::Model& inModel, int inAccessorIndex, int inCompo
 	return true;
 }
 
-bool ReadIndices(const tinygltf::Model& inModel, int inAccessorIndex, cr::Array<u32>& outIndices)
+bool ReadIndices(const tinygltf::Model& inModel, i32 inAccessorIndex, cr::Array<u32>& outIndices)
 {
-	if (inAccessorIndex < 0 || inAccessorIndex >= int(inModel.accessors.size()))
+	if (inAccessorIndex < 0 || inAccessorIndex >= i32(inModel.accessors.size()))
 	{
 		return false;
 	}
@@ -247,8 +247,8 @@ bool ReadIndices(const tinygltf::Model& inModel, int inAccessorIndex, cr::Array<
 	}
 	const tinygltf::BufferView& view = inModel.bufferViews[acc.bufferView];
 	const tinygltf::Buffer& buffer = inModel.buffers[view.buffer];
-	const int size = tinygltf::GetComponentSizeInBytes(u32(acc.componentType));
-	const int stride = acc.ByteStride(view);
+	const i32 size = tinygltf::GetComponentSizeInBytes(u32(acc.componentType));
+	const i32 stride = acc.ByteStride(view);
 	const usize start = view.byteOffset + acc.byteOffset;
 	if (size <= 0 || stride <= 0 || (acc.count > 0 && start + (acc.count - 1) * usize(stride) + usize(size) > buffer.data.size()))
 	{
@@ -281,7 +281,7 @@ bool ReadIndices(const tinygltf::Model& inModel, int inAccessorIndex, cr::Array<
 	return true;
 }
 
-int ConvertMesh(GltfContext& inoutCtx, int inMeshIndex)
+i32 ConvertMesh(GltfContext& inoutCtx, i32 inMeshIndex)
 {
 	if (auto it = inoutCtx.Meshes.find(inMeshIndex); it != inoutCtx.Meshes.end())
 	{
@@ -304,7 +304,7 @@ int ConvertMesh(GltfContext& inoutCtx, int inMeshIndex)
 			return it != prim.attributes.end() ? it->second : -1;
 		};
 
-		cr::Array<float> pos, nrm, uv, tan;
+		cr::Array<f32> pos, nrm, uv, tan;
 		if (!ReadFloats(inoutCtx.Model, attribute("POSITION"), 3, pos))
 		{
 			LogWarning("glTF: mesh '{}' has a primitive without readable positions, skipped", gm.name);
@@ -365,8 +365,8 @@ int ConvertMesh(GltfContext& inoutCtx, int inMeshIndex)
 			}
 			mesh.Indices.push_back(base + i);
 		}
-		int material = prim.material >= 0 ? inoutCtx.MaterialBase + prim.material
-		                                  : inoutCtx.MaterialBase + int(inoutCtx.Model.materials.size()); // default
+		i32 material = prim.material >= 0 ? inoutCtx.MaterialBase + prim.material
+		                                  : inoutCtx.MaterialBase + i32(inoutCtx.Model.materials.size()); // default
 		mesh.SubMeshes.push_back({first, u32(mesh.Indices.size()) - first, material});
 	}
 	if (needNormals)
@@ -379,7 +379,7 @@ int ConvertMesh(GltfContext& inoutCtx, int inMeshIndex)
 	}
 	mesh.ComputeBounds();
 
-	int index = int(inoutCtx.Scene.Meshes.size());
+	i32 index = i32(inoutCtx.Scene.Meshes.size());
 	inoutCtx.Scene.Meshes.push_back(cr::Move(mesh));
 	inoutCtx.Meshes[inMeshIndex] = index;
 	return index;
@@ -390,9 +390,9 @@ cr::Float4x4 LocalTransform(const tinygltf::Node& inNode)
 	if (inNode.matrix.size() == 16)
 	{
 		cr::Float4x4 m;
-		for (int i = 0; i < 16; ++i)
+		for (i32 i = 0; i < 16; ++i)
 		{
-			cr::DataPtr(m)[i] = float(inNode.matrix[i]); // both column-major
+			cr::DataPtr(m)[i] = f32(inNode.matrix[i]); // both column-major
 		}
 		return m;
 	}
@@ -403,10 +403,10 @@ cr::Float4x4 LocalTransform(const tinygltf::Node& inNode)
 	}
 	if (inNode.rotation.size() == 4)
 	{
-		cr::Quaternion q(float(inNode.rotation[3]),
-		                 float(inNode.rotation[0]),
-		                 float(inNode.rotation[1]),
-		                 float(inNode.rotation[2])); // glTF stores x, y, z, w
+		cr::Quaternion q(f32(inNode.rotation[3]),
+		                 f32(inNode.rotation[0]),
+		                 f32(inNode.rotation[1]),
+		                 f32(inNode.rotation[2])); // glTF stores x, y, z, w
 		m *= cr::ToFloat4x4(q);
 	}
 	if (inNode.scale.size() == 3)
@@ -416,35 +416,35 @@ cr::Float4x4 LocalTransform(const tinygltf::Node& inNode)
 	return m;
 }
 
-void VisitNode(GltfContext& inoutCtx, int inNodeIndex, const cr::Float4x4& inParent, int inDepth)
+void VisitNode(GltfContext& inoutCtx, i32 inNodeIndex, const cr::Float4x4& inParent, i32 inDepth)
 {
-	if (inNodeIndex < 0 || inNodeIndex >= int(inoutCtx.Model.nodes.size()) || inDepth > 64)
+	if (inNodeIndex < 0 || inNodeIndex >= i32(inoutCtx.Model.nodes.size()) || inDepth > 64)
 	{
 		return; // guards bad files
 	}
 	const tinygltf::Node& node = inoutCtx.Model.nodes[inNodeIndex];
 	cr::Float4x4 world = inParent * LocalTransform(node);
 
-	if (node.mesh >= 0 && node.mesh < int(inoutCtx.Model.meshes.size()))
+	if (node.mesh >= 0 && node.mesh < i32(inoutCtx.Model.meshes.size()))
 	{
 		inoutCtx.Scene.Instances.push_back({ConvertMesh(inoutCtx, node.mesh), world});
 	}
 
 	// KHR_lights_punctual: directional and point lights (spot lights become point lights).
-	if (node.light >= 0 && node.light < int(inoutCtx.Model.lights.size()))
+	if (node.light >= 0 && node.light < i32(inoutCtx.Model.lights.size()))
 	{
 		const tinygltf::Light& gl = inoutCtx.Model.lights[node.light];
 		Light light;
 		light.Color = ToVec3(gl.color, cr::Float3(1.0f));
-		light.Intensity = float(gl.intensity);
+		light.Intensity = f32(gl.intensity);
 		light.Position = cr::Float3(world[3]);
 		light.Direction = cr::Normalize(-cr::Float3(world[2])); // glTF lights point down -Z
-		light.Range = gl.range > 0.0 ? float(gl.range) : 10.0f;
+		light.Range = gl.range > 0.0 ? f32(gl.range) : 10.0f;
 		light.Type = gl.type == "directional" ? LightType::eDIRECTIONAL : LightType::ePOINT;
 		inoutCtx.Scene.Lights.push_back(light);
 	}
 
-	for (int child : node.children)
+	for (i32 child : node.children)
 	{
 		VisitNode(inoutCtx, child, world, inDepth + 1);
 	}
@@ -471,17 +471,17 @@ bool LoadGltf(const cr::String& inPath, Scene& outScene)
 	}
 
 	GltfContext ctx{model, outScene};
-	ctx.MaterialBase = int(outScene.Materials.size());
+	ctx.MaterialBase = i32(outScene.Materials.size());
 	for (const tinygltf::Material& m : model.materials)
 	{
 		outScene.Materials.push_back(ConvertMaterial(ctx, m));
 	}
 	outScene.Materials.push_back(Material{.Name = "default"});
 
-	int sceneIndex = model.defaultScene >= 0 ? model.defaultScene : (model.scenes.empty() ? -1 : 0);
-	if (sceneIndex >= 0 && sceneIndex < int(model.scenes.size()))
+	i32 sceneIndex = model.defaultScene >= 0 ? model.defaultScene : (model.scenes.empty() ? -1 : 0);
+	if (sceneIndex >= 0 && sceneIndex < i32(model.scenes.size()))
 	{
-		for (int node : model.scenes[sceneIndex].nodes)
+		for (i32 node : model.scenes[sceneIndex].nodes)
 		{
 			VisitNode(ctx, node, cr::Float4x4(1.0f), 0);
 		}
@@ -492,9 +492,9 @@ bool LoadGltf(const cr::String& inPath, Scene& outScene)
 		cr::Array<bool> isChild(model.nodes.size(), false);
 		for (const tinygltf::Node& n : model.nodes)
 		{
-			for (int c : n.children)
+			for (i32 c : n.children)
 			{
-				if (c >= 0 && c < int(isChild.size()))
+				if (c >= 0 && c < i32(isChild.size()))
 				{
 					isChild[c] = true;
 				}
@@ -504,7 +504,7 @@ bool LoadGltf(const cr::String& inPath, Scene& outScene)
 		{
 			if (!isChild[i])
 			{
-				VisitNode(ctx, int(i), cr::Float4x4(1.0f), 0);
+				VisitNode(ctx, i32(i), cr::Float4x4(1.0f), 0);
 			}
 		}
 	}

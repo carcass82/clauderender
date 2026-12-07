@@ -53,7 +53,7 @@ void MeshData::ComputeNormals()
 	}
 	for (Vertex& v : Vertices)
 	{
-		float len = cr::Length(v.Normal);
+		f32 len = cr::Length(v.Normal);
 		v.Normal = len > 0.0f ? v.Normal / len : cr::Float3(0.0f, 1.0f, 0.0f);
 	}
 }
@@ -69,12 +69,12 @@ void MeshData::ComputeTangents()
 		const Vertex &a = Vertices[i0], &b = Vertices[i1], &c = Vertices[i2];
 		cr::Float3 e1 = b.Position - a.Position, e2 = c.Position - a.Position;
 		cr::Float2 d1 = b.Uv - a.Uv, d2 = c.Uv - a.Uv;
-		float det = d1.x * d2.y - d2.x * d1.y;
+		f32 det = d1.x * d2.y - d2.x * d1.y;
 		if (cr::Abs(det) < 1e-12f)
 		{
 			continue;
 		}
-		float r = 1.0f / det;
+		f32 r = 1.0f / det;
 		cr::Float3 t = (e1 * d2.y - e2 * d1.y) * r;
 		cr::Float3 bt = (e2 * d1.x - e1 * d2.x) * r;
 		for (u32 idx : {i0, i1, i2})
@@ -93,7 +93,7 @@ void MeshData::ComputeTangents()
 			t = cr::Abs(n.x) < 0.9f ? cr::Cross(n, cr::Float3(1, 0, 0)) : cr::Cross(n, cr::Float3(0, 1, 0));
 		}
 		t = cr::Normalize(t);
-		float w = cr::Dot(cr::Cross(n, t), bitan[i]) < 0.0f ? -1.0f : 1.0f;
+		f32 w = cr::Dot(cr::Cross(n, t), bitan[i]) < 0.0f ? -1.0f : 1.0f;
 		Vertices[i].Tangent = cr::Float4(t, w);
 	}
 }
@@ -109,7 +109,7 @@ Bounds Scene::ComputeBounds() const
 			continue;
 		}
 		// Transform the 8 corners.
-		for (int c = 0; c < 8; ++c)
+		for (i32 c = 0; c < 8; ++c)
 		{
 			cr::Float3 p((c & 1) ? b.Max.x : b.Min.x, (c & 2) ? b.Max.y : b.Min.y, (c & 4) ? b.Max.z : b.Min.z);
 			result.Expand(cr::Float3(inst.Transform * cr::Float4(p, 1.0f)));

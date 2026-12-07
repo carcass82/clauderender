@@ -10,7 +10,7 @@ namespace cr
 namespace
 {
 
-cr::String Expand(const cr::Path& inPath, const cr::Path& inLanguageDir, int inDepth)
+cr::String Expand(const cr::Path& inPath, const cr::Path& inLanguageDir, i32 inDepth)
 {
 	cr::String text;
 	if (inDepth > 16 || !cr::ReadFile(inPath, text))

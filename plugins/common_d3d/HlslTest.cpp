@@ -14,9 +14,9 @@
 namespace
 {
 
-int GFailures = 0;
+i32 GFailures = 0;
 
-bool CompileHlsl(const cr::String& inHlsl, ShaderStage inStage, const cr::String& inName, int inModel)
+bool CompileHlsl(const cr::String& inHlsl, ShaderStage inStage, const cr::String& inName, i32 inModel)
 {
 	Microsoft::WRL::ComPtr<ID3DBlob> code, errors;
 	const bool vertex = inStage == ShaderStage::eVERTEX;
@@ -34,7 +34,7 @@ bool CompileHlsl(const cr::String& inHlsl, ShaderStage inStage, const cr::String
 void Test(const cr::Path& inFile, ShaderStage inStage)
 {
 	const cr::String source = cr::LoadShaderSource(inFile.string(), (cr::Path(CR_SHADER_DIR) / "glsl").string());
-	for (int model : {50, 51})
+	for (i32 model : {50, 51})
 	{
 		for (bool flip : {false, true})
 		{
@@ -57,7 +57,7 @@ void Test(const cr::Path& inFile, ShaderStage inStage)
 
 int main()
 {
-	int count = 0;
+	i32 count = 0;
 	for (const cr::Path& entry : cr::ListDirectory(cr::Path(CR_SHADER_DIR) / "glsl"))
 	{
 		const cr::String ext = entry.extension().string();

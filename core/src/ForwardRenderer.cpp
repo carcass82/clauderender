@@ -161,7 +161,7 @@ bool ForwardRenderer::Init()
 	BlackCube = Device.CreateTexture(
 		{.Type = TextureType::eCUBE, .Format = PixelFormat::eRGB_A16_F, .Width = 1, .Height = 1, .Layers = 6, .DebugName = "BlackCube"});
 	const u16 black[4] = {};
-	for (int face = 0; face < 6; ++face)
+	for (i32 face = 0; face < 6; ++face)
 	{
 		Device.UpdateTexture(BlackCube, black, 0, face);
 	}
@@ -272,7 +272,7 @@ void ForwardRenderer::SetScene(const Scene& inScene)
 		HasGlass = HasGlass || m.Transmission > 0.0f;
 		cr::MemCopy(materialBytes.data() + i * kUNIFORM_ALIGN, &data, sizeof(data));
 
-		auto pick = [&](int inIndex, TextureHandle inFallback) { return inIndex >= 0 ? Textures[inIndex] : inFallback; };
+		auto pick = [&](i32 inIndex, TextureHandle inFallback) { return inIndex >= 0 ? Textures[inIndex] : inFallback; };
 		Materials.push_back({pick(m.DiffuseTexture, WhiteTexture), pick(m.NormalTexture, FlatNormalTexture), pick(m.SpecularTexture, WhiteTexture)});
 	}
 	MaterialBuffer = Device.CreateBuffer({BufferType::eUNIFORM, materialBytes.size(), materialBytes.data(), false, "MaterialData"});
@@ -326,7 +326,7 @@ void ForwardRenderer::EnsureFullscreenTriangle()
 {
 	if (!FullscreenTriangle)
 	{
-		const float triangle[] = {-1, -1, 0, 3, -1, 0, -1, 3, 0};
+		const f32 triangle[] = {-1, -1, 0, 3, -1, 0, -1, 3, 0};
 		FullscreenTriangle = Device.CreateBuffer({BufferType::eVERTEX, sizeof(triangle), triangle, false, "FullscreenTriangle"});
 	}
 }
@@ -363,7 +363,7 @@ void ForwardRenderer::CreateSky(const Environment& inEnvironment)
 	}
 	const usize faceTexels = usize(inEnvironment.Size) * inEnvironment.Size;
 	cr::Array<u16> half;
-	for (int face = 0; face < 6; ++face)
+	for (i32 face = 0; face < 6; ++face)
 	{
 		PackHalf(&inEnvironment.Texels[faceTexels * face], faceTexels, half);
 		Device.UpdateTexture(SkyTexture, half.data(), 0, face);
@@ -387,10 +387,10 @@ void ForwardRenderer::CreateIbl(const Environment& inEnvironment)
 		return;
 	}
 	cr::Array<u16> half;
-	for (int level = 0; level < kIBL_LEVELS; ++level)
+	for (i32 level = 0; level < kIBL_LEVELS; ++level)
 	{
 		const usize faceTexels = usize(kIBL_SIZE >> level) * (kIBL_SIZE >> level);
-		for (int face = 0; face < 6; ++face)
+		for (i32 face = 0; face < 6; ++face)
 		{
 			PackHalf(&ibl.Prefiltered[usize(level)][faceTexels * face], faceTexels, half);
 			Device.UpdateTexture(Prefiltered, half.data(), level, face);
@@ -423,14 +423,14 @@ void ForwardRenderer::DrawSky()
 	Device.Draw(3);
 }
 
-bool ForwardRenderer::IsTranslucent(int inMaterialIndex) const
+bool ForwardRenderer::IsTranslucent(i32 inMaterialIndex) const
 {
-	return inMaterialIndex >= 0 && inMaterialIndex < int(SceneRef->Materials.size()) && SceneRef->Materials[usize(inMaterialIndex)].IsTranslucent();
+	return inMaterialIndex >= 0 && inMaterialIndex < i32(SceneRef->Materials.size()) && SceneRef->Materials[usize(inMaterialIndex)].IsTranslucent();
 }
 
-bool ForwardRenderer::IsGlass(int inMaterialIndex) const
+bool ForwardRenderer::IsGlass(i32 inMaterialIndex) const
 {
-	return inMaterialIndex >= 0 && inMaterialIndex < int(SceneRef->Materials.size())
+	return inMaterialIndex >= 0 && inMaterialIndex < i32(SceneRef->Materials.size())
 	       && SceneRef->Materials[usize(inMaterialIndex)].Transmission > 0.0f;
 }
 
@@ -457,7 +457,7 @@ cr::Float4x4 ForwardRenderer::ComputeSunViewProj() const
 
 	// An orthographic projection enclosing the whole scene bounding sphere.
 	cr::Float3 center = bounds.Center();
-	float radius = cr::Max(cr::Length(bounds.Extent()) * 0.5f, 0.01f);
+	f32 radius = cr::Max(cr::Length(bounds.Extent()) * 0.5f, 0.01f);
 	cr::Float3 dir = cr::Normalize(sun->Direction);
 	cr::Float3 up = cr::Abs(dir.y) > 0.99f ? cr::Float3(0, 0, 1) : cr::Float3(0, 1, 0);
 	cr::Float4x4 view = cr::LookAt(center - dir * radius * 2.0f, center, up);
@@ -471,7 +471,7 @@ void ForwardRenderer::UpdateFrameData(const Camera& inCamera)
 	const Light* sun = FindSun();
 
 	LightsData lights{};
-	int pointCount = 0;
+	i32 pointCount = 0;
 	for (const Light& light : SceneRef->Lights)
 	{
 		if (light.Type != LightType::ePOINT || pointCount == kMAX_POINT_LIGHTS)
@@ -491,14 +491,14 @@ void ForwardRenderer::UpdateFrameData(const Camera& inCamera)
 	frame.CameraPosition = cr::Float4(inCamera.Position, 1.0f);
 	frame.Ambient = cr::Float4(SceneRef->Ambient, SceneRef->Exposure);
 	frame.Display = cr::Float4(SceneRef->Gamma, 1.0f / SceneRef->Gamma, 0.0f, 0.0f);
-	frame.Ibl = cr::Float4(Prefiltered && IblTable ? 1.0f : 0.0f, float(kIBL_LEVELS - 1), float(kIBL_TABLE_SIZE), float(kIBL_MAX_EXPONENT_LOG2));
+	frame.Ibl = cr::Float4(Prefiltered && IblTable ? 1.0f : 0.0f, f32(kIBL_LEVELS - 1), f32(kIBL_TABLE_SIZE), f32(kIBL_MAX_EXPONENT_LOG2));
 	if (sun)
 	{
 		frame.SunDirection = cr::Float4(cr::Normalize(sun->Direction), 0.0f);
 		frame.SunColor = cr::Float4(sun->Color * sun->Intensity, 1.0f);
 	}
 	bool shadows = Settings.Shadows && sun && sun->CastShadows;
-	frame.ShadowParams = cr::Float4(1.0f / float(Settings.ShadowMapSize), float(pointCount), 0.0f, shadows ? 1.0f : 0.0f);
+	frame.ShadowParams = cr::Float4(1.0f / f32(Settings.ShadowMapSize), f32(pointCount), 0.0f, shadows ? 1.0f : 0.0f);
 	Device.UpdateBuffer(FrameBuffer, &frame, sizeof(frame));
 
 	// Per-instance transforms, one aligned slot each.
@@ -515,7 +515,7 @@ void ForwardRenderer::UpdateFrameData(const Camera& inCamera)
 		const cr::Float4x4& model = SceneRef->Instances[i].Transform;
 		const Bounds& b = SceneRef->Meshes[SceneRef->Instances[i].MeshIndex].Bounds;
 		// shortcut: sphere of the largest half extent, exact for spheres; fine as a glass thickness guess.
-		const float scale = cr::Max({cr::Length(cr::Float3(model[0])), cr::Length(cr::Float3(model[1])), cr::Length(cr::Float3(model[2]))});
+		const f32 scale = cr::Max({cr::Length(cr::Float3(model[0])), cr::Length(cr::Float3(model[1])), cr::Length(cr::Float3(model[2]))});
 		const cr::Float3 half = b.IsValid() ? b.Extent() * 0.5f : cr::Float3(0.0f);
 		const cr::Float3 center = b.IsValid() ? cr::Float3(model * cr::Float4(b.Center(), 1.0f)) : cr::Float3(model[3]);
 		ObjectData data{model, cr::Transpose(cr::Inverse(model)), cr::Float4(center, cr::Max({half.x, half.y, half.z}) * scale)};
@@ -548,7 +548,7 @@ void ForwardRenderer::DrawSubMesh(usize inInstance, const SubMesh& inSub, bool i
 	Device.SetIndexBuffer(mesh.IndexBuffer, IndexType::eU_INT32);
 	if (inBindMaterials)
 	{
-		int m = cr::Clamp(inSub.MaterialIndex, 0, int(Materials.size()) - 1);
+		i32 m = cr::Clamp(inSub.MaterialIndex, 0, i32(Materials.size()) - 1);
 		const GpuMaterial& mat = Materials[m];
 		Device.BindUniformBuffer(kMATERIAL_SLOT, MaterialBuffer, m * kUNIFORM_ALIGN, sizeof(MaterialData));
 		Device.BindTexture(kDIFFUSE_TEX_SLOT, mat.Diffuse, LinearSampler);
@@ -567,7 +567,7 @@ void ForwardRenderer::DrawTranslucent(const Camera& inCamera)
 		const MeshInstance& inst = SceneRef->Instances[i];
 		const MeshData& mesh = SceneRef->Meshes[inst.MeshIndex];
 		const cr::Float3 center(inst.Transform * cr::Float4(mesh.Bounds.Center(), 1.0f));
-		const float distance = cr::Length(center - inCamera.Position);
+		const f32 distance = cr::Length(center - inCamera.Position);
 		for (usize s = 0; s < mesh.SubMeshes.size(); ++s)
 		{
 			if (IsTranslucent(mesh.SubMeshes[s].MaterialIndex))

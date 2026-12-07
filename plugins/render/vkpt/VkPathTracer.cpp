@@ -21,39 +21,39 @@ static_assert(sizeof(cr::PtTriangle) == 19 * 4 && sizeof(cr::BvhTriangle) == 10 
 struct GpuMaterial
 {
 	cr::Float3 Diffuse, Specular, Emissive;
-	float Shininess, DiffuseProbability;
-	int DiffuseTexture;
-	float Opacity;
-	int Blend;
-	float Transmission, Ior;
+	f32 Shininess, DiffuseProbability;
+	i32 DiffuseTexture;
+	f32 Opacity;
+	i32 Blend;
+	f32 Transmission, Ior;
 	cr::Float3 Tint;
 };
 struct GpuLight
 {
-	int Type;
+	i32 Type;
 	cr::Float3 Color;
-	float Intensity;
+	f32 Intensity;
 	cr::Float3 Position, Direction;
-	float Range;
-	int CastShadows;
+	f32 Range;
+	i32 CastShadows;
 };
 struct GpuTexture
 {
-	int Width, Height;
+	i32 Width, Height;
 	u32 Offset; // first texel
 };
 struct PushConstants
 {
 	cr::Float3 Position, Forward, Right, Up;
-	int Width, Height;
+	i32 Width, Height;
 	u32 SampleIndex, LightCount;
 	cr::Float3 Background;
-	float Epsilon;
-	int HasTranslucent;
-	int EnvironmentSize;
-	float Exposure;
-	int EnvironmentRes; // 0 = no importance sampling
-	float InvGamma;
+	f32 Epsilon;
+	i32 HasTranslucent;
+	i32 EnvironmentSize;
+	f32 Exposure;
+	i32 EnvironmentRes; // 0 = no importance sampling
+	f32 InvGamma;
 };
 static_assert(sizeof(PushConstants) <= 128); // guaranteed push constant size
 

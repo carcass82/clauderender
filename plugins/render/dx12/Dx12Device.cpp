@@ -56,7 +56,7 @@ T AlignUp(T inValue, T inAlignment)
 
 cr::String Narrow(const wchar_t* inText)
 {
-	const int size = WideCharToMultiByte(CP_UTF8, 0, inText, -1, nullptr, 0, nullptr, nullptr);
+	const i32 size = WideCharToMultiByte(CP_UTF8, 0, inText, -1, nullptr, 0, nullptr, nullptr);
 	cr::String out(size > 1 ? usize(size - 1) : 0, '\0');
 	if (size > 1)
 	{
@@ -71,7 +71,7 @@ void SetName(ID3D12Object* inObject, const cr::String& inName)
 	{
 		return;
 	}
-	const int size = MultiByteToWideChar(CP_UTF8, 0, inName.c_str(), -1, nullptr, 0);
+	const i32 size = MultiByteToWideChar(CP_UTF8, 0, inName.c_str(), -1, nullptr, 0);
 	cr::WString wide(size > 1 ? usize(size - 1) : 0, L'\0');
 	if (size > 1)
 	{
@@ -193,8 +193,8 @@ struct Dx12Texture
 {
 	ComPtr<ID3D12Resource> Resource;
 	TextureDesc Desc;
-	int MipLevels = 1;
-	int Layers = 1;
+	i32 MipLevels = 1;
+	i32 Layers = 1;
 	D3D12_RESOURCE_STATES State = D3D12_RESOURCE_STATE_COMMON;
 	UINT Srv = UINT(-1); // slot in the CPU descriptor heap
 	bool CanMips = false;
@@ -239,7 +239,7 @@ struct Dx12Framebuffer
 	cr::Array<TextureHandle> Colors;
 	UINT Dsv = UINT(-1);
 	TextureHandle Depth;
-	int Width = 0, Height = 0;
+	i32 Width = 0, Height = 0;
 };
 
 // Free-list allocator of CPU-only descriptors.
@@ -485,7 +485,7 @@ public:
 		t.Desc = inDesc;
 		const bool depth = IsDepthFormat(inDesc.Format);
 		t.Layers = inDesc.Type == TextureType::eCUBE ? 6 : cr::Max(inDesc.Layers, 1);
-		t.MipLevels = inDesc.MipLevels > 0 ? inDesc.MipLevels : int(cr::BitWidth(unsigned(cr::Max(inDesc.Width, inDesc.Height))));
+		t.MipLevels = inDesc.MipLevels > 0 ? inDesc.MipLevels : i32(cr::BitWidth(u32(cr::Max(inDesc.Width, inDesc.Height))));
 		t.Desc.MipLevels = t.MipLevels;
 
 		D3D12_RESOURCE_DESC d{};
@@ -542,7 +542,7 @@ public:
 		return handle;
 	}
 
-	void UpdateTexture(TextureHandle inHandle, const void* inData, int inMip, int inLayer) override
+	void UpdateTexture(TextureHandle inHandle, const void* inData, i32 inMip, i32 inLayer) override
 	{
 		Dx12Texture* t = Textures.Get(inHandle.Id);
 		if (!t || !inData || inMip < 0 || inMip >= t->MipLevels || inLayer < 0 || inLayer >= (t->Desc.Type == TextureType::eTEX2_D ? 1 : t->Layers))
@@ -630,7 +630,7 @@ public:
 
 			D3D12_CPU_DESCRIPTOR_HANDLE rtvCpu = RtvHeap.Cpu(rtv);
 			List->OMSetRenderTargets(1, &rtvCpu, FALSE, nullptr);
-			D3D12_VIEWPORT vp{0, 0, float(w), float(h), 0, 1};
+			D3D12_VIEWPORT vp{0, 0, f32(w), f32(h), 0, 1};
 			D3D12_RECT sc{0, 0, LONG(w), LONG(h)};
 			List->RSSetViewports(1, &vp);
 			List->RSSetScissorRects(1, &sc);
@@ -675,7 +675,7 @@ public:
 		d.AddressU = d.AddressV = d.AddressW = ToD3D(inDesc.Address);
 		d.MaxAnisotropy = aniso ? UINT(cr::Clamp(inDesc.MaxAnisotropy, 1.0f, 16.0f)) : 1;
 		d.ComparisonFunc = inDesc.Compare ? ToD3D(inDesc.CompareOp) : D3D12_COMPARISON_FUNC_NEVER;
-		for (int i = 0; i < 4; ++i)
+		for (i32 i = 0; i < 4; ++i)
 		{
 			d.BorderColor[i] = inDesc.BorderColor[i];
 		}
@@ -849,7 +849,7 @@ public:
 		const HRESULT hr = SwapChain->Present(Vsync ? 1 : 0, flags);
 		if (hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET)
 		{
-			LogError("Direct3D 12: device lost (0x{:08x}, reason 0x{:08x})", unsigned(hr), unsigned(Device->GetDeviceRemovedReason()));
+			LogError("Direct3D 12: device lost (0x{:08x}, reason 0x{:08x})", u32(hr), u32(Device->GetDeviceRemovedReason()));
 		}
 		Frames[Frame].Fence = ++FenceValue;
 		Queue->Signal(Fence.Get(), FenceValue);
@@ -884,7 +884,7 @@ public:
 		}
 	}
 
-	float GpuTimeMs() const override { return GpuMs; }
+	f32 GpuTimeMs() const override { return GpuMs; }
 
 	void BeginPass(const PassDesc& inPass) override
 	{
@@ -899,7 +899,7 @@ public:
 		UINT rtvCount = 0;
 		D3D12_CPU_DESCRIPTOR_HANDLE dsv{};
 		bool hasDepth = false;
-		int width = Size.x, height = Size.y;
+		i32 width = Size.x, height = Size.y;
 		PassColorFormat = DXGI_FORMAT_UNKNOWN;
 		PassDepthFormat = DXGI_FORMAT_UNKNOWN;
 		if (fb)
@@ -954,9 +954,9 @@ public:
 		}
 
 		const Viewport& vp = inPass.Viewport;
-		const int w = vp.Width > 0 ? vp.Width : width;
-		const int h = vp.Height > 0 ? vp.Height : height;
-		CurViewport = {float(vp.X), float(fb ? vp.Y : height - (vp.Y + h)), float(w), float(h), 0.0f, 1.0f};
+		const i32 w = vp.Width > 0 ? vp.Width : width;
+		const i32 h = vp.Height > 0 ? vp.Height : height;
+		CurViewport = {f32(vp.X), f32(fb ? vp.Y : height - (vp.Y + h)), f32(w), f32(h), 0.0f, 1.0f};
 		Scissor = {0, 0, LONG(width), LONG(height)};
 		List->RSSetViewports(1, &CurViewport);
 		List->RSSetScissorRects(1, &Scissor);
@@ -964,9 +964,9 @@ public:
 		PassHeight = height;
 	}
 
-	void SetScissor(int inX, int inY, int inWidth, int inHeight) override
+	void SetScissor(i32 inX, i32 inY, i32 inWidth, i32 inHeight) override
 	{
-		const int top = Flipped ? inY : PassHeight - (inY + inHeight); // rows as the viewport's
+		const i32 top = Flipped ? inY : PassHeight - (inY + inHeight); // rows as the viewport's
 		Scissor = {inX, top, inX + inWidth, top + inHeight};
 		List->RSSetScissorRects(1, &Scissor);
 	}
@@ -1019,7 +1019,7 @@ public:
 		TablesDirty = true;
 	}
 
-	void BindImage(u32, TextureHandle, int, bool) override { Unsupported("storage images"); }
+	void BindImage(u32, TextureHandle, i32, bool) override { Unsupported("storage images"); }
 
 	void Draw(u32 inVertexCount, u32 inFirstVertex, u32 inInstanceCount) override
 	{
@@ -1041,7 +1041,7 @@ public:
 	void Dispatch(u32, u32, u32) override { Unsupported("compute shaders"); }
 	void Barrier() override {}
 
-	bool ReadBackbuffer(cr::Array<u8>& outRgba, int& outWidth, int& outHeight) override
+	bool ReadBackbuffer(cr::Array<u8>& outRgba, i32& outWidth, i32& outHeight) override
 	{
 		const UINT index = SwapChain->GetCurrentBackBufferIndex();
 		ID3D12Resource* back = BackBuffers[index].Get();
@@ -1075,10 +1075,10 @@ public:
 		{
 			return false;
 		}
-		outWidth = int(rd.Width);
-		outHeight = int(rd.Height);
+		outWidth = i32(rd.Width);
+		outHeight = i32(rd.Height);
 		outRgba.resize(usize(outWidth) * usize(outHeight) * 4);
-		for (int y = 0; y < outHeight; ++y)
+		for (i32 y = 0; y < outHeight; ++y)
 		{
 			cr::MemCopy(outRgba.data() + usize(y) * usize(outWidth) * 4,
 			            static_cast<const u8*>(mapped) + usize(y) * footprint.Footprint.RowPitch,
@@ -1192,7 +1192,7 @@ private:
 		return static_cast<u8*>(mapped);
 	}
 
-	void CreateSrv(const Dx12Texture& inT, UINT inFirstMip, int inMips, D3D12_CPU_DESCRIPTOR_HANDLE inDest)
+	void CreateSrv(const Dx12Texture& inT, UINT inFirstMip, i32 inMips, D3D12_CPU_DESCRIPTOR_HANDLE inDest)
 	{
 		D3D12_SHADER_RESOURCE_VIEW_DESC v{};
 		v.Format = GetFormat(inT.Desc.Format).View;
@@ -1490,7 +1490,7 @@ private:
 
 	// --- Device, swap chain, synchronization ---
 
-	bool CreateDevice(int inGpuIndex)
+	bool CreateDevice(i32 inGpuIndex)
 	{
 		if (Debug)
 		{
@@ -1524,7 +1524,7 @@ private:
 			DXGI_ADAPTER_DESC1 ad{};
 			a->GetDesc1(&ad);
 			LogInfo("GPU {}: {}{}", i, Narrow(ad.Description), (ad.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) ? " (software)" : "");
-			if (int(i) == inGpuIndex)
+			if (i32(i) == inGpuIndex)
 			{
 				adapter = a;
 			}
@@ -1795,7 +1795,7 @@ private:
 		                                            Tearing ? DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING : 0);
 		if (FAILED(hr))
 		{
-			LogError("Direct3D 12: ResizeBuffers failed (0x{:08x})", unsigned(hr));
+			LogError("Direct3D 12: ResizeBuffers failed (0x{:08x})", u32(hr));
 			return;
 		}
 		CreateBackbufferViews();
@@ -1911,7 +1911,7 @@ private:
 		if (SUCCEEDED(TimerReadback->Map(0, &range, &mapped)))
 		{
 			const u64* ticks = static_cast<const u64*>(mapped) + Frame * 2;
-			GpuMs = float(double(ticks[1] - ticks[0]) * 1000.0 / double(TimerFrequency));
+			GpuMs = f32(f64(ticks[1] - ticks[0]) * 1000.0 / f64(TimerFrequency));
 			TimerReadback->Unmap(0, &written);
 		}
 	}
@@ -1919,7 +1919,7 @@ private:
 	ComPtr<ID3D12QueryHeap> TimerHeap;
 	ComPtr<ID3D12Resource> TimerReadback;
 	UINT64 TimerFrequency = 0;
-	float GpuMs = -1.0f;
+	f32 GpuMs = -1.0f;
 
 	IWindow* Window = nullptr;
 	HWND Hwnd = nullptr;
@@ -1970,7 +1970,7 @@ private:
 
 	// Current command state.
 	bool Flipped = false; // the pass renders to an offscreen target
-	int PassHeight = 0;
+	i32 PassHeight = 0;
 	bool StateDirty = false;
 	bool TablesDirty = true;
 	UINT UniformDirty = 0xff;

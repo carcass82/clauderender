@@ -25,19 +25,19 @@ namespace
 
 using cr::Key;
 
-Key TranslateKey(int inKey)
+Key TranslateKey(i32 inKey)
 {
 	if (inKey >= GLFW_KEY_A && inKey <= GLFW_KEY_Z)
 	{
-		return Key(int(Key::eA) + (inKey - GLFW_KEY_A));
+		return Key(i32(Key::eA) + (inKey - GLFW_KEY_A));
 	}
 	if (inKey >= GLFW_KEY_0 && inKey <= GLFW_KEY_9)
 	{
-		return Key(int(Key::eNUM0) + (inKey - GLFW_KEY_0));
+		return Key(i32(Key::eNUM0) + (inKey - GLFW_KEY_0));
 	}
 	if (inKey >= GLFW_KEY_F1 && inKey <= GLFW_KEY_F12)
 	{
-		return Key(int(Key::eF1) + (inKey - GLFW_KEY_F1));
+		return Key(i32(Key::eF1) + (inKey - GLFW_KEY_F1));
 	}
 	switch (inKey)
 	{
@@ -82,16 +82,16 @@ Key TranslateKey(int inKey)
 	}
 }
 
-void AppendUtf8(cr::String& inoutText, unsigned int inCodepoint)
+void AppendUtf8(cr::String& inoutText, u32 inCodepoint)
 {
 	if (inCodepoint < 0x80)
 	{
 		inoutText += char(inCodepoint);
 		return;
 	}
-	const int tail = inCodepoint < 0x800 ? 1 : inCodepoint < 0x10000 ? 2 : 3;
+	const i32 tail = inCodepoint < 0x800 ? 1 : inCodepoint < 0x10000 ? 2 : 3;
 	inoutText += char((0xff00 >> (tail + 1)) | (inCodepoint >> (6 * tail)));
-	for (int i = tail - 1; i >= 0; --i)
+	for (i32 i = tail - 1; i >= 0; --i)
 	{
 		inoutText += char(0x80 | ((inCodepoint >> (6 * i)) & 0x3f));
 	}
@@ -137,7 +137,7 @@ public:
 
 	bool Create(const cr::WindowDesc& inDesc) override
 	{
-		glfwSetErrorCallback([](int inCode, const char* inMessage) { cr::LogError("GLFW error {}: {}", inCode, inMessage); });
+		glfwSetErrorCallback([](i32 inCode, const char* inMessage) { cr::LogError("GLFW error {}: {}", inCode, inMessage); });
 		if (!glfwInit())
 		{
 			return false;
@@ -200,14 +200,14 @@ public:
 
 	cr::Int2 GetFramebufferSize() const override
 	{
-		int w = 0, h = 0;
+		i32 w = 0, h = 0;
 		glfwGetFramebufferSize(Window, &w, &h);
 		return {w, h};
 	}
 
 	cr::Int2 GetWindowSize() const override
 	{
-		int w = 0, h = 0;
+		i32 w = 0, h = 0;
 		glfwGetWindowSize(Window, &w, &h);
 		return {w, h};
 	}
@@ -229,7 +229,7 @@ public:
 
 	// Software kernels: copy an RGBA8 image (top row first) to the window, scaled to fit
 	// (nearest filtering, as the SDL plugin's SDL_BlitSurfaceScaled).
-	void PresentPixels(const u32* inRgba, int inWidth, int inHeight) override
+	void PresentPixels(const u32* inRgba, i32 inWidth, i32 inHeight) override
 	{
 		if (!PresentGl.Texture)
 		{
@@ -284,7 +284,7 @@ private:
 	void InstallCallbacks()
 	{
 		glfwSetKeyCallback(Window,
-		                   [](GLFWwindow* inW, int inKey, int, int inAction, int)
+		                   [](GLFWwindow* inW, i32 inKey, i32, i32 inAction, i32)
 		                   {
 							   if (cr::InputState* in = Self(inW).Input; in && inAction != GLFW_REPEAT)
 							   {
@@ -292,9 +292,9 @@ private:
 							   }
 						   });
 		glfwSetMouseButtonCallback(Window,
-		                           [](GLFWwindow* inW, int inButton, int inAction, int)
+		                           [](GLFWwindow* inW, i32 inButton, i32 inAction, i32)
 		                           {
-									   const int index = inButton == GLFW_MOUSE_BUTTON_LEFT     ? 0
+									   const i32 index = inButton == GLFW_MOUSE_BUTTON_LEFT     ? 0
 									                     : inButton == GLFW_MOUSE_BUTTON_RIGHT  ? 1
 									                     : inButton == GLFW_MOUSE_BUTTON_MIDDLE ? 2
 									                                                            : -1;
@@ -304,10 +304,10 @@ private:
 									   }
 								   });
 		glfwSetCursorPosCallback(Window,
-		                         [](GLFWwindow* inW, double inX, double inY)
+		                         [](GLFWwindow* inW, f64 inX, f64 inY)
 		                         {
 									 GlfwWindow& self = Self(inW);
-									 const cr::Float2 position{float(inX), float(inY)};
+									 const cr::Float2 position{f32(inX), f32(inY)};
 									 if (cr::InputState* in = self.Input)
 									 {
 										 in->MousePosition = position;
@@ -320,7 +320,7 @@ private:
 									 self.HasCursor = true;
 								 });
 		glfwSetCharCallback(Window,
-		                    [](GLFWwindow* inW, unsigned int inCodepoint)
+		                    [](GLFWwindow* inW, u32 inCodepoint)
 		                    {
 								if (cr::InputState* in = Self(inW).Input)
 								{
@@ -328,15 +328,15 @@ private:
 								}
 							});
 		glfwSetScrollCallback(Window,
-		                      [](GLFWwindow* inW, double, double inY)
+		                      [](GLFWwindow* inW, f64, f64 inY)
 		                      {
 								  if (cr::InputState* in = Self(inW).Input)
 								  {
-									  in->WheelDelta += float(inY);
+									  in->WheelDelta += f32(inY);
 								  }
 							  });
 		glfwSetFramebufferSizeCallback(Window,
-		                               [](GLFWwindow* inW, int, int)
+		                               [](GLFWwindow* inW, i32, i32)
 		                               {
 										   if (cr::InputState* in = Self(inW).Input)
 										   {
@@ -368,7 +368,7 @@ private:
 		PFNGLFRAMEBUFFERTEXTURE2DPROC FramebufferTexture2D = nullptr;
 		PFNGLBLITFRAMEBUFFERPROC BlitFramebuffer = nullptr;
 		GLuint Texture = 0, Framebuffer = 0;
-		int Width = 0, Height = 0;
+		i32 Width = 0, Height = 0;
 
 		template<typename F>
 		static bool Get(F& inF, const char* inName)

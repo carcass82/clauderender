@@ -109,5 +109,5 @@ private:
 
 	cr::PtView View;
 	u32 SampleCount = 0;
-	double TotalMs = 0.0;
+	f64 TotalMs = 0.0;
 };

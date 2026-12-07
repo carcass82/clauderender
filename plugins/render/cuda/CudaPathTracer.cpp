@@ -136,14 +136,14 @@ void CudaPathTracer::Render(const cr::Camera& inCamera)
 	{
 		return;
 	}
-	float gpuMs = 0.0f; // the copy waited for the kernel, so both events have happened
+	f32 gpuMs = 0.0f; // the copy waited for the kernel, so both events have happened
 	if (TimerBegin && TimerEnd && cudaEventElapsedTime(&gpuMs, TimerBegin, TimerEnd) == cudaSuccess)
 	{
 		Framebuffer.GpuMs = gpuMs;
 	}
 	++SampleCount;
 
-	double ms = cr::ElapsedMs(start);
+	f64 ms = cr::ElapsedMs(start);
 	TotalMs += ms;
 }
 

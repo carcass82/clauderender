@@ -83,7 +83,7 @@ inline VkCompareOp ToVk(cr::CompareOp inOp)
 	                                  VK_COMPARE_OP_GREATER,
 	                                  VK_COMPARE_OP_NOT_EQUAL,
 	                                  VK_COMPARE_OP_ALWAYS};
-	return kTABLE[int(inOp)];
+	return kTABLE[i32(inOp)];
 }
 
 inline VkSamplerAddressMode ToVk(cr::AddressMode inM)
@@ -92,13 +92,13 @@ inline VkSamplerAddressMode ToVk(cr::AddressMode inM)
 	                                           VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE,
 	                                           VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER,
 	                                           VK_SAMPLER_ADDRESS_MODE_MIRRORED_REPEAT};
-	return kTABLE[int(inM)];
+	return kTABLE[i32(inM)];
 }
 
 inline VkPrimitiveTopology ToVk(cr::PrimitiveType inP)
 {
 	constexpr VkPrimitiveTopology kTABLE[] = {VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, VK_PRIMITIVE_TOPOLOGY_LINE_LIST, VK_PRIMITIVE_TOPOLOGY_POINT_LIST};
-	return kTABLE[int(inP)];
+	return kTABLE[i32(inP)];
 }
 
 inline VkCullModeFlags ToVk(cr::CullMode inC)
@@ -109,5 +109,5 @@ inline VkCullModeFlags ToVk(cr::CullMode inC)
 inline VkFormat ToVk(cr::VertexFormat inF)
 {
 	constexpr VkFormat kTABLE[] = {VK_FORMAT_R32_SFLOAT, VK_FORMAT_R32G32_SFLOAT, VK_FORMAT_R32G32B32_SFLOAT, VK_FORMAT_R32G32B32A32_SFLOAT};
-	return kTABLE[int(inF)];
+	return kTABLE[i32(inF)];
 }

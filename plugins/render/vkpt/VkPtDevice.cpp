@@ -40,7 +40,7 @@ VKAPI_ATTR VkBool32 VKAPI_CALL DebugCallback(VkDebugUtilsMessageSeverityFlagBits
 	return VK_FALSE;
 }
 
-int FindQueueFamily(VkPhysicalDevice inGpu)
+i32 FindQueueFamily(VkPhysicalDevice inGpu)
 {
 	u32 count = 0;
 	vkGetPhysicalDeviceQueueFamilyProperties(inGpu, &count, nullptr);
@@ -50,7 +50,7 @@ int FindQueueFamily(VkPhysicalDevice inGpu)
 	{
 		if (families[i].queueFlags & VK_QUEUE_COMPUTE_BIT)
 		{
-			return int(i);
+			return i32(i);
 		}
 	}
 	return -1;
@@ -184,13 +184,13 @@ private:
 	}
 
 	// --gpu <n>, else the first suitable discrete GPU, else the first suitable one.
-	bool CreateDevice(int inGpuIndex)
+	bool CreateDevice(i32 inGpuIndex)
 	{
 		u32 count = 0;
 		vkEnumeratePhysicalDevices(Instance, &count, nullptr);
 		cr::Array<VkPhysicalDevice> gpus(count);
 		vkEnumeratePhysicalDevices(Instance, &count, gpus.data());
-		int chosen = -1;
+		i32 chosen = -1;
 		bool chosenDiscrete = false;
 		for (u32 i = 0; i < count; ++i)
 		{
@@ -201,13 +201,13 @@ private:
 			const bool discrete = props.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU;
 			if (problem.empty() && (chosen < 0 || (discrete && !chosenDiscrete)))
 			{
-				chosen = int(i);
+				chosen = i32(i);
 				chosenDiscrete = discrete;
 			}
 		}
 		if (inGpuIndex >= 0)
 		{
-			if (inGpuIndex >= int(count) || !CheckGpu(gpus[inGpuIndex]).empty())
+			if (inGpuIndex >= i32(count) || !CheckGpu(gpus[inGpuIndex]).empty())
 			{
 				LogError("Vulkan: --gpu {} is not a usable GPU", inGpuIndex);
 				return false;
@@ -222,7 +222,7 @@ private:
 		Context.PhysicalDevice = gpus[chosen];
 		Context.QueueFamily = u32(FindQueueFamily(Context.PhysicalDevice));
 
-		const float priority = 1.0f;
+		const f32 priority = 1.0f;
 		VkDeviceQueueCreateInfo queue{VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO};
 		queue.queueFamilyIndex = Context.QueueFamily;
 		queue.queueCount = 1;

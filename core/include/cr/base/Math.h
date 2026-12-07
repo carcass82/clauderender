@@ -22,10 +22,10 @@ namespace cr
 {
 
 // The digits are glm's, so the rounded floats are identical (nvcc cannot evaluate glm::pi at compile time).
-inline constexpr float kPI = float(3.14159265358979323846264338327950288);
-inline constexpr float kTWO_PI = float(6.28318530717958647692528676655900576);
-inline constexpr float kONE_OVER_PI = float(0.318309886183790671537767526745028724);
-inline constexpr float kONE_OVER_TWO_PI = float(0.159154943091895335768883763372514362);
+inline constexpr f32 kPI = f32(3.14159265358979323846264338327950288);
+inline constexpr f32 kTWO_PI = f32(6.28318530717958647692528676655900576);
+inline constexpr f32 kONE_OVER_PI = f32(0.318309886183790671537767526745028724);
+inline constexpr f32 kONE_OVER_TWO_PI = f32(0.159154943091895335768883763372514362);
 
 template<class T>
 CR_HD constexpr T Infinity()
@@ -123,12 +123,12 @@ CR_HD auto Atan2(A inY, B inX)
 	return std::atan2(inY, inX);
 }
 template<class T>
-CR_HD auto LdExp(T inValue, int inExponent)
+CR_HD auto LdExp(T inValue, i32 inExponent)
 {
 	return std::ldexp(inValue, inExponent);
 }
 template<class T>
-CR_HD auto FrExp(T inValue, int* outExponent)
+CR_HD auto FrExp(T inValue, i32* outExponent)
 {
 	return std::frexp(inValue, outExponent);
 }
@@ -278,9 +278,9 @@ CR_HD bool IsFinite(T inValue)
 	return std::isfinite(inValue);
 }
 template<class T>
-constexpr int BitWidth(T inValue)
+constexpr i32 BitWidth(T inValue)
 {
-	return int(std::bit_width(inValue));
+	return i32(std::bit_width(inValue));
 }
 
 // --- vector functions -----------------------------------------------------------------------------

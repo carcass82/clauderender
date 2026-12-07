@@ -13,29 +13,29 @@ namespace cr
 class CR_API ThreadPool
 {
 public:
-	explicit ThreadPool(unsigned inThreadCount = 0); // 0 = one per hardware thread
+	explicit ThreadPool(u32 inThreadCount = 0); // 0 = one per hardware thread
 	~ThreadPool();
 	ThreadPool(const ThreadPool&) = delete;
 	ThreadPool& operator=(const ThreadPool&) = delete;
 
 	// Number of threads working on a job, including the calling thread.
-	unsigned Size() const { return unsigned(Workers.size()) + 1; }
+	u32 Size() const { return u32(Workers.size()) + 1; }
 
 	// Calls fn(i) for every i in [0, count) and returns when all calls are done.
 	// The calling thread helps. Not reentrant: do not call ParallelFor from inside fn.
-	void ParallelFor(int inCount, const cr::Function<void(int)>& inFn);
+	void ParallelFor(i32 inCount, const cr::Function<void(i32)>& inFn);
 
 private:
 	void WorkerLoop(cr::StopToken inStop);
-	void RunItems(const cr::Function<void(int)>& inFn);
+	void RunItems(const cr::Function<void(i32)>& inFn);
 
 	cr::Mutex Mutex;
 	cr::ConditionVariableAny Wake;
 	cr::ConditionVariable Done;
-	const cr::Function<void(int)>* Job = nullptr;
-	cr::Atomic<int> Next{0};
-	int Count = 0;
-	unsigned Busy = 0;
+	const cr::Function<void(i32)>* Job = nullptr;
+	cr::Atomic<i32> Next{0};
+	i32 Count = 0;
+	u32 Busy = 0;
 	u64 Generation = 0;
 	cr::Array<cr::Thread> Workers; // last: joined before the members above are destroyed
 };

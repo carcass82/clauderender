@@ -39,7 +39,7 @@ constexpr UINT kMAX_CONSTANTS = 4096; // constants (16 bytes each) one constant 
 
 cr::String Narrow(const wchar_t* inText)
 {
-	const int size = WideCharToMultiByte(CP_UTF8, 0, inText, -1, nullptr, 0, nullptr, nullptr);
+	const i32 size = WideCharToMultiByte(CP_UTF8, 0, inText, -1, nullptr, 0, nullptr, nullptr);
 	cr::String out(size > 1 ? usize(size - 1) : 0, '\0');
 	if (size > 1)
 	{
@@ -193,7 +193,7 @@ struct Dx11Texture
 	ComPtr<ID3D11Texture2D> Texture;
 	ComPtr<ID3D11ShaderResourceView> Srv;
 	TextureDesc Desc;
-	int MipLevels = 1;
+	i32 MipLevels = 1;
 	bool GenerateMips = false;
 };
 
@@ -233,7 +233,7 @@ struct Dx11Framebuffer
 	cr::Array<ComPtr<ID3D11RenderTargetView>> Colors;
 	ComPtr<ID3D11DepthStencilView> Depth;
 	PixelFormat DepthFormat = PixelFormat::eUNKNOWN;
-	int Width = 0, Height = 0;
+	i32 Width = 0, Height = 0;
 };
 
 class Dx11Device final : public IRenderDevice
@@ -267,7 +267,7 @@ public:
 		CapsInfo.ComputeShaders = false;
 		CapsInfo.MaxTextureSize = 16384;
 		CreateTimers();
-		LogInfo("Direct3D 11 device: {} (feature level {}.{})", CapsInfo.DeviceName, int(FeatureLevel) >> 12, (int(FeatureLevel) >> 8) & 0xf);
+		LogInfo("Direct3D 11 device: {} (feature level {}.{})", CapsInfo.DeviceName, i32(FeatureLevel) >> 12, (i32(FeatureLevel) >> 8) & 0xf);
 		return true;
 	}
 
@@ -408,8 +408,8 @@ public:
 		Dx11Texture t;
 		t.Desc = inDesc;
 		const bool depth = IsDepthFormat(inDesc.Format);
-		const int layers = inDesc.Type == TextureType::eCUBE ? 6 : cr::Max(inDesc.Layers, 1);
-		t.MipLevels = inDesc.MipLevels > 0 ? inDesc.MipLevels : int(cr::BitWidth(unsigned(cr::Max(inDesc.Width, inDesc.Height))));
+		const i32 layers = inDesc.Type == TextureType::eCUBE ? 6 : cr::Max(inDesc.Layers, 1);
+		t.MipLevels = inDesc.MipLevels > 0 ? inDesc.MipLevels : i32(cr::BitWidth(u32(cr::Max(inDesc.Width, inDesc.Height))));
 		t.Desc.MipLevels = t.MipLevels;
 
 		D3D11_TEXTURE2D_DESC d{};
@@ -479,14 +479,14 @@ public:
 		return handle;
 	}
 
-	void UpdateTexture(TextureHandle inHandle, const void* inData, int inMip, int inLayer) override
+	void UpdateTexture(TextureHandle inHandle, const void* inData, i32 inMip, i32 inLayer) override
 	{
 		Dx11Texture* t = Textures.Get(inHandle.Id);
 		if (!t || !inData || inMip < 0 || inMip >= t->MipLevels || inLayer < 0)
 		{
 			return;
 		}
-		const int layers = t->Desc.Type == TextureType::eCUBE ? 6 : cr::Max(t->Desc.Layers, 1);
+		const i32 layers = t->Desc.Type == TextureType::eCUBE ? 6 : cr::Max(t->Desc.Layers, 1);
 		if (inLayer >= (t->Desc.Type == TextureType::eTEX2_D ? 1 : layers))
 		{
 			return;
@@ -524,7 +524,7 @@ public:
 		d.AddressU = d.AddressV = d.AddressW = ToD3D(inDesc.Address);
 		d.MaxAnisotropy = aniso ? UINT(cr::Clamp(inDesc.MaxAnisotropy, 1.0f, 16.0f)) : 1;
 		d.ComparisonFunc = inDesc.Compare ? ToD3D(inDesc.CompareOp) : D3D11_COMPARISON_NEVER;
-		for (int i = 0; i < 4; ++i)
+		for (i32 i = 0; i < 4; ++i)
 		{
 			d.BorderColor[i] = inDesc.BorderColor[i];
 		}
@@ -634,7 +634,7 @@ public:
 			LogError("Direct3D 11: state objects of pipeline '{}' failed", inDesc.DebugName);
 			return {};
 		}
-		for (int flipped = 0; flipped < 2; ++flipped)
+		for (i32 flipped = 0; flipped < 2; ++flipped)
 		{
 			D3D11_RASTERIZER_DESC r{};
 			r.FillMode = D3D11_FILL_SOLID;
@@ -736,7 +736,7 @@ public:
 		const HRESULT hr = SwapChain->Present(Vsync ? 1 : 0, flags);
 		if (hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET)
 		{
-			LogError("Direct3D 11: device lost (0x{:08x}, reason 0x{:08x})", unsigned(hr), unsigned(Device->GetDeviceRemovedReason()));
+			LogError("Direct3D 11: device lost (0x{:08x}, reason 0x{:08x})", u32(hr), u32(Device->GetDeviceRemovedReason()));
 		}
 	}
 
@@ -745,7 +745,7 @@ public:
 	// Query sets used in turn, so reading one never waits for the GPU.
 	void BeginGpuTimer() override
 	{
-		for (int i = 0; i < kTIMERS; ++i)
+		for (i32 i = 0; i < kTIMERS; ++i)
 		{
 			CollectTimer((Timer + i) % kTIMERS); // oldest first: the newest result wins
 		}
@@ -771,7 +771,7 @@ public:
 		}
 	}
 
-	float GpuTimeMs() const override { return GpuMs; }
+	f32 GpuTimeMs() const override { return GpuMs; }
 
 	void BeginPass(const PassDesc& inPass) override
 	{
@@ -786,7 +786,7 @@ public:
 		UINT rtvCount = 0;
 		ID3D11DepthStencilView* dsv = nullptr;
 		bool stencil = false;
-		int width = Size.x, height = Size.y;
+		i32 width = Size.x, height = Size.y;
 		if (fb)
 		{
 			for (auto& c : fb->Colors)
@@ -823,13 +823,13 @@ public:
 		// GL viewports start at the bottom left. Offscreen targets store rows bottom-up, so their y is
 		// the row; the back buffer is stored top first.
 		const Viewport& vp = inPass.Viewport;
-		const int w = vp.Width > 0 ? vp.Width : width;
-		const int h = vp.Height > 0 ? vp.Height : height;
+		const i32 w = vp.Width > 0 ? vp.Width : width;
+		const i32 h = vp.Height > 0 ? vp.Height : height;
 		D3D11_VIEWPORT viewport{};
-		viewport.TopLeftX = float(vp.X);
-		viewport.TopLeftY = float(fb ? vp.Y : height - (vp.Y + h));
-		viewport.Width = float(w);
-		viewport.Height = float(h);
+		viewport.TopLeftX = f32(vp.X);
+		viewport.TopLeftY = f32(fb ? vp.Y : height - (vp.Y + h));
+		viewport.Width = f32(w);
+		viewport.Height = f32(h);
 		viewport.MaxDepth = 1.0f;
 		Context->RSSetViewports(1, &viewport);
 		PassHeight = height;
@@ -837,9 +837,9 @@ public:
 		Context->RSSetScissorRects(1, &whole);
 	}
 
-	void SetScissor(int inX, int inY, int inWidth, int inHeight) override
+	void SetScissor(i32 inX, i32 inY, i32 inWidth, i32 inHeight) override
 	{
-		const int top = Flipped ? inY : PassHeight - (inY + inHeight); // rows as the viewport's
+		const i32 top = Flipped ? inY : PassHeight - (inY + inHeight); // rows as the viewport's
 		const D3D11_RECT rect{inX, top, inX + inWidth, top + inHeight};
 		Context->RSSetScissorRects(1, &rect);
 	}
@@ -857,7 +857,7 @@ public:
 		}
 		PipelineId = inHandle.Id;
 		ShaderData& s = *p->Shader;
-		const int variant = Flipped ? 1 : 0;
+		const i32 variant = Flipped ? 1 : 0;
 		if (!s.Vs[variant])
 		{
 			ComPtr<ID3DBlob> code = CompileStage(s, ShaderStage::eVERTEX, true);
@@ -871,7 +871,7 @@ public:
 		Context->IASetPrimitiveTopology(p->Topology);
 		Context->VSSetShader(s.Vs[variant].Get(), nullptr, 0);
 		Context->PSSetShader(s.Ps.Get(), nullptr, 0);
-		const float blendFactor[4] = {1, 1, 1, 1};
+		const f32 blendFactor[4] = {1, 1, 1, 1};
 		Context->OMSetBlendState(p->Blend.Get(), blendFactor, 0xffffffffu);
 		Context->OMSetDepthStencilState(p->DepthStencil.Get(), 0);
 		Context->RSSetState(p->Rasterizer[variant].Get());
@@ -935,7 +935,7 @@ public:
 		Context->VSSetSamplers(inSlot, 1, &state);
 	}
 
-	void BindImage(u32, TextureHandle, int, bool) override { Unsupported("storage images"); }
+	void BindImage(u32, TextureHandle, i32, bool) override { Unsupported("storage images"); }
 
 	void Draw(u32 inVertexCount, u32 inFirstVertex, u32 inInstanceCount) override
 	{
@@ -957,7 +957,7 @@ public:
 	void Dispatch(u32, u32, u32) override { Unsupported("compute shaders"); }
 	void Barrier() override {}
 
-	bool ReadBackbuffer(cr::Array<u8>& outRgba, int& outWidth, int& outHeight) override
+	bool ReadBackbuffer(cr::Array<u8>& outRgba, i32& outWidth, i32& outHeight) override
 	{
 		ComPtr<ID3D11Texture2D> back;
 		if (FAILED(SwapChain->GetBuffer(0, IID_PPV_ARGS(&back))))
@@ -981,10 +981,10 @@ public:
 		{
 			return false;
 		}
-		outWidth = int(d.Width);
-		outHeight = int(d.Height);
+		outWidth = i32(d.Width);
+		outHeight = i32(d.Height);
 		outRgba.resize(usize(outWidth) * usize(outHeight) * 4);
-		for (int y = 0; y < outHeight; ++y)
+		for (i32 y = 0; y < outHeight; ++y)
 		{
 			cr::MemCopy(outRgba.data() + usize(y) * usize(outWidth) * 4,
 			            static_cast<const u8*>(mapped.pData) + usize(y) * mapped.RowPitch,
@@ -1043,7 +1043,7 @@ private:
 		return code;
 	}
 
-	bool CreateDevice(int inGpuIndex)
+	bool CreateDevice(i32 inGpuIndex)
 	{
 		if (FAILED(CreateDXGIFactory2(Debug ? DXGI_CREATE_FACTORY_DEBUG : 0, IID_PPV_ARGS(&Factory))))
 		{
@@ -1065,7 +1065,7 @@ private:
 			DXGI_ADAPTER_DESC1 ad{};
 			a->GetDesc1(&ad);
 			LogInfo("GPU {}: {}{}", i, Narrow(ad.Description), (ad.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) ? " (software)" : "");
-			if (int(i) == inGpuIndex)
+			if (i32(i) == inGpuIndex)
 			{
 				adapter = a;
 			}
@@ -1088,7 +1088,7 @@ private:
 
 		const D3D_FEATURE_LEVEL levels[] = {D3D_FEATURE_LEVEL_11_1, D3D_FEATURE_LEVEL_11_0};
 		HRESULT hr = E_FAIL;
-		for (int attempt = 0; attempt < 2 && FAILED(hr); ++attempt)
+		for (i32 attempt = 0; attempt < 2 && FAILED(hr); ++attempt)
 		{
 			const bool withDebug = Debug && attempt == 0;
 			hr = D3D11CreateDevice(adapter.Get(),
@@ -1108,7 +1108,7 @@ private:
 		}
 		if (FAILED(hr))
 		{
-			LogError("Direct3D 11: cannot create the device (0x{:08x})", unsigned(hr));
+			LogError("Direct3D 11: cannot create the device (0x{:08x})", u32(hr));
 			return false;
 		}
 		if (FAILED(Device.As(&Device1)) || FAILED(Context.As(&Context1)))
@@ -1205,7 +1205,7 @@ private:
 		                                            Tearing ? DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING : 0);
 		if (FAILED(hr))
 		{
-			LogError("Direct3D 11: ResizeBuffers failed (0x{:08x})", unsigned(hr));
+			LogError("Direct3D 11: ResizeBuffers failed (0x{:08x})", u32(hr));
 			return;
 		}
 		CreateBackbufferViews();
@@ -1233,7 +1233,7 @@ private:
 		LogInfo("Direct3D 11 debug layer: {} errors or warnings", problems);
 	}
 
-	static constexpr int kTIMERS = 4;
+	static constexpr i32 kTIMERS = 4;
 	struct TimerQueries
 	{
 		ComPtr<ID3D11Query> Disjoint, Begin, End;
@@ -1254,7 +1254,7 @@ private:
 		}
 	}
 
-	void CollectTimer(int inIndex)
+	void CollectTimer(i32 inIndex)
 	{
 		TimerQueries& t = Timers[inIndex];
 		D3D11_QUERY_DATA_TIMESTAMP_DISJOINT disjoint{};
@@ -1269,14 +1269,14 @@ private:
 		t.Pending = false;
 		if (!disjoint.Disjoint && disjoint.Frequency > 0)
 		{
-			GpuMs = float(double(end - begin) * 1000.0 / double(disjoint.Frequency));
+			GpuMs = f32(f64(end - begin) * 1000.0 / f64(disjoint.Frequency));
 		}
 	}
 
 	cr::StaticArray<TimerQueries, kTIMERS> Timers;
-	int Timer = 0;
+	i32 Timer = 0;
 	bool TimerOpen = false;
-	float GpuMs = -1.0f;
+	f32 GpuMs = -1.0f;
 
 	IWindow* Window = nullptr;
 	HWND Hwnd = nullptr;
@@ -1309,7 +1309,7 @@ private:
 	HandlePool<Dx11Framebuffer> Framebuffers;
 
 	bool Flipped = false; // the current pass renders to an offscreen target
-	int PassHeight = 0;
+	i32 PassHeight = 0;
 	u32 PipelineId = 0;
 	u32 VertexBuffer = 0;
 	usize VertexOffset = 0;

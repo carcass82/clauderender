@@ -20,13 +20,13 @@ void PathTracer::SetScene(const cr::Scene& inScene)
 	View = {}; // restart accumulation
 }
 
-void PathTracer::RenderTile(int inTileIndex, int inTilesX, const cr::PtSceneView& inScene)
+void PathTracer::RenderTile(i32 inTileIndex, i32 inTilesX, const cr::PtSceneView& inScene)
 {
-	const int x0 = (inTileIndex % inTilesX) * kTILE_SIZE, y0 = (inTileIndex / inTilesX) * kTILE_SIZE;
-	const int x1 = cr::Min(x0 + kTILE_SIZE, View.Width), y1 = cr::Min(y0 + kTILE_SIZE, View.Height);
-	for (int y = y0; y < y1; ++y)
+	const i32 x0 = (inTileIndex % inTilesX) * kTILE_SIZE, y0 = (inTileIndex / inTilesX) * kTILE_SIZE;
+	const i32 x1 = cr::Min(x0 + kTILE_SIZE, View.Width), y1 = cr::Min(y0 + kTILE_SIZE, View.Height);
+	for (i32 y = y0; y < y1; ++y)
 	{
-		for (int x = x0; x < x1; ++x)
+		for (i32 x = x0; x < x1; ++x)
 		{
 			const usize pixel = usize(y) * View.Width + x;
 			Framebuffer.Pixels[pixel] = cr::PtShadePixel(inScene, View, x, y, SampleCount, Accum[pixel]);
@@ -60,12 +60,12 @@ void PathTracer::Render(const cr::Camera& inCamera)
 
 	auto start = cr::Now();
 	const cr::PtSceneView scene = Scene.HostView();
-	const int tilesX = (size.x + kTILE_SIZE - 1) / kTILE_SIZE;
-	const int tilesY = (size.y + kTILE_SIZE - 1) / kTILE_SIZE;
-	Pool.ParallelFor(tilesX * tilesY, [&](int inTile) { RenderTile(inTile, tilesX, scene); });
+	const i32 tilesX = (size.x + kTILE_SIZE - 1) / kTILE_SIZE;
+	const i32 tilesY = (size.y + kTILE_SIZE - 1) / kTILE_SIZE;
+	Pool.ParallelFor(tilesX * tilesY, [&](i32 inTile) { RenderTile(inTile, tilesX, scene); });
 	++SampleCount;
 
-	double ms = cr::ElapsedMs(start);
+	f64 ms = cr::ElapsedMs(start);
 	TotalMs += ms;
 }
 

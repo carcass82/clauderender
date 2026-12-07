@@ -14,20 +14,20 @@ namespace cr
 // Prefiltered mips: level l holds the radiance averaged over the lobe with exponent
 // 2^(12 - 2.4 l): 4096 ... 1. The n = 1 lobe is the cosine lobe, so the last level is also
 // irradiance / pi. shaders/glsl/forward.frag gets these constants through FrameData::ibl.
-inline constexpr int kIBL_SIZE = 128;
-inline constexpr int kIBL_LEVELS = 6;
-inline constexpr int kIBL_MAX_EXPONENT_LOG2 = 12; // level 0
+inline constexpr i32 kIBL_SIZE = 128;
+inline constexpr i32 kIBL_LEVELS = 6;
+inline constexpr i32 kIBL_MAX_EXPONENT_LOG2 = 12; // level 0
 // Table of the specular lobe's integral: x = N.V, y = level (0 ... kIBL_LEVELS - 1).
-inline constexpr int kIBL_TABLE_SIZE = 64;
+inline constexpr i32 kIBL_TABLE_SIZE = 64;
 
 struct Ibl
 {
 	cr::StaticArray<cr::Array<cr::Float3>, kIBL_LEVELS> Prefiltered; // 6 faces of (kIBL_SIZE >> l)^2
-	cr::Array<float> Table;                                          // kIBL_TABLE_SIZE^2
+	cr::Array<f32> Table;                                            // kIBL_TABLE_SIZE^2
 };
 
-float IblExponent(float inLevel);
-cr::Array<float> BuildIblTable();
+f32 IblExponent(f32 inLevel);
+cr::Array<f32> BuildIblTable();
 Ibl BuildIbl(const Environment& inEnvironment);
 
 } // namespace cr

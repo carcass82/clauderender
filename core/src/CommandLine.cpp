@@ -5,9 +5,9 @@
 namespace cr
 {
 
-CommandLine::CommandLine(int inArgc, char** inArgv)
+CommandLine::CommandLine(i32 inArgc, char** inArgv)
 {
-	for (int i = 1; i < inArgc; ++i)
+	for (i32 i = 1; i < inArgc; ++i)
 	{
 		cr::String arg = inArgv[i];
 		if (!arg.starts_with("--"))
@@ -42,10 +42,10 @@ cr::String CommandLine::Get(const cr::String& inKey, const cr::String& inFallbac
 	return it != Values.end() && !it->second.empty() ? it->second : inFallback;
 }
 
-int CommandLine::GetInt(const cr::String& inKey, int inFallback) const
+i32 CommandLine::GetInt(const cr::String& inKey, i32 inFallback) const
 {
 	cr::String text = Get(inKey);
-	int value = inFallback;
+	i32 value = inFallback;
 	if (!text.empty() && !cr::ParseNumber(text, value))
 	{
 		return inFallback;
@@ -53,10 +53,10 @@ int CommandLine::GetInt(const cr::String& inKey, int inFallback) const
 	return value;
 }
 
-float CommandLine::GetFloat(const cr::String& inKey, float inFallback) const
+f32 CommandLine::GetFloat(const cr::String& inKey, f32 inFallback) const
 {
 	const cr::String text = Get(inKey);
-	float value = inFallback;
+	f32 value = inFallback;
 	if (!text.empty() && !cr::ParseNumber(text, value))
 	{
 		return inFallback;

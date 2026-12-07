@@ -20,31 +20,31 @@ namespace cr
 namespace
 {
 
-Environment FromEquirect(const float* inRgb, int inWidth, int inHeight)
+Environment FromEquirect(const f32* inRgb, i32 inWidth, i32 inHeight)
 {
 	Environment env;
 	env.Size = cr::Clamp(inHeight / 2, 1, 2048);
 	env.Texels.resize(usize(env.Size) * env.Size * 6);
-	auto texel = [&](int inX, int inY)
+	auto texel = [&](i32 inX, i32 inY)
 	{
 		inX = (inX % inWidth + inWidth) % inWidth; // longitude wraps
 		inY = cr::Clamp(inY, 0, inHeight - 1);
-		const float* p = &inRgb[(usize(inY) * inWidth + inX) * 3];
+		const f32* p = &inRgb[(usize(inY) * inWidth + inX) * 3];
 		return cr::Float3(p[0], p[1], p[2]);
 	};
 	usize i = 0;
-	for (int face = 0; face < 6; ++face)
+	for (i32 face = 0; face < 6; ++face)
 	{
-		for (int y = 0; y < env.Size; ++y)
+		for (i32 y = 0; y < env.Size; ++y)
 		{
-			for (int x = 0; x < env.Size; ++x)
+			for (i32 x = 0; x < env.Size; ++x)
 			{
 				const cr::Float3 d = CubeFromWorld(cr::Normalize(CubeDirection(face, (x + 0.5f) / env.Size, (y + 0.5f) / env.Size)));
-				const float u = cr::Atan2(d.x, -d.z) / cr::kTWO_PI + 0.5f;
-				const float v = cr::Acos(cr::Clamp(d.y, -1.0f, 1.0f)) / cr::kPI;
-				const float px = u * inWidth - 0.5f, py = v * inHeight - 0.5f;
-				const int x0 = int(cr::Floor(px)), y0 = int(cr::Floor(py));
-				const float tx = px - x0, ty = py - y0;
+				const f32 u = cr::Atan2(d.x, -d.z) / cr::kTWO_PI + 0.5f;
+				const f32 v = cr::Acos(cr::Clamp(d.y, -1.0f, 1.0f)) / cr::kPI;
+				const f32 px = u * inWidth - 0.5f, py = v * inHeight - 0.5f;
+				const i32 x0 = i32(cr::Floor(px)), y0 = i32(cr::Floor(py));
+				const f32 tx = px - x0, ty = py - y0;
 				env.Texels[i++] = cr::Mix(cr::Mix(texel(x0, y0), texel(x0 + 1, y0), tx), cr::Mix(texel(x0, y0 + 1), texel(x0 + 1, y0 + 1), tx), ty);
 			}
 		}
@@ -74,8 +74,8 @@ bool LoadEnvironment(const cr::String& inPath, Environment& outEnvironment)
 	}
 	else
 	{
-		int width = 0, height = 0, channels = 0;
-		float* data = stbi_loadf(inPath.c_str(), &width, &height, &channels, 3);
+		i32 width = 0, height = 0, channels = 0;
+		f32* data = stbi_loadf(inPath.c_str(), &width, &height, &channels, 3);
 		if (!data)
 		{
 			LogError("Failed to load environment '{}': {}", inPath, stbi_failure_reason());
@@ -87,7 +87,7 @@ bool LoadEnvironment(const cr::String& inPath, Environment& outEnvironment)
 	// Keep every kernel finite and inside the half float range of the raster cube texture.
 	for (cr::Float3& c : result.Texels)
 	{
-		for (int k = 0; k < 3; ++k)
+		for (i32 k = 0; k < 3; ++k)
 		{
 			c[k] = c[k] > 0.0f ? cr::Min(c[k], 65504.0f) : 0.0f; // NaN fails the test: 0
 		}

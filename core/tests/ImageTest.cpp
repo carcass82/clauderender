@@ -14,7 +14,7 @@
 namespace
 {
 
-int failures = 0;
+i32 failures = 0;
 #define CHECK(x) \
 	if (!(x)) \
 	cr::Print("line %d: %s\n", __LINE__, #x), ++failures
@@ -27,7 +27,7 @@ void Put(Data& inoutData, usize inOffset, u32 inV)
 	{
 		inoutData.resize(inOffset + 4);
 	}
-	for (int i = 0; i < 4; ++i)
+	for (i32 i = 0; i < 4; ++i)
 	{
 		inoutData[inOffset + i] = u8(inV >> (8 * i));
 	}
@@ -61,7 +61,7 @@ Data Ktx1(const char* inOrientation)
 {
 	Data d = {0xAB, 'K', 'T', 'X', ' ', '1', '1', 0xBB, '\r', '\n', 0x1A, '\n'};
 	const u32 header[13] = {0x04030201, 0x1401, 1, 0x1907, 0x8051, 0x1907, 1, 2, 0, 0, 1, 1, 0};
-	for (int i = 0; i < 13; ++i)
+	for (i32 i = 0; i < 13; ++i)
 	{
 		Put(d, 12 + i * 4, header[i]);
 	}
@@ -101,7 +101,7 @@ bool Decode(const Data& inD, cr::Image& outImage)
 	return cr::DecodeDdsOrKtx(inD.data(), inD.size(), outImage, error);
 }
 
-bool Pixel(const cr::Image& inImage, int inX, int inY, int inR, int inG, int inB, int inA = 255)
+bool Pixel(const cr::Image& inImage, i32 inX, i32 inY, i32 inR, i32 inG, i32 inB, i32 inA = 255)
 {
 	const u8* p = &inImage.Pixels[usize(inY * inImage.Width + inX) * 4];
 	return p[0] == inR && p[1] == inG && p[2] == inB && p[3] == inA;
@@ -114,7 +114,7 @@ Data DdsCube()
 	Put(d, 28, 2);                  // mip count
 	Put(d, 136, 4);                 // cube
 	Put(d, 140, 1);                 // array size
-	for (int f = 0; f < 6; ++f)
+	for (i32 f = 0; f < 6; ++f)
 	{
 		Append(d, {u8(40 * f), 0, 0, 255, 9, 9, 9, 9});
 	}
@@ -125,14 +125,14 @@ Data Ktx1Cube(u32 inArrayElements)
 {
 	Data d = {0xAB, 'K', 'T', 'X', ' ', '1', '1', 0xBB, '\r', '\n', 0x1A, '\n'};
 	const u32 header[13] = {0x04030201, 0x1406, 4, 0x1908, 0x8814, 0x1908, 1, 1, 0, inArrayElements, 6, 1, 0};
-	for (int i = 0; i < 13; ++i)
+	for (i32 i = 0; i < 13; ++i)
 	{
 		Put(d, 12 + i * 4, header[i]);
 	}
 	Put(d, d.size(), 16); // size of one face
-	for (int f = 0; f < 6; ++f)
+	for (i32 f = 0; f < 6; ++f)
 	{
-		const float texel[4] = {float(f) * 2.0f, 0.5f, 100.0f, 1.0f};
+		const f32 texel[4] = {f32(f) * 2.0f, 0.5f, 100.0f, 1.0f};
 		d.resize(d.size() + 16);
 		cr::MemCopy(&d[d.size() - 16], texel, 16);
 	}
@@ -169,7 +169,7 @@ void TestCubes()
 	ktx2[36] = 6;
 	CHECK(DecodeCube(ktx2, env) && env.Texels[5].r == 1.0f && env.Texels[4].r == 0.0f);
 	// Face selection and its inverse agree on every face.
-	for (int face = 0; face < 6; ++face)
+	for (i32 face = 0; face < 6; ++face)
 	{
 		const cr::CubeCoord c = cr::CubeFromDirection(cr::CubeDirection(face, 0.25f, 0.8f));
 		CHECK(c.Face == face && cr::Abs(c.S - 0.25f) < 1e-6f && cr::Abs(c.T - 0.8f) < 1e-6f);
@@ -184,9 +184,9 @@ void TestEnvironmentSampling()
 	CHECK(cr::BuildEnvironmentCdf(env).empty()); // all black
 	for (usize i = 0; i < env.Texels.size(); ++i)
 	{
-		env.Texels[i] = cr::Float3(i == 37 ? 500.0f : float(i % 7)); // zeros and one bright texel
+		env.Texels[i] = cr::Float3(i == 37 ? 500.0f : f32(i % 7)); // zeros and one bright texel
 	}
-	const cr::Array<float> cdf = cr::BuildEnvironmentCdf(env);
+	const cr::Array<f32> cdf = cr::BuildEnvironmentCdf(env);
 	CHECK(cdf.size() == 150 && cdf.back() == 1.0f);
 	if (cdf.size() != 150)
 	{
@@ -194,30 +194,26 @@ void TestEnvironmentSampling()
 	}
 
 	// The pdf integrates to 1 over the sphere.
-	const int n = 600;
-	double integral = 0.0;
-	for (int y = 0; y < n; ++y)
+	const i32 n = 600;
+	f64 integral = 0.0;
+	for (i32 y = 0; y < n; ++y)
 	{
-		for (int x = 0; x < 2 * n; ++x)
+		for (i32 x = 0; x < 2 * n; ++x)
 		{
-			const double z = 1.0 - 2.0 * (y + 0.5) / n, phi = 3.14159265358979 * (x + 0.5) / n;
-			const double r = cr::Sqrt(1.0 - z * z);
-			integral += cr::EnvironmentPdf(cdf.data(), 5, {float(r * cr::Cos(phi)), float(r * cr::Sin(phi)), float(z)});
+			const f64 z = 1.0 - 2.0 * (y + 0.5) / n, phi = 3.14159265358979 * (x + 0.5) / n;
+			const f64 r = cr::Sqrt(1.0 - z * z);
+			integral += cr::EnvironmentPdf(cdf.data(), 5, {f32(r * cr::Cos(phi)), f32(r * cr::Sin(phi)), f32(z)});
 		}
 	}
 	integral *= 4.0 * 3.14159265358979 / (2.0 * n * n);
 	CHECK(cr::Abs(integral - 1.0) < 0.01);
 
 	// Samples carry the pdf of their own direction (off the cell borders).
-	for (int i = 0; i < 1000; ++i)
+	for (i32 i = 0; i < 1000; ++i)
 	{
-		float pdf = 0.0f;
-		const cr::Float3 d = cr::SampleEnvironment(cdf.data(),
-		                                           5,
-		                                           (i + 0.5f) / 1000.0f,
-		                                           0.1f + 0.8f * float(i % 11) / 11.0f,
-		                                           0.1f + 0.8f * float(i % 13) / 13.0f,
-		                                           pdf);
+		f32 pdf = 0.0f;
+		const cr::Float3 d
+		    = cr::SampleEnvironment(cdf.data(), 5, (i + 0.5f) / 1000.0f, 0.1f + 0.8f * f32(i % 11) / 11.0f, 0.1f + 0.8f * f32(i % 13) / 13.0f, pdf);
 		CHECK(pdf > 0.0f && cr::Abs(cr::EnvironmentPdf(cdf.data(), 5, d) - pdf) < 1e-3f * pdf);
 	}
 }
@@ -227,9 +223,9 @@ void TestLegacyFloatDds()
 	Data d = Dds(1, 1, "DXT1");
 	Put(d, 84, 116); // D3DFMT_A32B32G32R32F as the fourCC
 	Put(d, 112, 0xFE00);
-	for (int f = 0; f < 6; ++f)
+	for (i32 f = 0; f < 6; ++f)
 	{
-		const float texel[4] = {3.0f, float(f), 0.0f, 1.0f};
+		const f32 texel[4] = {3.0f, f32(f), 0.0f, 1.0f};
 		d.resize(d.size() + 16);
 		cr::MemCopy(&d[d.size() - 16], texel, 16);
 	}
@@ -253,29 +249,29 @@ void TestIbl()
 	// Radiance 1 + d.y: the cosine-weighted average around a normal N is 1 + 2/3 N.y.
 	env.Size = 32;
 	env.Texels.clear();
-	for (int face = 0; face < 6; ++face)
+	for (i32 face = 0; face < 6; ++face)
 	{
-		for (int y = 0; y < 32; ++y)
+		for (i32 y = 0; y < 32; ++y)
 		{
-			for (int x = 0; x < 32; ++x)
+			for (i32 x = 0; x < 32; ++x)
 			{
 				env.Texels.emplace_back(1.0f + cr::Normalize(cr::CubeDirection(face, (x + 0.5f) / 32, (y + 0.5f) / 32)).y);
 			}
 		}
 	}
 	const cr::Ibl ibl = cr::BuildIbl(env);
-	const int size = cr::kIBL_SIZE >> (cr::kIBL_LEVELS - 1);
-	for (int face = 0; face < 6; ++face)
+	const i32 size = cr::kIBL_SIZE >> (cr::kIBL_LEVELS - 1);
+	for (i32 face = 0; face < 6; ++face)
 	{
 		const cr::Float3 n = cr::Normalize(cr::CubeDirection(face, 0.5f / size, 0.5f / size));
-		const float got = ibl.Prefiltered.back()[usize(face) * size * size].x;
+		const f32 got = ibl.Prefiltered.back()[usize(face) * size * size].x;
 		CHECK(cr::Abs(got - (1.0f + n.y * 2.0f / 3.0f)) < 0.02f);
 	}
 
 	// At normal incidence the lobe integrates to 1 for every exponent.
-	for (int row = 0; row < cr::kIBL_TABLE_SIZE; ++row)
+	for (i32 row = 0; row < cr::kIBL_TABLE_SIZE; ++row)
 	{
-		const float v = ibl.Table[usize(row + 1) * cr::kIBL_TABLE_SIZE - 1];
+		const f32 v = ibl.Table[usize(row + 1) * cr::kIBL_TABLE_SIZE - 1];
 		CHECK(cr::Abs(v - 1.0f) < 0.01f);
 	}
 }

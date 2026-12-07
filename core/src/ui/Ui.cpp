@@ -19,15 +19,15 @@ ImGuiKey ToImGuiKey(Key inKey)
 {
 	if (inKey >= Key::eA && inKey <= Key::eZ)
 	{
-		return ImGuiKey(ImGuiKey_A + (int(inKey) - int(Key::eA)));
+		return ImGuiKey(ImGuiKey_A + (i32(inKey) - i32(Key::eA)));
 	}
 	if (inKey >= Key::eNUM0 && inKey <= Key::eNUM9)
 	{
-		return ImGuiKey(ImGuiKey_0 + (int(inKey) - int(Key::eNUM0)));
+		return ImGuiKey(ImGuiKey_0 + (i32(inKey) - i32(Key::eNUM0)));
 	}
 	if (inKey >= Key::eF1 && inKey <= Key::eF12)
 	{
-		return ImGuiKey(ImGuiKey_F1 + (int(inKey) - int(Key::eF1)));
+		return ImGuiKey(ImGuiKey_F1 + (i32(inKey) - i32(Key::eF1)));
 	}
 	switch (inKey)
 	{
@@ -84,7 +84,7 @@ void FeedInput(ImGuiIO& inoutIo, const InputState& inInput)
 		inoutIo.AddMouseWheelEvent(0.0f, inInput.WheelDelta);
 	}
 	// A press and release within one (slow) frame leaves the button up: report the press first.
-	for (int button = 0; button < int(MouseButton::eCOUNT); ++button)
+	for (i32 button = 0; button < i32(MouseButton::eCOUNT); ++button)
 	{
 		if (inInput.MousePressed[usize(button)])
 		{
@@ -92,7 +92,7 @@ void FeedInput(ImGuiIO& inoutIo, const InputState& inInput)
 		}
 		inoutIo.AddMouseButtonEvent(button, inInput.MouseDown[usize(button)]);
 	}
-	for (int key = 0; key < int(Key::eCOUNT); ++key)
+	for (i32 key = 0; key < i32(Key::eCOUNT); ++key)
 	{
 		const ImGuiKey imKey = ToImGuiKey(Key(key));
 		if (imKey == ImGuiKey_None)
@@ -144,13 +144,13 @@ bool UiLayer::Init()
 	return Device.CpuTarget() != nullptr;
 }
 
-void UiLayer::NewFrame(const InputState& inInput, cr::Int2 inWindowSize, cr::Int2 inFramebufferSize, float inDt)
+void UiLayer::NewFrame(const InputState& inInput, cr::Int2 inWindowSize, cr::Int2 inFramebufferSize, f32 inDt)
 {
 	ImGuiIO& io = ImGui::GetIO();
-	io.DisplaySize = ImVec2(float(inWindowSize.x), float(inWindowSize.y));
+	io.DisplaySize = ImVec2(f32(inWindowSize.x), f32(inWindowSize.y));
 	if (inWindowSize.x > 0 && inWindowSize.y > 0)
 	{
-		io.DisplayFramebufferScale = ImVec2(float(inFramebufferSize.x) / float(inWindowSize.x), float(inFramebufferSize.y) / float(inWindowSize.y));
+		io.DisplayFramebufferScale = ImVec2(f32(inFramebufferSize.x) / f32(inWindowSize.x), f32(inFramebufferSize.y) / f32(inWindowSize.y));
 	}
 	io.DeltaTime = cr::Max(inDt, 1e-5f);
 	FeedInput(io, inInput);
@@ -223,9 +223,9 @@ void Text(cr::StringView inText)
 	ImGui::TextUnformatted(inText.data(), inText.data() + inText.size());
 }
 
-bool SpinBox(const char* inLabel, float& inoutValue, float inStep, float inMin)
+bool SpinBox(const char* inLabel, f32& inoutValue, f32 inStep, f32 inMin)
 {
-	float value = inoutValue;
+	f32 value = inoutValue;
 	ImGui::SetNextItemWidth(140.0f);
 	if (!ImGui::InputFloat(inLabel, &value, inStep, inStep * 10.0f, "%.3f"))
 	{

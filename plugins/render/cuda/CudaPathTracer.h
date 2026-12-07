@@ -86,9 +86,9 @@ private:
 	DeviceArray<cr::Light> Lights; // re-uploaded every frame: lights may change
 	cr::Array<DeviceArray<u8>> Texels;
 	DeviceArray<cr::PtTexture> Textures;
-	DeviceArray<float> SrgbToLinear;
+	DeviceArray<f32> SrgbToLinear;
 	DeviceArray<cr::Float3> Environment;
-	DeviceArray<float> EnvironmentCdf;
+	DeviceArray<f32> EnvironmentCdf;
 	cr::PtSceneView DeviceView;
 	bool SceneReady = false;
 
@@ -96,7 +96,7 @@ private:
 	DeviceArray<cr::Float3> Accum;
 	DeviceArray<u32> Pixels;
 	u32 SampleCount = 0;
-	double TotalMs = 0.0;
+	f64 TotalMs = 0.0;
 	cudaEvent_t TimerBegin = nullptr; // around the shading kernel
 	cudaEvent_t TimerEnd = nullptr;
 };

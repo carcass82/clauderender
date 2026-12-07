@@ -1,5 +1,6 @@
 # Fails when a source file names glm or the STL outside the wrapper headers (core/include/cr/base,
-# cr/Types.h, cr/HostDevice.h), or Dear ImGui outside core/src/ui. Run as: cmake -DCR_ROOT=<source dir> -P CheckWrappers.cmake
+# cr/Types.h, cr/HostDevice.h), Dear ImGui outside core/src/ui, or a built-in number type instead of
+# the names in cr/Types.h. Run as: cmake -DCR_ROOT=<source dir> -P CheckWrappers.cmake
 cmake_minimum_required(VERSION 3.26)
 
 # C and C++ standard library headers; platform and third-party headers are not listed.
@@ -45,6 +46,51 @@ foreach(source IN LISTS sources)
     endforeach()
 endforeach()
 
+# Numbers: u8..u64, i8..i64, f32, f64, usize, isize. Comments, literals and the signature of main() may
+# say otherwise.
+set(numbers "(^|[^A-Za-z0-9_])(float|double|int|unsigned|u?int(8|16|32|64)_t|size_t|ptrdiff_t)([^A-Za-z0-9_]|$)")
+foreach(source IN LISTS sources)
+    if(source STREQUAL "core/include/cr/Types.h")
+        continue()
+    endif()
+    file(READ "${CR_ROOT}/${source}" text)
+    string(REGEX REPLACE "[][;]" " " text "${text}") # they would upset the list below
+    string(REPLACE "\\\n" "\n" text "${text}")        # so would a macro's line continuation
+    string(REPLACE "\n" ";" lines "${text}")
+    set(raw FALSE) # inside a R"( ... )" literal, such as embedded shader source
+    set(number 0)
+    foreach(line IN LISTS lines)
+        math(EXPR number "${number} + 1")
+        if(raw)
+            string(FIND "${line}" ")\"" end)
+            if(end EQUAL -1)
+                continue()
+            endif()
+            math(EXPR end "${end} + 2")
+            string(SUBSTRING "${line}" ${end} -1 line)
+            set(raw FALSE)
+        endif()
+        string(FIND "${line}" "R\"(" begin)
+        if(NOT begin EQUAL -1)
+            string(SUBSTRING "${line}" ${begin} -1 rest)
+            string(FIND "${rest}" ")\"" end)
+            if(end EQUAL -1)
+                set(raw TRUE)
+                string(SUBSTRING "${line}" 0 ${begin} line)
+            endif()
+        endif()
+        string(REGEX REPLACE "'\\\\?.'" " " code "${line}")                # character literals
+        string(REGEX REPLACE "\"([^\"\\\\]|\\\\.)*\"" " " code "${code}")  # string literals
+        string(REGEX REPLACE "//.*$" "" code "${code}")
+        string(REGEX REPLACE "/\\*([^*]|\\*[^/])*\\*/" " " code "${code}")
+        string(REGEX REPLACE "int main\\((int argc, char\\*\\* argv)?\\)" " " code "${code}")
+        if(code MATCHES "${numbers}")
+            string(STRIP "${line}" line)
+            string(APPEND failures "\n  ${source}:${number}: ${line}")
+        endif()
+    endforeach()
+endforeach()
+
 if(failures)
-    message(FATAL_ERROR "Use the cr/base wrappers instead of glm and the STL, and cr/Ui.h instead of ImGui:${failures}")
+    message(FATAL_ERROR "Use the cr/base wrappers instead of glm and the STL, cr/Ui.h instead of ImGui, and the number types of cr/Types.h:${failures}")
 endif()

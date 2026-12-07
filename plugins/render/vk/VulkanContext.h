@@ -24,5 +24,5 @@ struct VulkanContext
 	void Destroy();
 
 	// Number of validation errors/warnings reported so far (with --debug).
-	static int SValidationMessages;
+	static i32 SValidationMessages;
 };

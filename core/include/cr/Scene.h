@@ -22,14 +22,14 @@ struct Material
 	cr::Float3 Diffuse{0.8f};
 	cr::Float3 Specular{0.2f};
 	cr::Float3 Emissive{0.0f};
-	float Shininess = 32.0f;
-	float Opacity = 1.0f;
+	f32 Shininess = 32.0f;
+	f32 Opacity = 1.0f;
 	bool Blend = false;
-	float Transmission = 0.0f;
-	float Ior = 1.5f;
-	int DiffuseTexture = -1;
-	int NormalTexture = -1;
-	int SpecularTexture = -1;
+	f32 Transmission = 0.0f;
+	f32 Ior = 1.5f;
+	i32 DiffuseTexture = -1;
+	i32 NormalTexture = -1;
+	i32 SpecularTexture = -1;
 };
 
 enum class LightType
@@ -42,16 +42,16 @@ struct Light
 {
 	LightType Type = LightType::eDIRECTIONAL;
 	cr::Float3 Color{1.0f};
-	float Intensity = 1.0f;
+	f32 Intensity = 1.0f;
 	cr::Float3 Position{0.0f};                 // point lights
 	cr::Float3 Direction{-0.4f, -1.0f, -0.3f}; // directional lights: direction the light travels
-	float Range = 10.0f;                       // point lights
+	f32 Range = 10.0f;                         // point lights
 	bool CastShadows = true;
 };
 
 struct MeshInstance
 {
-	int MeshIndex = 0;
+	i32 MeshIndex = 0;
 	cr::Float4x4 Transform{1.0f};
 };
 
@@ -60,7 +60,7 @@ struct SceneCamera
 {
 	cr::Float3 Position{0.0f, 1.0f, 5.0f};
 	cr::Float3 Target{0.0f};
-	float FovY = 60.0f; // degrees
+	f32 FovY = 60.0f; // degrees
 };
 
 struct Scene
@@ -74,8 +74,8 @@ struct Scene
 	cr::Optional<cr::Float3> Background; // sky / environment radiance; unset = renderer default
 	cr::Optional<SceneCamera> Camera;
 	Environment Environment; // sky cube map; when valid it replaces `background`
-	float Exposure = 1.0f;   // radiance multiplier before tone mapping, > 0
-	float Gamma = 2.2f;      // display encoding after tone mapping: colour^(1 / gamma), > 0
+	f32 Exposure = 1.0f;     // radiance multiplier before tone mapping, > 0
+	f32 Gamma = 2.2f;        // display encoding after tone mapping: colour^(1 / gamma), > 0
 
 	CR_API Bounds ComputeBounds() const;
 };

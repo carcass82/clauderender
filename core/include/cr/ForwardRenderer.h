@@ -32,14 +32,14 @@ public:
 	static constexpr u32 kSCENE_DEPTH_TEX_SLOT = 5; // its depth
 	static constexpr u32 kPREFILTERED_TEX_SLOT = 6; // environment cube, prefiltered per shininess (IBL)
 	static constexpr u32 kIBL_TABLE_TEX_SLOT = 7;   // the specular lobe's integral
-	static constexpr int kMAX_POINT_LIGHTS = 8;
+	static constexpr i32 kMAX_POINT_LIGHTS = 8;
 
 	struct Settings
 	{
 		bool Shadows = true;
-		int ShadowMapSize = 2048;
-		float ShadowBiasConstant = 2.0f;
-		float ShadowBiasSlope = 2.5f;
+		i32 ShadowMapSize = 2048;
+		f32 ShadowBiasConstant = 2.0f;
+		f32 ShadowBiasSlope = 2.5f;
 		cr::Float4 ClearColor{0.45f, 0.55f, 0.7f, 1.0f}; // used when the scene sets no background
 	};
 
@@ -85,7 +85,7 @@ protected:
 	};
 	struct TranslucentDraw
 	{
-		float Distance;
+		f32 Distance;
 		usize Instance;
 		usize SubMesh;
 	};
@@ -96,8 +96,8 @@ protected:
 	void DrawTranslucent(const Camera& inCamera);
 	void RenderTranslucentPasses(const Camera& inCamera);
 	bool EnsureOpaqueTarget();
-	bool IsTranslucent(int inMaterialIndex) const;
-	bool IsGlass(int inMaterialIndex) const;
+	bool IsTranslucent(i32 inMaterialIndex) const;
+	bool IsGlass(i32 inMaterialIndex) const;
 	cr::Float4x4 ComputeSunViewProj() const;
 	const Light* FindSun() const;
 	void ReleaseScene();
@@ -123,7 +123,7 @@ protected:
 
 	TextureHandle ShadowMap;
 	FramebufferHandle ShadowFramebuffer;
-	int ShadowMapSizeInUse = 0;
+	i32 ShadowMapSizeInUse = 0;
 
 	ShaderHandle ShadowShader;
 	ShaderHandle ForwardShader;

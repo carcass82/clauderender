@@ -21,8 +21,8 @@ enum class GraphicsApi
 struct WindowDesc
 {
 	cr::String Title = "clauderender";
-	int Width = 1280;
-	int Height = 720;
+	i32 Width = 1280;
+	i32 Height = 720;
 	GraphicsApi Api = GraphicsApi::eNONE;
 	bool Vsync = true;
 	bool DebugContext = false;
@@ -55,7 +55,7 @@ public:
 	virtual void* GetNativeWindowHandle() const { return nullptr; }
 
 	// --- Software rendering: copy an RGBA8 image to the window ---
-	virtual void PresentPixels(const u32* /*rgba*/, int /*width*/, int /*height*/) {}
+	virtual void PresentPixels(const u32* /*rgba*/, i32 /*width*/, i32 /*height*/) {}
 };
 
 } // namespace cr

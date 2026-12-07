@@ -31,12 +31,12 @@ bool LoadObj(const cr::String& inPath, Scene& outScene)
 
 	const auto& attrib = reader.GetAttrib();
 	const auto& objMaterials = reader.GetMaterials();
-	const int materialBase = int(outScene.Materials.size());
+	const i32 materialBase = i32(outScene.Materials.size());
 	const cr::Path dir = cr::Path(inPath).parent_path();
 
 	// Textures are shared between materials: load each file once.
-	cr::Map<cr::String, int> textureIndex;
-	auto loadTexture = [&](const cr::String& inName) -> int
+	cr::Map<cr::String, i32> textureIndex;
+	auto loadTexture = [&](const cr::String& inName) -> i32
 	{
 		if (inName.empty())
 		{
@@ -47,7 +47,7 @@ bool LoadObj(const cr::String& inPath, Scene& outScene)
 			return it->second;
 		}
 		Image image = Image::Load((dir / inName).string());
-		int index = image.IsValid() ? int(outScene.Images.size()) : -1;
+		i32 index = image.IsValid() ? i32(outScene.Images.size()) : -1;
 		if (image.IsValid())
 		{
 			outScene.Images.push_back(cr::Move(image));
@@ -90,14 +90,14 @@ bool LoadObj(const cr::String& inPath, Scene& outScene)
 		MeshData mesh;
 		mesh.Name = shape.name;
 		bool hasNormals = true;
-		cr::Map<int, cr::Array<u32>> indicesByMaterial;
-		cr::Map<cr::Tuple<int, int, int>, u32> vertexCache;
+		cr::Map<i32, cr::Array<u32>> indicesByMaterial;
+		cr::Map<cr::Tuple<i32, i32, i32>, u32> vertexCache;
 
 		for (usize f = 0; f < shape.mesh.indices.size() / 3; ++f)
 		{
-			int matId = shape.mesh.material_ids.empty() ? -1 : shape.mesh.material_ids[f];
-			int material = materialBase + (matId < 0 || objMaterials.empty() ? 0 : matId);
-			for (int k = 0; k < 3; ++k)
+			i32 matId = shape.mesh.material_ids.empty() ? -1 : shape.mesh.material_ids[f];
+			i32 material = materialBase + (matId < 0 || objMaterials.empty() ? 0 : matId);
+			for (i32 k = 0; k < 3; ++k)
 			{
 				const tinyobj::index_t idx = shape.mesh.indices[f * 3 + k];
 				auto key = cr::MakeTuple(idx.vertex_index, idx.normal_index, idx.texcoord_index);
@@ -138,7 +138,7 @@ bool LoadObj(const cr::String& inPath, Scene& outScene)
 		}
 		mesh.ComputeTangents();
 		mesh.ComputeBounds();
-		outScene.Instances.push_back({int(outScene.Meshes.size()), cr::Float4x4(1.0f)});
+		outScene.Instances.push_back({i32(outScene.Meshes.size()), cr::Float4x4(1.0f)});
 		outScene.Meshes.push_back(cr::Move(mesh));
 	}
 	return true;

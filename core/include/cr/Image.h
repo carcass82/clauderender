@@ -11,8 +11,8 @@ namespace cr
 // CPU image, always RGBA8 (4 bytes per pixel), top row first.
 struct CR_API Image
 {
-	int Width = 0;
-	int Height = 0;
+	i32 Width = 0;
+	i32 Height = 0;
 	cr::Array<u8> Pixels;
 	cr::String Path;
 

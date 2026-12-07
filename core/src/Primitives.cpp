@@ -24,10 +24,10 @@ void Finish(MeshData& inoutMesh, const char* inName)
 
 } // namespace
 
-MeshData MakeCube(float inSize)
+MeshData MakeCube(f32 inSize)
 {
 	MeshData mesh;
-	float h = inSize * 0.5f;
+	f32 h = inSize * 0.5f;
 	// One face per axis direction, 4 vertices each so normals stay flat.
 	const cr::Float3 normals[6] = {{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}};
 	for (const cr::Float3& n : normals)
@@ -50,10 +50,10 @@ MeshData MakeCube(float inSize)
 	return mesh;
 }
 
-MeshData MakePlane(float inSize, float inUvScale)
+MeshData MakePlane(f32 inSize, f32 inUvScale)
 {
 	MeshData mesh;
-	float h = inSize * 0.5f;
+	f32 h = inSize * 0.5f;
 	const cr::Float2 corners[4] = {{-1, 1}, {1, 1}, {1, -1}, {-1, -1}};
 	for (const cr::Float2& c : corners)
 	{
@@ -68,7 +68,7 @@ MeshData MakePlane(float inSize, float inUvScale)
 	return mesh;
 }
 
-MeshData MakeQuad(float inWidth, float inHeight)
+MeshData MakeQuad(f32 inWidth, f32 inHeight)
 {
 	MeshData mesh;
 	const cr::Float2 corners[4] = {{-1, -1}, {1, -1}, {1, 1}, {-1, 1}};
@@ -85,17 +85,17 @@ MeshData MakeQuad(float inWidth, float inHeight)
 	return mesh;
 }
 
-MeshData MakeSphere(float inRadius, int inSegments, int inRings)
+MeshData MakeSphere(f32 inRadius, i32 inSegments, i32 inRings)
 {
 	MeshData mesh;
-	for (int r = 0; r <= inRings; ++r)
+	for (i32 r = 0; r <= inRings; ++r)
 	{
-		float v = float(r) / inRings;
-		float phi = v * cr::kPI;
-		for (int s = 0; s <= inSegments; ++s)
+		f32 v = f32(r) / inRings;
+		f32 phi = v * cr::kPI;
+		for (i32 s = 0; s <= inSegments; ++s)
 		{
-			float u = float(s) / inSegments;
-			float theta = u * cr::kTWO_PI;
+			f32 u = f32(s) / inSegments;
+			f32 theta = u * cr::kTWO_PI;
 			cr::Float3 n(cr::Sin(phi) * cr::Cos(theta), cr::Cos(phi), -cr::Sin(phi) * cr::Sin(theta));
 			Vertex vert;
 			vert.Position = n * inRadius;
@@ -104,9 +104,9 @@ MeshData MakeSphere(float inRadius, int inSegments, int inRings)
 			mesh.Vertices.push_back(vert);
 		}
 	}
-	for (int r = 0; r < inRings; ++r)
+	for (i32 r = 0; r < inRings; ++r)
 	{
-		for (int s = 0; s < inSegments; ++s)
+		for (i32 s = 0; s < inSegments; ++s)
 		{
 			u32 a = r * (inSegments + 1) + s;
 			u32 b = a + inSegments + 1;
@@ -129,9 +129,9 @@ Scene MakeDemoScene()
 	Image checker;
 	checker.Width = checker.Height = 64;
 	checker.Pixels.resize(64 * 64 * 4);
-	for (int y = 0; y < 64; ++y)
+	for (i32 y = 0; y < 64; ++y)
 	{
-		for (int x = 0; x < 64; ++x)
+		for (i32 x = 0; x < 64; ++x)
 		{
 			u8 c = ((x / 32) ^ (y / 32)) ? 200 : 140;
 			u8* p = &checker.Pixels[(y * 64 + x) * 4];
@@ -152,7 +152,7 @@ Scene MakeDemoScene()
 		        .Diffuse = cr::Float3(1.0f),
 		        .Specular = cr::Float3(0.15f),
 		        .Shininess = 64.0f,
-		        .DiffuseTexture = int(scene.Images.size())};
+		        .DiffuseTexture = i32(scene.Images.size())};
 		scene.Images.push_back(cr::Move(uvChecker));
 	}
 	else
@@ -166,9 +166,9 @@ Scene MakeDemoScene()
 	scene.Meshes[2].SubMeshes[0].MaterialIndex = 2;
 
 	scene.Instances.push_back({0, cr::Float4x4(1.0f)});
-	for (int i = 0; i < 5; ++i)
+	for (i32 i = 0; i < 5; ++i)
 	{
-		float x = -4.0f + 2.0f * i;
+		f32 x = -4.0f + 2.0f * i;
 		cr::Float4x4 box = cr::Translate(cr::Float4x4(1.0f), cr::Float3(x, 0.5f + 0.25f * i, -1.5f));
 		box = cr::Rotate(box, 0.3f * i, cr::Float3(0, 1, 0));
 		box = cr::Scale(box, cr::Float3(1.0f, 1.0f + 0.5f * i, 1.0f));

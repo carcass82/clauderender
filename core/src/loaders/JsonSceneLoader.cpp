@@ -37,18 +37,18 @@ cr::Float3 Vec3(const json& inJ, const char* inKey, cr::Float3 inFallback)
 	const json& v = inJ[inKey];
 	if (v.is_number())
 	{
-		return cr::Float3(v.get<float>());
+		return cr::Float3(v.get<f32>());
 	}
 	if (!v.is_array() || v.size() != 3)
 	{
 		throw SceneError(cr::String("'") + inKey + "' must be a number or [x, y, z]");
 	}
-	return {v[0].get<float>(), v[1].get<float>(), v[2].get<float>()};
+	return {v[0].get<f32>(), v[1].get<f32>(), v[2].get<f32>()};
 }
 
-float Float(const json& inJ, const char* inKey, float inFallback)
+f32 Float(const json& inJ, const char* inKey, f32 inFallback)
 {
-	return inJ.contains(inKey) ? inJ[inKey].get<float>() : inFallback;
+	return inJ.contains(inKey) ? inJ[inKey].get<f32>() : inFallback;
 }
 
 cr::Float4x4 Transform(const json& inJ)
@@ -65,10 +65,10 @@ struct Context
 {
 	cr::Path Dir;
 	Scene& Scene;
-	cr::Map<cr::String, int> Materials; // name -> index
-	cr::Map<cr::String, int> Images;    // path -> index
+	cr::Map<cr::String, i32> Materials; // name -> index
+	cr::Map<cr::String, i32> Images;    // path -> index
 
-	int Texture(const json& inJ, const char* inKey)
+	i32 Texture(const json& inJ, const char* inKey)
 	{
 		if (!inJ.contains(inKey))
 		{
@@ -84,12 +84,12 @@ struct Context
 		{
 			throw SceneError("cannot load texture '" + path + "'");
 		}
-		Images[path] = int(Scene.Images.size());
+		Images[path] = i32(Scene.Images.size());
 		Scene.Images.push_back(cr::Move(image));
 		return Images[path];
 	}
 
-	int MaterialIndex(const json& inObject)
+	i32 MaterialIndex(const json& inObject)
 	{
 		cr::String name = inObject.value("material", "default");
 		auto it = Materials.find(name);
@@ -118,7 +118,7 @@ MeshData MakeShape(const json& inObj)
 	}
 	if (shape == "quad")
 	{
-		cr::Float3 size = inObj.contains("size") ? cr::Float3(inObj["size"][0].get<float>(), inObj["size"][1].get<float>(), 0) : cr::Float3(1.0f);
+		cr::Float3 size = inObj.contains("size") ? cr::Float3(inObj["size"][0].get<f32>(), inObj["size"][1].get<f32>(), 0) : cr::Float3(1.0f);
 		return MakeQuad(size.x, size.y);
 	}
 	throw SceneError("unknown shape '" + shape + "' (cube, sphere, plane, quad)");
@@ -155,7 +155,7 @@ void Parse(const json& inRoot, Context& inoutCtx)
 	}
 
 	// Materials first: objects refer to them by name. "default" always exists.
-	inoutCtx.Materials["default"] = int(scene.Materials.size());
+	inoutCtx.Materials["default"] = i32(scene.Materials.size());
 	scene.Materials.push_back(Material{.Name = "default"});
 	const json materials = inRoot.value("materials",
 	                                    json::object()); // named: items() must not outlive it
@@ -174,7 +174,7 @@ void Parse(const json& inRoot, Context& inoutCtx)
 		mat.DiffuseTexture = inoutCtx.Texture(m, "diffuseTexture");
 		mat.NormalTexture = inoutCtx.Texture(m, "normalTexture");
 		mat.SpecularTexture = inoutCtx.Texture(m, "specularTexture");
-		inoutCtx.Materials[name] = int(scene.Materials.size());
+		inoutCtx.Materials[name] = i32(scene.Materials.size());
 		scene.Materials.push_back(mat);
 	}
 
@@ -199,7 +199,7 @@ void Parse(const json& inRoot, Context& inoutCtx)
 		{
 			MeshData mesh = MakeShape(obj);
 			mesh.SubMeshes[0].MaterialIndex = inoutCtx.MaterialIndex(obj);
-			scene.Instances.push_back({int(scene.Meshes.size()), transform});
+			scene.Instances.push_back({i32(scene.Meshes.size()), transform});
 			scene.Meshes.push_back(cr::Move(mesh));
 		}
 		else

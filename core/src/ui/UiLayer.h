@@ -24,7 +24,7 @@ public:
 
 	bool Init();
 	// Feeds the input to the UI and starts its frame; widgets may be called until Render().
-	void NewFrame(const InputState& inInput, cr::Int2 inWindowSize, cr::Int2 inFramebufferSize, float inDt);
+	void NewFrame(const InputState& inInput, cr::Int2 inWindowSize, cr::Int2 inFramebufferSize, f32 inDt);
 	// `inInput` without what the UI is using: the mouse over a panel, the keyboard while typing.
 	InputState AppInput(const InputState& inInput) const;
 	// Draws the UI over the frame. Call between BeginFrame() and EndFrame(), outside any pass.

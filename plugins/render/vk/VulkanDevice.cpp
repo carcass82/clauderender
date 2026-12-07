@@ -83,7 +83,7 @@ struct FramebufferAttachment
 {
 	u32 Texture = 0;
 	VkImageView View = VK_NULL_HANDLE; // mip 0, one layer
-	int Layer = -1;                    // -1: the whole texture
+	i32 Layer = -1;                    // -1: the whole texture
 };
 
 struct VulkanFramebuffer
@@ -116,7 +116,7 @@ struct ActivePass
 	VkExtent2D Extent{};
 	bool ClearColor = false, ClearDepth = false;
 	VkClearColorValue Color{};
-	float ClearDepthValue = 1.0f;
+	f32 ClearDepthValue = 1.0f;
 	cr::Array<FramebufferAttachment> Textures; // attachments to transition back at EndPass
 	bool Backbuffer = false;
 };
@@ -126,7 +126,7 @@ struct SlotBinding
 	u32 Id = 0;      // buffer or texture id
 	u32 Sampler = 0; // textures
 	VkDeviceSize Offset = 0, Size = 0;
-	int Mip = 0;
+	i32 Mip = 0;
 };
 
 VkImageAspectFlags AspectOf(VkFormat inF)
@@ -259,7 +259,7 @@ public:
 		CapsInfo.DeviceName = Ctx.Properties.deviceName;
 		CapsInfo.Rasterization = true;
 		CapsInfo.ComputeShaders = true;
-		CapsInfo.MaxTextureSize = int(Ctx.Properties.limits.maxImageDimension2D);
+		CapsInfo.MaxTextureSize = i32(Ctx.Properties.limits.maxImageDimension2D);
 		Timer.Create(Ctx.PhysicalDevice, Ctx.Device, Ctx.QueueFamily, kFRAMES_IN_FLIGHT);
 		return true;
 	}
@@ -394,7 +394,7 @@ public:
 		tex.Desc.Data = nullptr;
 		if (tex.Desc.MipLevels <= 0)
 		{
-			tex.Desc.MipLevels = int(cr::BitWidth(unsigned(cr::Max(inDesc.Width, inDesc.Height))));
+			tex.Desc.MipLevels = i32(cr::BitWidth(u32(cr::Max(inDesc.Width, inDesc.Height))));
 		}
 		tex.Format = ToVk(inDesc.Format, Ctx.DepthStencilFormat);
 		const bool depth = IsDepthFormat(inDesc.Format);
@@ -459,7 +459,7 @@ public:
 		return handle;
 	}
 
-	void UpdateTexture(TextureHandle inHandle, const void* inData, int inMip, int inLayer) override
+	void UpdateTexture(TextureHandle inHandle, const void* inData, i32 inMip, i32 inLayer) override
 	{
 		VulkanTexture* tex = Textures.Get(inHandle.Id);
 		if (!tex)
@@ -513,11 +513,11 @@ public:
 			{
 				const VkImageAspectFlags aspect = AspectOf(t.Format);
 				ImageBarrier(inCmd, t.Image, aspect, t.RestLayout, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
-				int w = t.Desc.Width, h = t.Desc.Height;
-				for (int mip = 1; mip < t.Desc.MipLevels; ++mip)
+				i32 w = t.Desc.Width, h = t.Desc.Height;
+				for (i32 mip = 1; mip < t.Desc.MipLevels; ++mip)
 				{
 					ImageBarrier(inCmd, t.Image, aspect, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, u32(mip - 1), 1);
-					const int nw = cr::Max(1, w / 2), nh = cr::Max(1, h / 2);
+					const i32 nw = cr::Max(1, w / 2), nh = cr::Max(1, h / 2);
 					VkImageBlit blit{};
 					blit.srcSubresource = {aspect, u32(mip - 1), 0, layers};
 					blit.srcOffsets[1] = {w, h, 1};
@@ -669,7 +669,7 @@ public:
 	FramebufferHandle CreateFramebuffer(const FramebufferDesc& inDesc) override
 	{
 		VulkanFramebuffer fb;
-		auto attach = [&](TextureHandle inHandle, int inLayer) -> FramebufferAttachment
+		auto attach = [&](TextureHandle inHandle, i32 inLayer) -> FramebufferAttachment
 		{
 			VulkanTexture* tex = Textures.Get(inHandle.Id);
 			if (!tex || !(HasUsage(tex->Desc.Usage, TextureUsage::eRENDER_TARGET)))
@@ -844,7 +844,7 @@ public:
 		}
 	}
 
-	float GpuTimeMs() const override { return GpuMs; }
+	f32 GpuTimeMs() const override { return GpuMs; }
 
 	void BeginPass(const PassDesc& inPass) override
 	{
@@ -934,12 +934,12 @@ public:
 		// GL viewport: origin bottom-left. The back buffer is flipped (negative height) so the image
 		// is upright; offscreen targets keep GL's bottom-up rows. Winding flips with the viewport.
 		const Viewport& vp = inPass.Viewport;
-		const float w = float(vp.Width > 0 ? vp.Width : int(Pass->Extent.width));
-		const float h = float(vp.Height > 0 ? vp.Height : int(Pass->Extent.height));
-		VkViewport viewport{float(vp.X), float(vp.Y), w, h, 0.0f, 1.0f};
+		const f32 w = f32(vp.Width > 0 ? vp.Width : i32(Pass->Extent.width));
+		const f32 h = f32(vp.Height > 0 ? vp.Height : i32(Pass->Extent.height));
+		VkViewport viewport{f32(vp.X), f32(vp.Y), w, h, 0.0f, 1.0f};
 		if (Pass->Backbuffer)
 		{
-			viewport.y = float(Pass->Extent.height) - float(vp.Y);
+			viewport.y = f32(Pass->Extent.height) - f32(vp.Y);
 			viewport.height = -h;
 		}
 		vkCmdSetViewport(cmd, 0, 1, &viewport);
@@ -949,14 +949,14 @@ public:
 		BindingsDirty = true;
 	}
 
-	void SetScissor(int inX, int inY, int inWidth, int inHeight) override
+	void SetScissor(i32 inX, i32 inY, i32 inWidth, i32 inHeight) override
 	{
 		if (!Pass)
 		{
 			return;
 		}
 		// Rows as in BeginPass: the back buffer is stored top first, offscreen targets bottom-up.
-		const int top = Pass->Backbuffer ? int(Pass->Extent.height) - (inY + inHeight) : inY;
+		const i32 top = Pass->Backbuffer ? i32(Pass->Extent.height) - (inY + inHeight) : inY;
 		const VkRect2D scissor{{inX, top}, {u32(inWidth), u32(inHeight)}};
 		vkCmdSetScissor(CurrentCmd(), 0, 1, &scissor);
 	}
@@ -1042,7 +1042,7 @@ public:
 
 	void BindTexture(u32 inSlot, TextureHandle inTexture, SamplerHandle inSampler) override { Bind(Sampled, inSlot, {inTexture.Id, inSampler.Id}); }
 
-	void BindImage(u32 inSlot, TextureHandle inTexture, int inMip, bool /*write*/) override { Bind(Images, inSlot, {inTexture.Id, 0, 0, 0, inMip}); }
+	void BindImage(u32 inSlot, TextureHandle inTexture, i32 inMip, bool /*write*/) override { Bind(Images, inSlot, {inTexture.Id, 0, 0, 0, inMip}); }
 
 	void Draw(u32 inVertexCount, u32 inFirstVertex, u32 inInstanceCount) override
 	{
@@ -1091,7 +1091,7 @@ public:
 		}
 	}
 
-	bool ReadBackbuffer(cr::Array<u8>& outRgba, int& outWidth, int& outHeight) override
+	bool ReadBackbuffer(cr::Array<u8>& outRgba, i32& outWidth, i32& outHeight) override
 	{
 		if (!Recording || ImageIndex == UINT32_MAX)
 		{
@@ -1101,15 +1101,15 @@ public:
 		if (format != VK_FORMAT_B8G8R8A8_UNORM && format != VK_FORMAT_B8G8R8A8_SRGB && format != VK_FORMAT_R8G8B8A8_UNORM
 		    && format != VK_FORMAT_R8G8B8A8_SRGB)
 		{
-			LogError("Vulkan: cannot read back swapchain format {}", int(format));
+			LogError("Vulkan: cannot read back swapchain format {}", i32(format));
 			return false;
 		}
 		if (Pass)
 		{
 			EndPass();
 		}
-		outWidth = int(Swapchain.Extent.width);
-		outHeight = int(Swapchain.Extent.height);
+		outWidth = i32(Swapchain.Extent.width);
+		outHeight = i32(Swapchain.Extent.height);
 		const VkDeviceSize size = VkDeviceSize(outWidth) * outHeight * 4;
 		if (Readback.Size < size)
 		{
@@ -1441,7 +1441,7 @@ private:
 		BindingsDirty = false;
 	}
 
-	VkImageView MipView(VulkanTexture& inoutTexture, int inMip)
+	VkImageView MipView(VulkanTexture& inoutTexture, i32 inMip)
 	{
 		if (inoutTexture.MipViews.empty())
 		{
@@ -1715,7 +1715,7 @@ private:
 	u32 FrameIndex = 0;
 	u32 ImageIndex = UINT32_MAX;
 	VulkanTimer Timer;
-	float GpuMs = -1.0f;
+	f32 GpuMs = -1.0f;
 	bool Recording = false;    // between BeginFrame and EndFrame
 	bool WaitForImage = false; // the next submit must wait for imageAcquired
 	VkCommandPool UploadPool = VK_NULL_HANDLE;

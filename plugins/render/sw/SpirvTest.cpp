@@ -13,7 +13,7 @@
 namespace
 {
 
-int GFailures = 0;
+i32 GFailures = 0;
 
 void Check(bool inOk, const char* inTest, const cr::String& inDetail)
 {
@@ -24,7 +24,7 @@ void Check(bool inOk, const char* inTest, const cr::String& inDetail)
 	}
 }
 
-bool Near(float inA, float inB)
+bool Near(f32 inA, f32 inB)
 {
 	return cr::Abs(inA - inB) <= 1e-4f * cr::Max(1.0f, cr::Abs(inB));
 }
@@ -50,18 +50,18 @@ u32 Run(const cr::SharedPtr<sw::Program>& inProgram, const cr::Float4 inV[4], cr
 {
 	sw::Invocation inv(inProgram);
 	const sw::Interface& in = inProgram->Inputs.at(0);
-	for (int l = 0; l < 4; ++l)
+	for (i32 l = 0; l < 4; ++l)
 	{
-		for (int s = 0; s < 4; ++s)
+		for (i32 s = 0; s < 4; ++s)
 		{
 			inv.At(in.MemOffset + u32(s), l).F = inV[l][s];
 		}
 	}
 	u32 discarded = inv.Run(inResources, 0xF);
 	const sw::Interface& o = inProgram->Outputs.at(0);
-	for (int l = 0; l < 4; ++l)
+	for (i32 l = 0; l < 4; ++l)
 	{
-		for (int s = 0; s < 4; ++s)
+		for (i32 s = 0; s < 4; ++s)
 		{
 			inOut[l][s] = inv.At(o.MemOffset + u32(s), l).F;
 		}
@@ -88,8 +88,8 @@ void TestDivergentLoop()
 	}
 	cr::Float4 in[4] = {{0, 0, 0, 0}, {3, 0, 0, 0}, {5, 0, 0, 0}, {10, 0, 0, 0}}, out[4];
 	Run(p, in, out);
-	const float expected[4] = {0, 1, 8, 43};
-	for (int l = 0; l < 4; ++l)
+	const f32 expected[4] = {0, 1, 8, 43};
+	for (i32 l = 0; l < 4; ++l)
 	{
 		Check(Near(out[l].x, expected[l]), "loop", cr::ToString(out[l].x) + " != " + cr::ToString(expected[l]));
 		Check(Near(out[l].y, in[l].x > 2 ? 1.0f : -1.0f), "loop select", cr::ToString(out[l].y));
@@ -115,8 +115,8 @@ void TestDiscardAndReturn()
 	cr::Float4 in[4] = {{-3, 0, 0, 0}, {1, 0, 0, 0}, {2, 1, 0, 0}, {7, 0, 0, 0}}, out[4];
 	const u32 discarded = Run(p, in, out);
 	Check(discarded == 4, "discard", "mask " + cr::ToString(discarded));
-	const float expected[4] = {-1, 10, 0, 14};
-	for (int l : {0, 1, 3})
+	const f32 expected[4] = {-1, 10, 0, 14};
+	for (i32 l : {0, 1, 3})
 	{
 		Check(Near(out[l].x, expected[l]), "function", cr::ToString(out[l].x));
 	}
@@ -138,27 +138,27 @@ void TestUniformsAndMatrices()
 		return Check(false, "uniforms", "build");
 	}
 	// std140: m at 0 (64 bytes), lights at 64 (4 x 32), scale at 192, n at 208 (3 columns x 16).
-	cr::Array<float> data(64, 0.0f);
+	cr::Array<f32> data(64, 0.0f);
 	cr::Float4x4 m(1.0f);
-	for (int c = 0; c < 4; ++c)
+	for (i32 c = 0; c < 4; ++c)
 	{
-		for (int r = 0; r < 4; ++r)
+		for (i32 r = 0; r < 4; ++r)
 		{
-			m[c][r] = float(c * 4 + r) * 0.25f - 1.0f;
+			m[c][r] = f32(c * 4 + r) * 0.25f - 1.0f;
 		}
 	}
 	cr::MemCopy(data.data(), &m, 64);
-	for (int i = 0; i < 4; ++i)
+	for (i32 i = 0; i < 4; ++i)
 	{
-		data[usize(16 + i * 8 + 5)] = float(i + 1) * 10.0f; // lights[i].b.y
+		data[usize(16 + i * 8 + 5)] = f32(i + 1) * 10.0f; // lights[i].b.y
 	}
 	data[48] = 0.5f;
 	cr::Float3x3 n(0.0f);
-	for (int c = 0; c < 3; ++c)
+	for (i32 c = 0; c < 3; ++c)
 	{
-		for (int r = 0; r < 3; ++r)
+		for (i32 r = 0; r < 3; ++r)
 		{
-			n[c][r] = float(c - r) + 0.5f;
+			n[c][r] = f32(c - r) + 0.5f;
 			data[usize(52 + c * 4 + r)] = n[c][r];
 		}
 	}
@@ -166,12 +166,12 @@ void TestUniformsAndMatrices()
 	res.Uniforms[0] = {reinterpret_cast<const u8*>(data.data()), data.size() * 4};
 	cr::Float4 in[4] = {{1, 2, 3, 0}, {-1, 0.5f, 2, 1}, {0, 0, 1, 2}, {4, -2, 1, 3}}, out[4];
 	Run(p, in, out, res);
-	for (int l = 0; l < 4; ++l)
+	for (i32 l = 0; l < 4; ++l)
 	{
 		const cr::Float4 t = m * in[l];
 		const cr::Float3 r = cr::Float3x3(m) * cr::Float3(in[l]) + n * cr::Float3(in[l].z, in[l].y, in[l].x);
-		const cr::Float4 e(t.x + r.y, float(int(in[l].w) + 1) * 10.0f * 0.5f, cr::Dot(t, in[l]), cr::Length(r));
-		for (int s = 0; s < 4; ++s)
+		const cr::Float4 e(t.x + r.y, f32(i32(in[l].w) + 1) * 10.0f * 0.5f, cr::Dot(t, in[l]), cr::Length(r));
+		for (i32 s = 0; s < 4; ++s)
 		{
 			Check(Near(out[l][s], e[s]),
 			      "uniforms",
@@ -191,7 +191,7 @@ void TestDerivatives()
 	// v.x = 2x + 3y over the quad.
 	cr::Float4 in[4] = {{0, 0, 0, 0}, {2, 0, 0, 0}, {3, 0, 0, 0}, {5, 0, 0, 0}}, out[4];
 	Run(p, in, out);
-	for (int l = 0; l < 4; ++l)
+	for (i32 l = 0; l < 4; ++l)
 	{
 		Check(Near(out[l].x, 2.0f), "dFdx", cr::ToString(out[l].x));
 		Check(Near(out[l].y, 3.0f), "dFdy", cr::ToString(out[l].y));
@@ -215,11 +215,11 @@ void TestCubeMap()
 	      "textureGrad must be rejected");
 	sw::SwTexture texture;
 	texture.Create({.Type = cr::TextureType::eCUBE, .Format = cr::PixelFormat::eRGB_A32_F, .Width = 2, .Height = 2});
-	for (int face = 0; face < 6; ++face)
+	for (i32 face = 0; face < 6; ++face)
 	{
-		for (int i = 0; i < 4; ++i)
+		for (i32 i = 0; i < 4; ++i)
 		{
-			texture.Store(0, face, i % 2, i / 2, {float(face), 0.0f, 0.0f, 1.0f});
+			texture.Store(0, face, i % 2, i / 2, {f32(face), 0.0f, 0.0f, 1.0f});
 		}
 	}
 	const sw::SwSampler sampler;
@@ -229,8 +229,8 @@ void TestCubeMap()
 	cr::Float4 in[4] = {{1, 0, 0, 0}, {0, -1, 0, 0}, {0, 0, 1, 0}, {1, 0, 1, 0}}, out[4];
 	Run(p, in, out, res);
 	// The last direction lies on the edge between +Z (4) and +X (0): seamless filtering averages them.
-	const float expected[4] = {0.0f, 3.0f, 4.0f, 2.0f};
-	for (int l = 0; l < 4; ++l)
+	const f32 expected[4] = {0.0f, 3.0f, 4.0f, 2.0f};
+	for (i32 l = 0; l < 4; ++l)
 	{
 		Check(Near(out[l].x, expected[l]), "cube", cr::ToString(out[l].x));
 	}

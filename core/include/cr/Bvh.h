@@ -13,8 +13,8 @@ struct Ray
 {
 	cr::Float3 Origin{0.0f};
 	cr::Float3 Direction{0.0f, 0.0f, -1.0f};
-	float TMin = 0.0f;
-	float TMax = cr::Infinity<float>();
+	f32 TMin = 0.0f;
+	f32 TMax = cr::Infinity<f32>();
 };
 
 // Flattened BVH, as traversed by cr::TraverseBvh (cr/BvhTraversal.h) on CPU and GPU.
@@ -34,8 +34,8 @@ struct BvhTriangle
 
 struct Hit
 {
-	float T = cr::Infinity<float>();
-	float U = 0.0f, V = 0.0f;  // barycentrics of vertex 1 and 2
+	f32 T = cr::Infinity<f32>();
+	f32 U = 0.0f, V = 0.0f;    // barycentrics of vertex 1 and 2
 	u32 Triangle = UINT32_MAX; // index in the array given to Build()
 	bool IsValid() const { return Triangle != UINT32_MAX; }
 };

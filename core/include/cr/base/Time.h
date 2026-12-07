@@ -1,5 +1,6 @@
 #pragma once
 
+#include "cr/Types.h"
 #include <chrono>
 
 namespace cr
@@ -11,14 +12,14 @@ inline TimePoint Now()
 {
 	return std::chrono::steady_clock::now();
 }
-template<class T = double>
+template<class T = f64>
 T SecondsBetween(TimePoint inFrom, TimePoint inTo)
 {
 	return std::chrono::duration<T>(inTo - inFrom).count();
 }
-inline double ElapsedMs(TimePoint inSince)
+inline f64 ElapsedMs(TimePoint inSince)
 {
-	return std::chrono::duration<double, std::milli>(Now() - inSince).count();
+	return std::chrono::duration<f64, std::milli>(Now() - inSince).count();
 }
 
 } // namespace cr

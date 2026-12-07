@@ -62,7 +62,7 @@ inline void* MemCopy(void* outDestination, const void* inSource, usize inBytes)
 {
 	return std::memcpy(outDestination, inSource, inBytes);
 }
-inline int MemCompare(const void* inA, const void* inB, usize inBytes)
+inline i32 MemCompare(const void* inA, const void* inB, usize inBytes)
 {
 	return std::memcmp(inA, inB, inBytes);
 }

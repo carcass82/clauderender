@@ -14,10 +14,10 @@ namespace cr
 // CPU image a renderer writes and the device presents. RGBA8, top row first.
 struct CpuFramebuffer
 {
-	int Width = 0;
-	int Height = 0;
+	i32 Width = 0;
+	i32 Height = 0;
 	cr::Array<u32> Pixels;
-	float GpuMs = -1.0f; // GPU time of the renderer's last frame; negative: not measured
+	f32 GpuMs = -1.0f; // GPU time of the renderer's last frame; negative: not measured
 };
 
 // Base for kernels that do not rasterize (path tracers): they provide their own IRenderer
@@ -51,9 +51,9 @@ public:
 
 	cr::Int2 BackbufferSize() const override { return Window->GetFramebufferSize(); }
 	CpuFramebuffer* CpuTarget() override { return &CpuFrame; }
-	float GpuTimeMs() const override { return CpuFrame.GpuMs; }
+	f32 GpuTimeMs() const override { return CpuFrame.GpuMs; }
 
-	bool ReadBackbuffer(cr::Array<u8>& outRgba, int& outWidth, int& outHeight) override
+	bool ReadBackbuffer(cr::Array<u8>& outRgba, i32& outWidth, i32& outHeight) override
 	{
 		outWidth = CpuFrame.Width;
 		outHeight = CpuFrame.Height;
@@ -67,7 +67,7 @@ public:
 	void UpdateBuffer(BufferHandle, const void*, usize, usize) override { Unsupported(); }
 	void DestroyBuffer(BufferHandle) override {}
 	TextureHandle CreateTexture(const TextureDesc&) override { return Unsupported<TextureHandle>(); }
-	void UpdateTexture(TextureHandle, const void*, int, int) override { Unsupported(); }
+	void UpdateTexture(TextureHandle, const void*, i32, i32) override { Unsupported(); }
 	void GenerateMips(TextureHandle) override {}
 	void DestroyTexture(TextureHandle) override {}
 	SamplerHandle CreateSampler(const SamplerDesc&) override { return Unsupported<SamplerHandle>(); }
@@ -80,14 +80,14 @@ public:
 	void DestroyFramebuffer(FramebufferHandle) override {}
 	void BeginPass(const PassDesc&) override { Unsupported(); }
 	void EndPass() override {}
-	void SetScissor(int, int, int, int) override { Unsupported(); }
+	void SetScissor(i32, i32, i32, i32) override { Unsupported(); }
 	void SetPipeline(PipelineHandle) override { Unsupported(); }
 	void SetVertexBuffer(BufferHandle, usize) override { Unsupported(); }
 	void SetIndexBuffer(BufferHandle, IndexType, usize) override { Unsupported(); }
 	void BindUniformBuffer(u32, BufferHandle, usize, usize) override { Unsupported(); }
 	void BindStorageBuffer(u32, BufferHandle, usize, usize) override { Unsupported(); }
 	void BindTexture(u32, TextureHandle, SamplerHandle) override { Unsupported(); }
-	void BindImage(u32, TextureHandle, int, bool) override { Unsupported(); }
+	void BindImage(u32, TextureHandle, i32, bool) override { Unsupported(); }
 	void Draw(u32, u32, u32) override { Unsupported(); }
 	void DrawIndexed(u32, u32, i32, u32) override { Unsupported(); }
 	void SetComputePipeline(ShaderHandle) override { Unsupported(); }

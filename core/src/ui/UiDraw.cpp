@@ -141,7 +141,7 @@ void UiRhiDrawer::Draw(ImDrawData& inData)
 	Device.UpdateBuffer(IndexBuffer, indices.data(), indexBytes);
 
 	// UI coordinates (origin top left) to clip space (y up).
-	const float sx = 2.0f / inData.DisplaySize.x, sy = 2.0f / inData.DisplaySize.y;
+	const f32 sx = 2.0f / inData.DisplaySize.x, sy = 2.0f / inData.DisplaySize.y;
 	const cr::Float4 transform(sx, -sy, -1.0f - inData.DisplayPos.x * sx, 1.0f + inData.DisplayPos.y * sy);
 	Device.UpdateBuffer(Uniforms, &transform, sizeof(transform));
 
@@ -158,10 +158,10 @@ void UiRhiDrawer::Draw(ImDrawData& inData)
 		for (const ImDrawCmd& cmd : list->CmdBuffer)
 		{
 			const ImVec2 scale = inData.FramebufferScale, origin = inData.DisplayPos;
-			const int x0 = cr::Max(int((cmd.ClipRect.x - origin.x) * scale.x), 0);
-			const int y0 = cr::Max(int((cmd.ClipRect.y - origin.y) * scale.y), 0);
-			const int x1 = cr::Min(int((cmd.ClipRect.z - origin.x) * scale.x), size.x);
-			const int y1 = cr::Min(int((cmd.ClipRect.w - origin.y) * scale.y), size.y);
+			const i32 x0 = cr::Max(i32((cmd.ClipRect.x - origin.x) * scale.x), 0);
+			const i32 y0 = cr::Max(i32((cmd.ClipRect.y - origin.y) * scale.y), 0);
+			const i32 x1 = cr::Min(i32((cmd.ClipRect.z - origin.x) * scale.x), size.x);
+			const i32 y1 = cr::Min(i32((cmd.ClipRect.w - origin.y) * scale.y), size.y);
 			if (x1 <= x0 || y1 <= y0)
 			{
 				continue;

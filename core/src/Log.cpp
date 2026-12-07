@@ -15,7 +15,7 @@ void LogMessage(LogLevel inLevel, cr::StringView inMessage)
 		inMessage.remove_suffix(1);
 	}
 	cr::LockGuard lock(mutex);
-	cr::WriteLine(inLevel >= LogLevel::eWARNING, kPREFIXES[int(inLevel)], inMessage);
+	cr::WriteLine(inLevel >= LogLevel::eWARNING, kPREFIXES[i32(inLevel)], inMessage);
 }
 
 } // namespace cr

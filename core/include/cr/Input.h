@@ -98,7 +98,7 @@ struct CR_API InputState
 	cr::StaticArray<bool, usize(MouseButton::eCOUNT)> MousePressed{}; // went down this frame
 	cr::Float2 MousePosition{0.0f};
 	cr::Float2 MouseDelta{0.0f};
-	float WheelDelta = 0.0f;
+	f32 WheelDelta = 0.0f;
 	cr::String TextInput; // characters typed this frame (UTF-8)
 	bool QuitRequested = false;
 	bool Resized = false;

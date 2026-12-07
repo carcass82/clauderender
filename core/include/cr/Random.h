@@ -31,7 +31,7 @@ public:
 	}
 
 	// Uniform in [0, 1).
-	CR_HD float NextFloat() { return float(NextUInt() >> 8) * 0x1p-24f; }
+	CR_HD f32 NextFloat() { return f32(NextUInt() >> 8) * 0x1p-24f; }
 	CR_HD cr::Float2 NextFloat2() { return {NextFloat(), NextFloat()}; }
 
 private:
@@ -43,9 +43,9 @@ private:
 // Duff et al., "Building an Orthonormal Basis, Revisited" (JCGT 2017).
 CR_HD inline void BuildOrthonormalBasis(const cr::Float3& inN, cr::Float3& outT, cr::Float3& outB)
 {
-	float sign = ::copysignf(1.0f, inN.z); // not std::: host-only in CUDA device code with MSVC
-	float a = -1.0f / (sign + inN.z);
-	float c = inN.x * inN.y * a;
+	f32 sign = ::copysignf(1.0f, inN.z); // not std::: host-only in CUDA device code with MSVC
+	f32 a = -1.0f / (sign + inN.z);
+	f32 c = inN.x * inN.y * a;
 	outT = cr::Float3(1.0f + sign * inN.x * inN.x * a, sign * c, -sign * inN.x);
 	outB = cr::Float3(c, sign + inN.y * inN.y * a, -inN.y);
 }
@@ -53,26 +53,26 @@ CR_HD inline void BuildOrthonormalBasis(const cr::Float3& inN, cr::Float3& outT,
 // Direction around +Z with pdf = cos(theta) / pi.
 CR_HD inline cr::Float3 SampleCosineHemisphere(const cr::Float2& inU)
 {
-	float r = cr::Sqrt(inU.x);
-	float phi = cr::kTWO_PI * inU.y;
+	f32 r = cr::Sqrt(inU.x);
+	f32 phi = cr::kTWO_PI * inU.y;
 	return {r * cr::Cos(phi), r * cr::Sin(phi), cr::Sqrt(cr::Max(0.0f, 1.0f - inU.x))};
 }
 
-CR_HD inline float CosineHemispherePdf(float inCosTheta)
+CR_HD inline f32 CosineHemispherePdf(f32 inCosTheta)
 {
 	return inCosTheta * cr::kONE_OVER_PI;
 }
 
 // Direction around +Z with pdf = (n + 1) / (2 pi) * cos(theta)^n (Phong lobe).
-CR_HD inline cr::Float3 SamplePhongLobe(const cr::Float2& inU, float inExponent)
+CR_HD inline cr::Float3 SamplePhongLobe(const cr::Float2& inU, f32 inExponent)
 {
-	float cosTheta = cr::Pow(inU.x, 1.0f / (inExponent + 1.0f));
-	float sinTheta = cr::Sqrt(cr::Max(0.0f, 1.0f - cosTheta * cosTheta));
-	float phi = cr::kTWO_PI * inU.y;
+	f32 cosTheta = cr::Pow(inU.x, 1.0f / (inExponent + 1.0f));
+	f32 sinTheta = cr::Sqrt(cr::Max(0.0f, 1.0f - cosTheta * cosTheta));
+	f32 phi = cr::kTWO_PI * inU.y;
 	return {sinTheta * cr::Cos(phi), sinTheta * cr::Sin(phi), cosTheta};
 }
 
-CR_HD inline float PhongLobePdf(float inCosTheta, float inExponent)
+CR_HD inline f32 PhongLobePdf(f32 inCosTheta, f32 inExponent)
 {
 	return inCosTheta <= 0.0f ? 0.0f : (inExponent + 1.0f) * cr::kONE_OVER_TWO_PI * cr::Pow(inCosTheta, inExponent);
 }

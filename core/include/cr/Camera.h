@@ -10,12 +10,12 @@ class CR_API Camera
 {
 public:
 	cr::Float3 Position{0.0f, 2.0f, 6.0f};
-	float Yaw = -90.0f;   // degrees, -90 looks down -Z
-	float Pitch = -10.0f; // degrees
-	float FovY = 60.0f;   // degrees
-	float NearPlane = 0.05f;
-	float FarPlane = 200.0f;
-	float Aspect = 16.0f / 9.0f;
+	f32 Yaw = -90.0f;   // degrees, -90 looks down -Z
+	f32 Pitch = -10.0f; // degrees
+	f32 FovY = 60.0f;   // degrees
+	f32 NearPlane = 0.05f;
+	f32 FarPlane = 200.0f;
+	f32 Aspect = 16.0f / 9.0f;
 
 	cr::Float3 Forward() const;
 	cr::Float3 Right() const;
@@ -32,10 +32,10 @@ public:
 class CR_API FlyCameraController
 {
 public:
-	float MoveSpeed = 4.0f;
-	float LookSpeed = 0.15f; // degrees per pixel
+	f32 MoveSpeed = 4.0f;
+	f32 LookSpeed = 0.15f; // degrees per pixel
 
-	void Update(Camera& inoutCamera, const InputState& inInput, float inDt);
+	void Update(Camera& inoutCamera, const InputState& inInput, f32 inDt);
 };
 
 } // namespace cr

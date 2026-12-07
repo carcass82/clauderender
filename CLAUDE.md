@@ -16,7 +16,7 @@ ctest --preset windows-release
 
 - Outputs go to `build/<preset>/bin/` (executables) and `bin/plugins/` (plugins). Note the checked-out `build/` dir may use a different generator (VS solution); prefer presets.
 - Configurations: `Debug`, `Development` (optimized + debug info, replaces `RelWithDebInfo`), `Release`.
-- Single test: `ctest --preset windows-release -R <name>`. Tests: `spirv_interpreter` (`cr_spirv_test`, in `plugins/render/sw`), the image test in `core/tests` and `wrapper_containment` (`cmake/CheckWrappers.cmake`).
+- Single test: `ctest --preset windows-release -R <name>`. Tests: `spirv_interpreter` (`cr_spirv_test`, in `plugins/render/sw`), the image test in `core/tests` and `wrapper_containment` (`cmake/CheckWrappers.cmake`: wrappers and short number types).
 - Pass `--noui` when comparing screenshots across kernels or commits: the UI panel is captured otherwise.
 - Run: `cr_viewer --scene assets/scenes/cornell.json --render <gl|vk|sw|dx11|dx12|pt|cuda|vkpt|dx12pt> [--window sdl3|glfw] [--frames N --screenshot out.png]`. `--list-plugins` and `--help` list options.
 - Plugins are toggled with `CR_BUILD_*` CMake options (autodetected from installed libs); the configure step prints which are enabled. Use `-DCR_BUILD_RENDER_CUDA=OFF` without a CUDA toolkit.
@@ -39,16 +39,16 @@ Applies to all new and edited code. `.clang-tidy` enforces the naming rules (`re
 
 - **PascalCase** for types, functions, methods, member variables (no `m_` prefix), global variables, template parameters: `Camera`, `LoadScene`, `FrameCount`. Namespaces stay lowercase (`cr`). Macros stay `UPPER_SNAKE`.
 - **Parameters** are PascalCase with a direction prefix: `in` for values and `const` references read by the function, `out` for parameters it only writes, `inout` for parameters it reads and writes: `void Resize(u32 inWidth, Image& outResult)`. This way a member `Width` never clashes with its parameter. `.clang-tidy` enforces `in`; `out`/`inout` (non-const reference or pointer parameters that are written through) are chosen by hand. A pointer or reference used only as a handle to call methods on (`IWindow& inWindow`) is `in`.
-- **camelCase** for local variables only, so a local is recognisable at a glance: `int pixelCount = 0;`.
-- **Constants**: `k` prefix and fully uppercase name, words separated by underscores: `constexpr int kMAX_BOUNCES = 64;`. Applies to `constexpr`, `static const`, global and class constants; a plain `const` local or parameter is not a named constant and stays camelCase/PascalCase.
+- **camelCase** for local variables only, so a local is recognisable at a glance: `i32 pixelCount = 0;`.
+- **Constants**: `k` prefix and fully uppercase name, words separated by underscores: `constexpr i32 kMAX_BOUNCES = 64;`. Applies to `constexpr`, `static const`, global and class constants; a plain `const` local or parameter is not a named constant and stays camelCase/PascalCase.
 - **Enums**: always `enum class`, never plain `enum`. Values have an `e` prefix and an uppercase name: `enum class LightType { eDIRECTIONAL, ePOINT };`. Bit flags are an `enum class` with `operator|` and a `Has...` helper (`TextureUsage`, `HasUsage`); plain index/slot numbers are `static constexpr u32 kFRAME_SLOT = 0;`.
 - **Name clashes**: a data member never shares a name with a method, a nested type or a type it uses (`Present Present;`, `u32 Width` next to `Width()` do not compile). Rename the *data member* to a distinct noun (`PresentGl`, `BaseWidth`, `SceneRef`) and keep the public accessor name stable.
-- **Short types**: use `u8 u16 u32 u64`, `i8 i16 i32 i64`, `f32 f64`, `usize isize` (`core/include/cr/Types.h`) instead of `uint8_t`, `int32_t`, `size_t`, ... in new code. Plain `int`/`float`/`bool` stay fine where the width does not matter. External API structs (Vulkan, D3D, SDL) keep their own types.
+- **Short types**: every number uses `u8 u16 u32 u64`, `i8 i16 i32 i64`, `f32 f64`, `usize isize` (`core/include/cr/Types.h`), never `int`, `float`, `double`, `unsigned`, `uint32_t`, `size_t`, ... (checked by `wrapper_containment`). Exceptions: `int main(int argc, char** argv)`, shader source (files and embedded strings), and types an external API names itself (`GLint`, `UINT`, CUDA's `float3`). `bool` and `char` are used as they are.
 - **No direct glm or STL**: use the wrappers in `core/include/cr/base/` (`cr::Float3`, `cr::Array`, `cr::String`, `cr::Min`, `cr::FormatString`, ...), always written `cr::X`. Only those headers (plus `cr/Types.h` and `cr/HostDevice.h`) may name `std::`/`glm::` or include their headers; the `wrapper_containment` test checks it. Add a wrapper when something is missing. They are aliases and forwards, so member names (`push_back`, `.x`) are those of the wrapped types. CUDA-compiled headers include only `MathTypes.h`, `Math.h` and `Containers.h` from there.
 - **Layout**: tabs for indentation (width 4), spaces to align the continuation of a split statement:
   ```cpp
-  	int ALongFunctionNameWithALotOfParameters(int inParam1,
-  	                                          int inParam2)
+  	i32 ALongFunctionNameWithALotOfParameters(i32 inParam1,
+  	                                          i32 inParam2)
   ```
 - **Line length**: 150 columns is the hard limit in `.clang-format`; 80 is a guideline only. If a statement fits in the limit, do not split it just to stay near 80.
 - Braces on their own line (Allman), always braced `if`/`for`/`while` bodies.

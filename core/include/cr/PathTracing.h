@@ -24,8 +24,8 @@
 namespace cr
 {
 
-inline constexpr int kPT_MAX_BOUNCES = 64;
-inline constexpr int kPT_ROULETTE_START = 3;
+inline constexpr i32 kPT_MAX_BOUNCES = 64;
+inline constexpr i32 kPT_ROULETTE_START = 3;
 
 // Per-triangle shading data, indexed like the BVH input.
 struct PtTriangle
@@ -33,7 +33,7 @@ struct PtTriangle
 	cr::Float3 N0, N1, N2; // world-space vertex normals
 	cr::Float2 Uv0, Uv1, Uv2;
 	cr::Float3 GeometricNormal;
-	int Material = 0;
+	i32 Material = 0;
 };
 
 // Material converted for path tracing (linear, energy conserving).
@@ -42,20 +42,20 @@ struct PtMaterial
 	cr::Float3 Diffuse{0.0f};
 	cr::Float3 Specular{0.0f};
 	cr::Float3 Emissive{0.0f};
-	float Shininess = 1.0f;
-	float DiffuseProbability = 1.0f; // chance of sampling the diffuse lobe
-	int DiffuseTexture = -1;
-	float Opacity = 1.0f;
-	bool Blend = false;        // partly see-through (opacity x texture alpha), else cut-out below 0.5
-	float Transmission = 0.0f; // chance of the glass (smooth dielectric) event
-	float Ior = 1.5f;
+	f32 Shininess = 1.0f;
+	f32 DiffuseProbability = 1.0f; // chance of sampling the diffuse lobe
+	i32 DiffuseTexture = -1;
+	f32 Opacity = 1.0f;
+	bool Blend = false;      // partly see-through (opacity x texture alpha), else cut-out below 0.5
+	f32 Transmission = 0.0f; // chance of the glass (smooth dielectric) event
+	f32 Ior = 1.5f;
 	cr::Float3 Tint{1.0f}; // glass colour: the unscaled diffuse
 };
 
 // RGBA8 sRGB texels, rows as in cr::Image.
 struct PtTexture
 {
-	int Width = 0, Height = 0;
+	i32 Width = 0, Height = 0;
 	const u8* Rgba = nullptr;
 };
 
@@ -68,32 +68,32 @@ struct PtSceneView
 	const Light* Lights = nullptr;
 	u32 LightCount = 0;
 	const PtTexture* Textures = nullptr;     // indexed like Scene::images
-	const float* SrgbToLinear = nullptr;     // 256 entries
+	const f32* SrgbToLinear = nullptr;       // 256 entries
 	cr::Float3 Background{0.0f};             // environment radiance
-	float Epsilon = 1e-4f;                   // ray offset, scaled to the scene size
+	f32 Epsilon = 1e-4f;                     // ray offset, scaled to the scene size
 	bool HasTranslucent = false;             // shadow rays must look through blended surfaces
 	const cr::Float3* Environment = nullptr; // cube map replacing `background` (cr/CubeMap.h)
-	int EnvironmentSize = 0;
-	float Exposure = 1.0f;
-	float InvGamma = 1.0f / 2.2f;
-	const float* EnvironmentCdf = nullptr; // importance sampling (cr/EnvironmentSampling.h)
-	int EnvironmentRes = 0;
+	i32 EnvironmentSize = 0;
+	f32 Exposure = 1.0f;
+	f32 InvGamma = 1.0f / 2.2f;
+	const f32* EnvironmentCdf = nullptr; // importance sampling (cr/EnvironmentSampling.h)
+	i32 EnvironmentRes = 0;
 };
 
 // Camera rays and image size for one accumulation run.
 struct PtView
 {
 	cr::Float3 Position{0.0f}, Forward{0.0f}, Right{0.0f}, Up{0.0f};
-	int Width = 0, Height = 0;
+	i32 Width = 0, Height = 0;
 	bool operator==(const PtView&) const = default;
 };
 
-CR_HD inline float PtLuminance(const cr::Float3& inC)
+CR_HD inline f32 PtLuminance(const cr::Float3& inC)
 {
 	return cr::Dot(inC, cr::Float3(0.2126f, 0.7152f, 0.0722f));
 }
 
-CR_HD inline float PtMaxComponent(const cr::Float3& inC)
+CR_HD inline f32 PtMaxComponent(const cr::Float3& inC)
 {
 	return cr::Max(inC.x, cr::Max(inC.y, inC.z));
 }
@@ -104,44 +104,44 @@ CR_HD inline cr::Float3 PtSky(const PtSceneView& inScene, const cr::Float3& inDi
 	{
 		return inScene.Background;
 	}
-	const int size = inScene.EnvironmentSize;
+	const i32 size = inScene.EnvironmentSize;
 	return SampleCubeBilinear<cr::Float3>(CubeFromWorld(inDirection),
 	                                      size,
-	                                      [&](int inFace, int inX, int inY)
+	                                      [&](i32 inFace, i32 inX, i32 inY)
 	                                      { return inScene.Environment[(usize(inFace) * size + inY) * size + inX]; });
 }
 
 // Same tone map + gamma as shaders/glsl/forward.frag, so kernels can be compared.
-CR_HD inline u32 PtToPixel(cr::Float3 inC, float inExposure, float inInvGamma)
+CR_HD inline u32 PtToPixel(cr::Float3 inC, f32 inExposure, f32 inInvGamma)
 {
 	inC *= inExposure;
 	inC = inC / (1.0f + inC);
 	inC = cr::Pow(inC, cr::Float3(inInvGamma));
-	auto byte = [](float inV) { return u32(cr::Clamp(inV, 0.0f, 1.0f) * 255.0f + 0.5f); };
+	auto byte = [](f32 inV) { return u32(cr::Clamp(inV, 0.0f, 1.0f) * 255.0f + 0.5f); };
 	return byte(inC.r) | (byte(inC.g) << 8) | (byte(inC.b) << 16) | 0xff000000u; // RGBA8 in memory
 }
 
 // Point light falloff, identical to forward.frag.
-CR_HD inline float PtPointAttenuation(float inDist, float inRange)
+CR_HD inline f32 PtPointAttenuation(f32 inDist, f32 inRange)
 {
-	float window = cr::Clamp(1.0f - cr::Pow(inDist / inRange, 4.0f), 0.0f, 1.0f);
+	f32 window = cr::Clamp(1.0f - cr::Pow(inDist / inRange, 4.0f), 0.0f, 1.0f);
 	return window * window / (inDist * inDist + 1.0f);
 }
 
 // Bilinear filtering with repeat wrapping, colour converted from sRGB, alpha linear.
 CR_HD inline cr::Float4 PtSampleTexture(const PtSceneView& inScene, const PtTexture& inImage, cr::Float2 inUv)
 {
-	float x = inUv.x * inImage.Width - 0.5f, y = inUv.y * inImage.Height - 0.5f;
-	float fx = cr::Floor(x), fy = cr::Floor(y);
-	float tx = x - fx, ty = y - fy;
-	auto texel = [&](int inIx, int inIy)
+	f32 x = inUv.x * inImage.Width - 0.5f, y = inUv.y * inImage.Height - 0.5f;
+	f32 fx = cr::Floor(x), fy = cr::Floor(y);
+	f32 tx = x - fx, ty = y - fy;
+	auto texel = [&](i32 inIx, i32 inIy)
 	{
 		inIx = ((inIx % inImage.Width) + inImage.Width) % inImage.Width;
 		inIy = ((inIy % inImage.Height) + inImage.Height) % inImage.Height;
 		const u8* p = &inImage.Rgba[(usize(inIy) * inImage.Width + inIx) * 4];
 		return cr::Float4(inScene.SrgbToLinear[p[0]], inScene.SrgbToLinear[p[1]], inScene.SrgbToLinear[p[2]], p[3] / 255.0f);
 	};
-	int ix = int(fx), iy = int(fy);
+	i32 ix = i32(fx), iy = i32(fy);
 	return cr::Mix(cr::Mix(texel(ix, iy), texel(ix + 1, iy), tx), cr::Mix(texel(ix, iy + 1), texel(ix + 1, iy + 1), tx), ty);
 }
 
@@ -152,7 +152,7 @@ CR_HD inline cr::Float3 PtEval(const PtMaterial& inM, const cr::Float3& inAlbedo
 	if (inM.DiffuseProbability < 1.0f)
 	{
 		cr::Float3 r = cr::Reflect(-inWo, inN);
-		float cosR = cr::Dot(r, inWi);
+		f32 cosR = cr::Dot(r, inWi);
 		if (cosR > 0.0f)
 		{
 			f += inM.Specular * (inM.Shininess + 2.0f) * cr::kONE_OVER_TWO_PI * cr::Pow(cosR, inM.Shininess);
@@ -162,9 +162,9 @@ CR_HD inline cr::Float3 PtEval(const PtMaterial& inM, const cr::Float3& inAlbedo
 }
 
 // Pdf of the lobe mixture used for sampling (one-sample estimator over both lobes: unbiased).
-CR_HD inline float PtPdf(const PtMaterial& inM, const cr::Float3& inN, const cr::Float3& inWo, const cr::Float3& inWi)
+CR_HD inline f32 PtPdf(const PtMaterial& inM, const cr::Float3& inN, const cr::Float3& inWo, const cr::Float3& inWi)
 {
-	float pdf = inM.DiffuseProbability * CosineHemispherePdf(cr::Max(cr::Dot(inN, inWi), 0.0f));
+	f32 pdf = inM.DiffuseProbability * CosineHemispherePdf(cr::Max(cr::Dot(inN, inWi), 0.0f));
 	if (inM.DiffuseProbability < 1.0f)
 	{
 		pdf += (1.0f - inM.DiffuseProbability) * PhongLobePdf(cr::Dot(cr::Reflect(-inWo, inN), inWi), inM.Shininess);
@@ -173,7 +173,7 @@ CR_HD inline float PtPdf(const PtMaterial& inM, const cr::Float3& inN, const cr:
 }
 
 // Surface alpha: material opacity x diffuse texture alpha.
-CR_HD inline float PtAlpha(const PtSceneView& inScene, const PtMaterial& inMat, cr::Float2 inUv)
+CR_HD inline f32 PtAlpha(const PtSceneView& inScene, const PtMaterial& inMat, cr::Float2 inUv)
 {
 	return inMat.DiffuseTexture >= 0 ? inMat.Opacity * PtSampleTexture(inScene, inScene.Textures[inMat.DiffuseTexture], inUv).a : inMat.Opacity;
 }
@@ -181,10 +181,10 @@ CR_HD inline float PtAlpha(const PtSceneView& inScene, const PtMaterial& inMat, 
 // Fraction of light reaching the end of a shadow ray when the scene has blended surfaces: they let
 // (1 - alpha) through. Opaque, cut-out and glass surfaces block (glass is a delta lobe: its light
 // arrives as caustics, found by BSDF sampling).
-CR_HD inline float PtShadowVisibility(const PtSceneView& inScene, Ray inRay)
+CR_HD inline f32 PtShadowVisibility(const PtSceneView& inScene, Ray inRay)
 {
-	float visibility = 1.0f;
-	for (int i = 0; i < 16 && visibility > 0.0f; ++i)
+	f32 visibility = 1.0f;
+	for (i32 i = 0; i < 16 && visibility > 0.0f; ++i)
 	{
 		Hit hit;
 		if (!TraverseBvh<false>(inScene.Bvh, inRay, hit))
@@ -197,7 +197,7 @@ CR_HD inline float PtShadowVisibility(const PtSceneView& inScene, Ray inRay)
 		{
 			return 0.0f;
 		}
-		float w = 1.0f - hit.U - hit.V;
+		f32 w = 1.0f - hit.U - hit.V;
 		visibility *= 1.0f - cr::Clamp(PtAlpha(inScene, mat, tri.Uv0 * w + tri.Uv1 * hit.U + tri.Uv2 * hit.V), 0.0f, 1.0f);
 		inRay.Origin += inRay.Direction * (hit.T + inScene.Epsilon);
 		inRay.TMax -= hit.T + inScene.Epsilon;
@@ -210,9 +210,9 @@ CR_HD inline float PtShadowVisibility(const PtSceneView& inScene, Ray inRay)
 }
 
 // MIS weight of the strategy with density a against the one with density b (power heuristic).
-CR_HD inline float PtMisWeight(float inA, float inB)
+CR_HD inline f32 PtMisWeight(f32 inA, f32 inB)
 {
-	const float r = inB / inA;
+	const f32 r = inB / inA;
 	return 1.0f / (1.0f + r * r);
 }
 
@@ -223,25 +223,25 @@ CR_HD inline bool PtSampleDielectric(const PtMaterial& inMat,
                                      const cr::Float3& inN,
                                      const cr::Float3& inNg,
                                      const cr::Float3& inWo,
-                                     float inU,
+                                     f32 inU,
                                      cr::Float3& outWi,
                                      bool& outRefracted)
 {
-	const float eta = inEntering ? 1.0f / inMat.Ior : inMat.Ior; // n1 / n2
-	const float cosI = cr::Min(cr::Dot(inN, inWo), 1.0f);
-	const float sin2T = eta * eta * (1.0f - cosI * cosI);
-	float fresnel = 1.0f; // total internal reflection
-	float cosT = 0.0f;
+	const f32 eta = inEntering ? 1.0f / inMat.Ior : inMat.Ior; // n1 / n2
+	const f32 cosI = cr::Min(cr::Dot(inN, inWo), 1.0f);
+	const f32 sin2T = eta * eta * (1.0f - cosI * cosI);
+	f32 fresnel = 1.0f; // total internal reflection
+	f32 cosT = 0.0f;
 	if (sin2T < 1.0f)
 	{
 		cosT = cr::Sqrt(1.0f - sin2T);
-		const float rs = (eta * cosI - cosT) / (eta * cosI + cosT);
-		const float rp = (cosI - eta * cosT) / (cosI + eta * cosT);
+		const f32 rs = (eta * cosI - cosT) / (eta * cosI + cosT);
+		const f32 rp = (cosI - eta * cosT) / (cosI + eta * cosT);
 		fresnel = 0.5f * (rs * rs + rp * rp);
 	}
 	outRefracted = inU >= fresnel;
 	outWi = outRefracted ? cr::Normalize(-inWo * eta + inN * (eta * cosI - cosT)) : cr::Reflect(-inWo, inN);
-	const float side = cr::Dot(inNg, outWi);
+	const f32 side = cr::Dot(inNg, outWi);
 	return outRefracted ? side < 0.0f : side > 0.0f;
 }
 
@@ -252,9 +252,9 @@ CR_HD inline cr::Float3 PtTracePath(const PtSceneView& inScene, Ray inRay, Pcg32
 	cr::Float3 throughput(1.0f);
 	// BSDF pdf of the current ray, for the MIS weight of an escape. 0: the environment was not sampled
 	// for it (camera ray, glass), so the escape counts fully.
-	float bsdfPdf = 0.0f;
+	f32 bsdfPdf = 0.0f;
 
-	for (int bounce = 0; bounce < kPT_MAX_BOUNCES; ++bounce)
+	for (i32 bounce = 0; bounce < kPT_MAX_BOUNCES; ++bounce)
 	{
 		Hit hit;
 		if (!TraverseBvh<false>(inScene.Bvh, inRay, hit))
@@ -271,10 +271,10 @@ CR_HD inline cr::Float3 PtTracePath(const PtSceneView& inScene, Ray inRay, Pcg32
 		const PtTriangle& tri = inScene.Triangles[hit.Triangle];
 		const PtMaterial& mat = inScene.Materials[tri.Material];
 		cr::Float3 position = inRay.Origin + inRay.Direction * hit.T;
-		float w = 1.0f - hit.U - hit.V;
+		f32 w = 1.0f - hit.U - hit.V;
 		cr::Float2 uv = tri.Uv0 * w + tri.Uv1 * hit.U + tri.Uv2 * hit.V;
 		cr::Float3 albedo = mat.Diffuse;
-		float alpha = mat.Opacity;
+		f32 alpha = mat.Opacity;
 		if (mat.DiffuseTexture >= 0)
 		{
 			cr::Float4 texel = PtSampleTexture(inScene, inScene.Textures[mat.DiffuseTexture], uv);
@@ -328,14 +328,14 @@ CR_HD inline cr::Float3 PtTracePath(const PtSceneView& inScene, Ray inRay, Pcg32
 			}
 			if (bounce >= kPT_ROULETTE_START)
 			{
-				float survive = cr::Min(PtMaxComponent(throughput), 0.95f);
+				f32 survive = cr::Min(PtMaxComponent(throughput), 0.95f);
 				if (inoutRng.NextFloat() >= survive)
 				{
 					break;
 				}
 				throughput /= survive;
 			}
-			inRay = {origin, wi, 0.0f, cr::Infinity<float>()};
+			inRay = {origin, wi, 0.0f, cr::Infinity<f32>()};
 			bsdfPdf = 0.0f;
 			continue;
 		}
@@ -346,7 +346,7 @@ CR_HD inline cr::Float3 PtTracePath(const PtSceneView& inScene, Ray inRay, Pcg32
 			const Light& light = inScene.Lights[l];
 			cr::Float3 wi;
 			cr::Float3 li = light.Color * light.Intensity;
-			Ray shadow{origin, {}, 0.0f, cr::Infinity<float>()};
+			Ray shadow{origin, {}, 0.0f, cr::Infinity<f32>()};
 			if (light.Type == LightType::eDIRECTIONAL)
 			{
 				wi = -cr::Normalize(light.Direction);
@@ -354,12 +354,12 @@ CR_HD inline cr::Float3 PtTracePath(const PtSceneView& inScene, Ray inRay, Pcg32
 			else
 			{
 				cr::Float3 toLight = light.Position - origin;
-				float dist = cr::Length(toLight);
+				f32 dist = cr::Length(toLight);
 				wi = toLight / dist;
 				li *= PtPointAttenuation(dist, light.Range);
 				shadow.TMax = dist;
 			}
-			float cosTheta = cr::Dot(n, wi);
+			f32 cosTheta = cr::Dot(n, wi);
 			if (cosTheta <= 0.0f || cr::Dot(ng, wi) <= 0.0f || PtMaxComponent(li) <= 0.0f)
 			{
 				continue;
@@ -390,18 +390,18 @@ CR_HD inline cr::Float3 PtTracePath(const PtSceneView& inScene, Ray inRay, Pcg32
 		// Next-event estimation for the environment.
 		if (inScene.EnvironmentCdf)
 		{
-			const float u0 = inoutRng.NextFloat();
+			const f32 u0 = inoutRng.NextFloat();
 			const cr::Float2 u = inoutRng.NextFloat2();
-			float lightPdf = 0.0f;
+			f32 lightPdf = 0.0f;
 			const cr::Float3 wi = SampleEnvironment(inScene.EnvironmentCdf, inScene.EnvironmentRes, u0, u.x, u.y, lightPdf);
-			const float cosTheta = cr::Dot(n, wi);
+			const f32 cosTheta = cr::Dot(n, wi);
 			if (lightPdf > 0.0f && cosTheta > 0.0f && cr::Dot(ng, wi) > 0.0f)
 			{
 				// shortcut: shadow rays are blocked by cut-out (opacity < 0.5) and blended glass
 				// surfaces that path rays can pass, so sky light behind them comes out too dark; give
 				// this ray its own visibility rule if a scene needs it.
-				const Ray shadow{origin, wi, 0.0f, cr::Infinity<float>()};
-				float visibility = 0.0f;
+				const Ray shadow{origin, wi, 0.0f, cr::Infinity<f32>()};
+				f32 visibility = 0.0f;
 				if (inScene.HasTranslucent)
 				{
 					visibility = PtShadowVisibility(inScene, shadow);
@@ -413,7 +413,7 @@ CR_HD inline cr::Float3 PtTracePath(const PtSceneView& inScene, Ray inRay, Pcg32
 				}
 				if (visibility > 0.0f)
 				{
-					const float weight = PtMisWeight(lightPdf, PtPdf(mat, n, wo, wi));
+					const f32 weight = PtMisWeight(lightPdf, PtPdf(mat, n, wo, wi));
 					radiance += throughput * PtEval(mat, albedo, n, wo, wi) * PtSky(inScene, wi) * (visibility * cosTheta * weight / lightPdf);
 				}
 			}
@@ -426,12 +426,12 @@ CR_HD inline cr::Float3 PtTracePath(const PtSceneView& inScene, Ray inRay, Pcg32
 		cr::Float3 t, b;
 		BuildOrthonormalBasis(axis, t, b);
 		cr::Float3 wi = cr::Normalize(t * local.x + b * local.y + axis * local.z);
-		float cosTheta = cr::Dot(n, wi);
+		f32 cosTheta = cr::Dot(n, wi);
 		if (cosTheta <= 0.0f || cr::Dot(ng, wi) <= 0.0f)
 		{
 			break; // below the surface: zero contribution
 		}
-		float pdf = PtPdf(mat, n, wo, wi);
+		f32 pdf = PtPdf(mat, n, wo, wi);
 		if (pdf <= 0.0f)
 		{
 			break;
@@ -445,7 +445,7 @@ CR_HD inline cr::Float3 PtTracePath(const PtSceneView& inScene, Ray inRay, Pcg32
 		// Russian roulette: kill low-throughput paths, boost survivors to stay unbiased.
 		if (bounce >= kPT_ROULETTE_START)
 		{
-			float survive = cr::Min(PtMaxComponent(throughput), 0.95f);
+			f32 survive = cr::Min(PtMaxComponent(throughput), 0.95f);
 			if (inoutRng.NextFloat() >= survive)
 			{
 				break;
@@ -453,13 +453,13 @@ CR_HD inline cr::Float3 PtTracePath(const PtSceneView& inScene, Ray inRay, Pcg32
 			throughput /= survive;
 		}
 		bsdfPdf = pdf;
-		inRay = {origin, wi, 0.0f, cr::Infinity<float>()};
+		inRay = {origin, wi, 0.0f, cr::Infinity<f32>()};
 	}
 	return radiance;
 }
 
 // Adds sample number `sampleIndex` of pixel (x, y) to `accum` and returns the tone-mapped average.
-CR_HD inline u32 PtShadePixel(const PtSceneView& inScene, const PtView& inView, int inX, int inY, u32 inSampleIndex, cr::Float3& inoutAccum)
+CR_HD inline u32 PtShadePixel(const PtSceneView& inScene, const PtView& inView, i32 inX, i32 inY, u32 inSampleIndex, cr::Float3& inoutAccum)
 {
 	const auto pixel = u32(inY * inView.Width + inX);
 	Pcg32 rng(pixel, inSampleIndex); // one stream per (pixel, sample): deterministic
@@ -474,7 +474,7 @@ CR_HD inline u32 PtShadePixel(const PtSceneView& inScene, const PtView& inView, 
 	{
 		inoutAccum += l;
 	}
-	return PtToPixel(inoutAccum * (1.0f / float(inSampleIndex + 1)), inScene.Exposure, inScene.InvGamma);
+	return PtToPixel(inoutAccum * (1.0f / f32(inSampleIndex + 1)), inScene.Exposure, inScene.InvGamma);
 }
 
 } // namespace cr

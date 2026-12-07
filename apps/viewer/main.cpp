@@ -51,7 +51,7 @@ protected:
 		Renderer->SetScene(scene);
 
 		cr::Bounds bounds = scene.ComputeBounds();
-		float radius = bounds.IsValid() ? cr::Length(bounds.Extent()) * 0.5f : 5.0f;
+		f32 radius = bounds.IsValid() ? cr::Length(bounds.Extent()) * 0.5f : 5.0f;
 		Camera.FarPlane = cr::Max(200.0f, radius * 4.0f);
 		Controller.MoveSpeed = cr::Max(1.0f, radius * 0.3f);
 		if (scene.Camera)
@@ -69,15 +69,15 @@ protected:
 		return true;
 	}
 
-	void OnResize(int inWidth, int inHeight) override
+	void OnResize(i32 inWidth, i32 inHeight) override
 	{
 		if (inHeight > 0)
 		{
-			Camera.Aspect = float(inWidth) / float(inHeight);
+			Camera.Aspect = f32(inWidth) / f32(inHeight);
 		}
 	}
 
-	void OnUpdate(float inDt) override
+	void OnUpdate(f32 inDt) override
 	{
 		Controller.Update(Camera, Input(), inDt);
 		auto* forward = dynamic_cast<cr::ForwardRenderer*>(Renderer.get());
@@ -123,7 +123,7 @@ private:
 	static cr::String GroupDigits(u64 inValue)
 	{
 		cr::String text = cr::ToString(inValue);
-		for (int i = int(text.size()) - 3; i > 0; i -= 3)
+		for (i32 i = i32(text.size()) - 3; i > 0; i -= 3)
 		{
 			text.insert(usize(i), 1, ',');
 		}

@@ -17,7 +17,7 @@ struct DeviceOptions
 {
 	bool Debug = false; // --debug: debug context / validation layers
 	bool Vsync = true;  // --novsync turns it off
-	int GpuIndex = -1;  // --gpu <n>: physical device index, -1 = kernel's choice
+	i32 GpuIndex = -1;  // --gpu <n>: physical device index, -1 = kernel's choice
 };
 
 struct CpuFramebuffer; // cr/RendererOnlyDevice.h
@@ -48,7 +48,7 @@ public:
 
 	virtual TextureHandle CreateTexture(const TextureDesc& inDesc) = 0;
 	// Uploads one mip level of one layer. Data is tightly packed in the texture format.
-	virtual void UpdateTexture(TextureHandle inTexture, const void* inData, int inMip = 0, int inLayer = 0) = 0;
+	virtual void UpdateTexture(TextureHandle inTexture, const void* inData, i32 inMip = 0, i32 inLayer = 0) = 0;
 	virtual void GenerateMips(TextureHandle inTexture) = 0;
 	virtual void DestroyTexture(TextureHandle inTexture) = 0;
 
@@ -72,14 +72,14 @@ public:
 	virtual void BeginPass(const PassDesc& inPass) = 0;
 	virtual void EndPass() = 0;
 	// Limits drawing to a rectangle (origin bottom left, like Viewport) until the pass ends.
-	virtual void SetScissor(int inX, int inY, int inWidth, int inHeight) = 0;
+	virtual void SetScissor(i32 inX, i32 inY, i32 inWidth, i32 inHeight) = 0;
 
 	// --- GPU timing ---
 	// Measure the GPU work submitted between the two calls (once per frame, outside any pass).
 	virtual void BeginGpuTimer() {}
 	virtual void EndGpuTimer() {}
 	// The latest result in ms, a few frames old; negative when there is none (no GPU, no support).
-	virtual float GpuTimeMs() const { return -1.0f; }
+	virtual f32 GpuTimeMs() const { return -1.0f; }
 
 	// --- Commands (inside a pass, except Dispatch) ---
 	virtual void SetPipeline(PipelineHandle inPipeline) = 0;
@@ -88,7 +88,7 @@ public:
 	virtual void BindUniformBuffer(u32 inSlot, BufferHandle inBuffer, usize inOffset = 0, usize inSize = 0) = 0;
 	virtual void BindStorageBuffer(u32 inSlot, BufferHandle inBuffer, usize inOffset = 0, usize inSize = 0) = 0;
 	virtual void BindTexture(u32 inSlot, TextureHandle inTexture, SamplerHandle inSampler) = 0;
-	virtual void BindImage(u32 inSlot, TextureHandle inTexture, int inMip = 0, bool inWrite = true) = 0;
+	virtual void BindImage(u32 inSlot, TextureHandle inTexture, i32 inMip = 0, bool inWrite = true) = 0;
 
 	virtual void Draw(u32 inVertexCount, u32 inFirstVertex = 0, u32 inInstanceCount = 1) = 0;
 	virtual void DrawIndexed(u32 inIndexCount, u32 inFirstIndex = 0, i32 inBaseVertex = 0, u32 inInstanceCount = 1) = 0;
@@ -99,7 +99,7 @@ public:
 	virtual void Barrier() = 0;
 
 	// Reads the last rendered back buffer as RGBA8, top row first.
-	virtual bool ReadBackbuffer(cr::Array<u8>& outRgba, int& outWidth, int& outHeight) = 0;
+	virtual bool ReadBackbuffer(cr::Array<u8>& outRgba, i32& outWidth, i32& outHeight) = 0;
 };
 
 } // namespace cr

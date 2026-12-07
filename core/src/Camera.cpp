@@ -9,7 +9,7 @@ namespace cr
 
 cr::Float3 Camera::Forward() const
 {
-	float y = cr::Radians(Yaw), p = cr::Radians(Pitch);
+	f32 y = cr::Radians(Yaw), p = cr::Radians(Pitch);
 	return cr::Normalize(cr::Float3(cr::Cos(y) * cr::Cos(p), cr::Sin(p), cr::Sin(y) * cr::Cos(p)));
 }
 
@@ -37,7 +37,7 @@ void Camera::LookAt(const cr::Float3& inTarget)
 
 void Camera::RayBasis(cr::Float3& outForward, cr::Float3& outRight, cr::Float3& outUp) const
 {
-	float tanHalf = cr::Tan(cr::Radians(FovY) * 0.5f);
+	f32 tanHalf = cr::Tan(cr::Radians(FovY) * 0.5f);
 	outForward = Forward();
 	outRight = Right() * tanHalf * Aspect;
 	outUp = cr::Cross(Right(), outForward) * tanHalf;
@@ -50,7 +50,7 @@ cr::Float3 Camera::RayDirection(const cr::Float2& inNdc) const
 	return cr::Normalize(f + inNdc.x * r + inNdc.y * u);
 }
 
-void FlyCameraController::Update(Camera& inoutCamera, const InputState& inInput, float inDt)
+void FlyCameraController::Update(Camera& inoutCamera, const InputState& inInput, f32 inDt)
 {
 	if (inInput.IsDown(MouseButton::eRIGHT))
 	{
@@ -85,7 +85,7 @@ void FlyCameraController::Update(Camera& inoutCamera, const InputState& inInput,
 	}
 	if (cr::Dot(move, move) > 0.0f)
 	{
-		float speed = MoveSpeed * (inInput.IsDown(Key::eLEFT_SHIFT) ? 4.0f : 1.0f);
+		f32 speed = MoveSpeed * (inInput.IsDown(Key::eLEFT_SHIFT) ? 4.0f : 1.0f);
 		inoutCamera.Position += cr::Normalize(move) * speed * inDt;
 	}
 }

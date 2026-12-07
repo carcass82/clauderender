@@ -41,8 +41,8 @@ struct GLPipeline
 struct GLFramebuffer
 {
 	GLuint Id = 0;
-	int Width = 0;
-	int Height = 0;
+	i32 Width = 0;
+	i32 Height = 0;
 };
 
 struct FormatInfo
@@ -88,19 +88,19 @@ FormatInfo ToGL(PixelFormat inF)
 GLenum ToGL(CompareOp inOp)
 {
 	constexpr GLenum kTABLE[] = {GL_NEVER, GL_LESS, GL_LEQUAL, GL_EQUAL, GL_GEQUAL, GL_GREATER, GL_NOTEQUAL, GL_ALWAYS};
-	return kTABLE[int(inOp)];
+	return kTABLE[i32(inOp)];
 }
 
 GLenum ToGL(AddressMode inMode)
 {
 	constexpr GLenum kTABLE[] = {GL_REPEAT, GL_CLAMP_TO_EDGE, GL_CLAMP_TO_BORDER, GL_MIRRORED_REPEAT};
-	return kTABLE[int(inMode)];
+	return kTABLE[i32(inMode)];
 }
 
 GLenum ToGL(PrimitiveType inP)
 {
 	constexpr GLenum kTABLE[] = {GL_TRIANGLES, GL_LINES, GL_POINTS};
-	return kTABLE[int(inP)];
+	return kTABLE[i32(inP)];
 }
 
 void SetLabel(GLenum inType, GLuint inId, const cr::String& inName)
@@ -259,7 +259,7 @@ public:
 		tex.Desc.Data = nullptr;
 		if (tex.Desc.MipLevels <= 0)
 		{
-			tex.Desc.MipLevels = int(cr::BitWidth(unsigned(cr::Max(inDesc.Width, inDesc.Height))));
+			tex.Desc.MipLevels = i32(cr::BitWidth(u32(cr::Max(inDesc.Width, inDesc.Height))));
 		}
 		tex.Target = inDesc.Type == TextureType::eCUBE           ? GL_TEXTURE_CUBE_MAP
 		             : inDesc.Type == TextureType::eTEX2_D_ARRAY ? GL_TEXTURE_2D_ARRAY
@@ -284,7 +284,7 @@ public:
 		return handle;
 	}
 
-	void UpdateTexture(TextureHandle inHandle, const void* inData, int inMip, int inLayer) override
+	void UpdateTexture(TextureHandle inHandle, const void* inData, i32 inMip, i32 inLayer) override
 	{
 		GLTexture* tex = Textures.Get(inHandle.Id);
 		if (!tex)
@@ -292,8 +292,8 @@ public:
 			return;
 		}
 		FormatInfo f = ToGL(tex->Desc.Format);
-		int w = cr::Max(1, tex->Desc.Width >> inMip);
-		int h = cr::Max(1, tex->Desc.Height >> inMip);
+		i32 w = cr::Max(1, tex->Desc.Width >> inMip);
+		i32 h = cr::Max(1, tex->Desc.Height >> inMip);
 		if (tex->Target == GL_TEXTURE_2D)
 		{
 			glTextureSubImage2D(tex->Id, inMip, 0, 0, w, h, f.Format, f.Type, inData);
@@ -432,7 +432,7 @@ public:
 		for (const VertexAttribute& a : inDesc.VertexLayout.Attributes)
 		{
 			glEnableVertexArrayAttrib(p.Vao, a.Location);
-			glVertexArrayAttribFormat(p.Vao, a.Location, int(a.Format) + 1, GL_FLOAT, GL_FALSE, a.Offset);
+			glVertexArrayAttribFormat(p.Vao, a.Location, i32(a.Format) + 1, GL_FLOAT, GL_FALSE, a.Offset);
 			glVertexArrayAttribBinding(p.Vao, a.Location, 0);
 		}
 		SetLabel(GL_VERTEX_ARRAY, p.Vao, inDesc.DebugName);
@@ -452,7 +452,7 @@ public:
 	{
 		GLFramebuffer fb;
 		glCreateFramebuffers(1, &fb.Id);
-		auto attach = [&](GLenum inAttachment, TextureHandle inHandle, int inLayer)
+		auto attach = [&](GLenum inAttachment, TextureHandle inHandle, i32 inLayer)
 		{
 			GLTexture* tex = Textures.Get(inHandle.Id);
 			if (!tex)
@@ -522,9 +522,9 @@ public:
 	// Pairs of timestamp queries used in turn, so reading one never waits for the GPU.
 	void BeginGpuTimer() override
 	{
-		for (int i = 0; i < kTIMERS; ++i)
+		for (i32 i = 0; i < kTIMERS; ++i)
 		{
-			const int pair = (Timer + i) % kTIMERS; // oldest first: the newest result wins
+			const i32 pair = (Timer + i) % kTIMERS; // oldest first: the newest result wins
 			GLint available = 0;
 			if (TimerPending[pair])
 			{
@@ -535,7 +535,7 @@ public:
 				GLuint64 begin = 0, end = 0;
 				glGetQueryObjectui64v(TimerQueries[pair * 2], GL_QUERY_RESULT, &begin);
 				glGetQueryObjectui64v(TimerQueries[pair * 2 + 1], GL_QUERY_RESULT, &end);
-				GpuMs = float(double(end - begin) * 1e-6);
+				GpuMs = f32(f64(end - begin) * 1e-6);
 				TimerPending[pair] = false;
 			}
 		}
@@ -557,7 +557,7 @@ public:
 		}
 	}
 
-	float GpuTimeMs() const override { return GpuMs; }
+	f32 GpuTimeMs() const override { return GpuMs; }
 
 	void BeginPass(const PassDesc& inPass) override
 	{
@@ -597,7 +597,7 @@ public:
 		}
 	}
 
-	void SetScissor(int inX, int inY, int inWidth, int inHeight) override
+	void SetScissor(i32 inX, i32 inY, i32 inWidth, i32 inHeight) override
 	{
 		glEnable(GL_SCISSOR_TEST);
 		glScissor(inX, inY, inWidth, inHeight);
@@ -715,7 +715,7 @@ public:
 		glBindSampler(inSlot, s ? *s : 0);
 	}
 
-	void BindImage(u32 inSlot, TextureHandle inTexture, int inMip, bool inWrite) override
+	void BindImage(u32 inSlot, TextureHandle inTexture, i32 inMip, bool inWrite) override
 	{
 		if (GLTexture* t = Textures.Get(inTexture.Id))
 		{
@@ -759,7 +759,7 @@ public:
 
 	void Barrier() override { glMemoryBarrier(GL_ALL_BARRIER_BITS); }
 
-	bool ReadBackbuffer(cr::Array<u8>& outRgba, int& outWidth, int& outHeight) override
+	bool ReadBackbuffer(cr::Array<u8>& outRgba, i32& outWidth, i32& outHeight) override
 	{
 		cr::Int2 size = BackbufferSize();
 		outWidth = size.x;
@@ -770,7 +770,7 @@ public:
 		glReadPixels(0, 0, outWidth, outHeight, GL_RGBA, GL_UNSIGNED_BYTE, outRgba.data());
 		// GL rows start at the bottom: flip to top-first.
 		cr::Array<u8> row(usize(outWidth) * 4);
-		for (int y = 0; y < outHeight / 2; ++y)
+		for (i32 y = 0; y < outHeight / 2; ++y)
 		{
 			u8* a = &outRgba[usize(y) * outWidth * 4];
 			u8* b = &outRgba[usize(outHeight - 1 - y) * outWidth * 4];
@@ -813,12 +813,12 @@ private:
 	HandlePool<GLPipeline> Pipelines;
 	HandlePool<GLFramebuffer> Framebuffers;
 
-	static constexpr int kTIMERS = 4;
+	static constexpr i32 kTIMERS = 4;
 	cr::StaticArray<GLuint, kTIMERS * 2> TimerQueries{};
 	cr::StaticArray<bool, kTIMERS> TimerPending{};
-	int Timer = 0;
+	i32 Timer = 0;
 	bool TimerOpen = false;
-	float GpuMs = -1.0f;
+	f32 GpuMs = -1.0f;
 
 	u32 PipelineId = 0; // current graphics pipeline
 	IndexType IndexType = IndexType::eU_INT32;

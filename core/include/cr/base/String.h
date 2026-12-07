@@ -40,7 +40,7 @@ String ToString(T inValue)
 	return std::to_string(inValue);
 }
 
-inline int StrCompare(const char* inA, const char* inB)
+inline i32 StrCompare(const char* inA, const char* inB)
 {
 	return std::strcmp(inA, inB);
 }
@@ -48,7 +48,7 @@ inline usize StrLength(const char* inText)
 {
 	return std::strlen(inText);
 }
-inline int ToLower(int inChar)
+inline i32 ToLower(i32 inChar)
 {
 	return std::tolower(inChar);
 }
@@ -82,12 +82,12 @@ void Print(const char* inFormat, A... inArgs)
 inline void WriteLine(bool inToError, const char* inPrefix, StringView inMessage)
 {
 	std::FILE* out = inToError ? stderr : stdout;
-	std::fprintf(out, "%s%.*s\n", inPrefix, int(inMessage.size()), inMessage.data());
+	std::fprintf(out, "%s%.*s\n", inPrefix, i32(inMessage.size()), inMessage.data());
 	std::fflush(out);
 }
 
 // Text of an operating system error code.
-inline String SystemErrorMessage(int inCode)
+inline String SystemErrorMessage(i32 inCode)
 {
 	return std::system_category().message(inCode);
 }

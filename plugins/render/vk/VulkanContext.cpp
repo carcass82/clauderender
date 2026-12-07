@@ -6,7 +6,7 @@
 #include <cr/base/Containers.h>
 #include <cr/base/String.h>
 
-int VulkanContext::SValidationMessages = 0;
+i32 VulkanContext::SValidationMessages = 0;
 
 namespace
 {
@@ -43,7 +43,7 @@ bool HasExtension(const cr::Array<VkExtensionProperties>& inList, const char* in
 }
 
 // Returns the queue family usable for graphics + compute + present, or -1.
-int FindQueueFamily(VkPhysicalDevice inGpu, VkSurfaceKHR inSurface)
+i32 FindQueueFamily(VkPhysicalDevice inGpu, VkSurfaceKHR inSurface)
 {
 	u32 count = 0;
 	vkGetPhysicalDeviceQueueFamilyProperties(inGpu, &count, nullptr);
@@ -56,7 +56,7 @@ int FindQueueFamily(VkPhysicalDevice inGpu, VkSurfaceKHR inSurface)
 		VkQueueFlags need = VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT;
 		if ((families[i].queueFlags & need) == need && present)
 		{
-			return int(i);
+			return i32(i);
 		}
 	}
 	return -1;
@@ -164,7 +164,7 @@ bool VulkanContext::Create(cr::IWindow& inWindow, const cr::DeviceOptions& inOpt
 	vkEnumeratePhysicalDevices(Instance, &gpuCount, nullptr);
 	cr::Array<VkPhysicalDevice> gpus(gpuCount);
 	vkEnumeratePhysicalDevices(Instance, &gpuCount, gpus.data());
-	int chosen = -1;
+	i32 chosen = -1;
 	for (u32 i = 0; i < gpuCount; ++i)
 	{
 		VkPhysicalDeviceProperties props;
@@ -178,13 +178,13 @@ bool VulkanContext::Create(cr::IWindow& inWindow, const cr::DeviceOptions& inOpt
 		bool discrete = props.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU;
 		if (chosen < 0 || (discrete && Properties.deviceType != VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU))
 		{
-			chosen = int(i);
+			chosen = i32(i);
 			Properties = props;
 		}
 	}
 	if (inOptions.GpuIndex >= 0)
 	{
-		if (inOptions.GpuIndex >= int(gpuCount) || !CheckGpu(gpus[inOptions.GpuIndex], Surface).empty())
+		if (inOptions.GpuIndex >= i32(gpuCount) || !CheckGpu(gpus[inOptions.GpuIndex], Surface).empty())
 		{
 			cr::LogError("Vulkan: --gpu {} is not a usable GPU", inOptions.GpuIndex);
 			return false;
@@ -212,7 +212,7 @@ bool VulkanContext::Create(cr::IWindow& inWindow, const cr::DeviceOptions& inOpt
 	}
 
 	// --- Logical device ---
-	float priority = 1.0f;
+	f32 priority = 1.0f;
 	VkDeviceQueueCreateInfo queueInfo{VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO};
 	queueInfo.queueFamilyIndex = QueueFamily;
 	queueInfo.queueCount = 1;

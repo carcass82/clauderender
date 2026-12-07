@@ -1,5 +1,6 @@
 #pragma once
 
+#include "cr/Types.h"
 #include <atomic>
 #include <condition_variable>
 #include <mutex>
@@ -21,7 +22,7 @@ using ConditionVariableAny = std::condition_variable_any;
 template<class T>
 using Atomic = std::atomic<T>;
 
-inline unsigned HardwareThreadCount()
+inline u32 HardwareThreadCount()
 {
 	return std::thread::hardware_concurrency();
 }

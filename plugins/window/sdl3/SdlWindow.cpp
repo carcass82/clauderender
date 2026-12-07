@@ -20,15 +20,15 @@ Key TranslateScancode(SDL_Scancode inSc)
 {
 	if (inSc >= SDL_SCANCODE_A && inSc <= SDL_SCANCODE_Z)
 	{
-		return Key(int(Key::eA) + (inSc - SDL_SCANCODE_A));
+		return Key(i32(Key::eA) + (inSc - SDL_SCANCODE_A));
 	}
 	if (inSc >= SDL_SCANCODE_1 && inSc <= SDL_SCANCODE_9)
 	{
-		return Key(int(Key::eNUM1) + (inSc - SDL_SCANCODE_1));
+		return Key(i32(Key::eNUM1) + (inSc - SDL_SCANCODE_1));
 	}
 	if (inSc >= SDL_SCANCODE_F1 && inSc <= SDL_SCANCODE_F12)
 	{
-		return Key(int(Key::eF1) + (inSc - SDL_SCANCODE_F1));
+		return Key(i32(Key::eF1) + (inSc - SDL_SCANCODE_F1));
 	}
 	switch (inSc)
 	{
@@ -169,7 +169,7 @@ public:
 			case SDL_EVENT_MOUSE_BUTTON_DOWN:
 			case SDL_EVENT_MOUSE_BUTTON_UP:
 			{
-				int button = e.button.button == SDL_BUTTON_LEFT     ? 0
+				i32 button = e.button.button == SDL_BUTTON_LEFT     ? 0
 				             : e.button.button == SDL_BUTTON_RIGHT  ? 1
 				             : e.button.button == SDL_BUTTON_MIDDLE ? 2
 				                                                    : -1;
@@ -196,14 +196,14 @@ public:
 
 	cr::Int2 GetFramebufferSize() const override
 	{
-		int w = 0, h = 0;
+		i32 w = 0, h = 0;
 		SDL_GetWindowSizeInPixels(Window, &w, &h);
 		return {w, h};
 	}
 
 	cr::Int2 GetWindowSize() const override
 	{
-		int w = 0, h = 0;
+		i32 w = 0, h = 0;
 		SDL_GetWindowSize(Window, &w, &h);
 		return {w, h};
 	}
@@ -217,7 +217,7 @@ public:
 	void SwapBuffers() override { SDL_GL_SwapWindow(Window); }
 
 	// Software kernels: copy an RGBA8 image (top row first) to the window, scaled to fit.
-	void PresentPixels(const u32* inRgba, int inWidth, int inHeight) override
+	void PresentPixels(const u32* inRgba, i32 inWidth, i32 inHeight) override
 	{
 		SDL_Surface* target = SDL_GetWindowSurface(Window);
 		SDL_Surface* source = SDL_CreateSurfaceFrom(inWidth, inHeight, SDL_PIXELFORMAT_RGBA32, const_cast<u32*>(inRgba), inWidth * 4);

@@ -28,23 +28,23 @@ struct Corner
 
 struct ClipBox
 {
-	int X0, Y0, X1, Y1; // pixels, X1/Y1 excluded
+	i32 X0, Y0, X1, Y1; // pixels, X1/Y1 excluded
 };
 
 // Bilinear, clamped: what the sampler of the RHI path does.
 cr::Float4 Sample(const ImTextureData& inTexture, cr::Float2 inUv)
 {
-	const float x = inUv.x * float(inTexture.Width) - 0.5f, y = inUv.y * float(inTexture.Height) - 0.5f;
-	const float left = cr::Floor(x), top = cr::Floor(y);
-	const float fx = x - left, fy = y - top;
-	auto texel = [&](int inX, int inY)
+	const f32 x = inUv.x * f32(inTexture.Width) - 0.5f, y = inUv.y * f32(inTexture.Height) - 0.5f;
+	const f32 left = cr::Floor(x), top = cr::Floor(y);
+	const f32 fx = x - left, fy = y - top;
+	auto texel = [&](i32 inX, i32 inY)
 	{
-		const int cx = cr::Clamp(inX, 0, inTexture.Width - 1), cy = cr::Clamp(inY, 0, inTexture.Height - 1);
+		const i32 cx = cr::Clamp(inX, 0, inTexture.Width - 1), cy = cr::Clamp(inY, 0, inTexture.Height - 1);
 		u32 value = 0;
 		cr::MemCopy(&value, inTexture.Pixels + (usize(cy) * inTexture.Width + cx) * 4, 4);
 		return cr::UnpackUnorm8x4(value);
 	};
-	const int ix = int(left), iy = int(top);
+	const i32 ix = i32(left), iy = i32(top);
 	return cr::Mix(cr::Mix(texel(ix, iy), texel(ix + 1, iy), fx), cr::Mix(texel(ix, iy + 1), texel(ix + 1, iy + 1), fx), fy);
 }
 
@@ -74,15 +74,15 @@ void DrawTriangle(Corner inA, Corner inB, Corner inC, const ImTextureData& inTex
 		cr::Swap(inB, inC);
 		area = -area;
 	}
-	const int x0 = cr::Max(inClip.X0, int(cr::Min({inA.X, inB.X, inC.X}) / kSUB_PIXEL));
-	const int y0 = cr::Max(inClip.Y0, int(cr::Min({inA.Y, inB.Y, inC.Y}) / kSUB_PIXEL));
-	const int x1 = cr::Min(inClip.X1, int(cr::Max({inA.X, inB.X, inC.X}) / kSUB_PIXEL) + 1);
-	const int y1 = cr::Min(inClip.Y1, int(cr::Max({inA.Y, inB.Y, inC.Y}) / kSUB_PIXEL) + 1);
+	const i32 x0 = cr::Max(inClip.X0, i32(cr::Min({inA.X, inB.X, inC.X}) / kSUB_PIXEL));
+	const i32 y0 = cr::Max(inClip.Y0, i32(cr::Min({inA.Y, inB.Y, inC.Y}) / kSUB_PIXEL));
+	const i32 x1 = cr::Min(inClip.X1, i32(cr::Max({inA.X, inB.X, inC.X}) / kSUB_PIXEL) + 1);
+	const i32 y1 = cr::Min(inClip.Y1, i32(cr::Max({inA.Y, inB.Y, inC.Y}) / kSUB_PIXEL) + 1);
 	const i64 biasA = EdgeBias(inB, inC), biasB = EdgeBias(inC, inA), biasC = EdgeBias(inA, inB);
 
-	for (int y = y0; y < y1; ++y)
+	for (i32 y = y0; y < y1; ++y)
 	{
-		for (int x = x0; x < x1; ++x)
+		for (i32 x = x0; x < x1; ++x)
 		{
 			const i64 px = x * kSUB_PIXEL + kSUB_PIXEL / 2, py = y * kSUB_PIXEL + kSUB_PIXEL / 2;
 			const i64 wa = Edge(inB, inC, px, py), wb = Edge(inC, inA, px, py), wc = Edge(inA, inB, px, py);
@@ -90,7 +90,7 @@ void DrawTriangle(Corner inA, Corner inB, Corner inC, const ImTextureData& inTex
 			{
 				continue;
 			}
-			const float a = float(wa) / float(area), b = float(wb) / float(area), c = float(wc) / float(area);
+			const f32 a = f32(wa) / f32(area), b = f32(wb) / f32(area), c = f32(wc) / f32(area);
 			const cr::Float4 color = (inA.Color * a + inB.Color * b + inC.Color * c) * Sample(inTexture, inA.Uv * a + inB.Uv * b + inC.Uv * c);
 			u32& pixel = inoutTarget.Pixels[usize(y) * inoutTarget.Width + x];
 			cr::Float4 blended = cr::Mix(cr::UnpackUnorm8x4(pixel), color, color.a);
@@ -131,16 +131,16 @@ void DrawUiCpu(ImDrawData& inData, CpuFramebuffer& inoutTarget)
 	{
 		for (const ImDrawCmd& cmd : list->CmdBuffer)
 		{
-			const ClipBox clip{cr::Max(int((cmd.ClipRect.x - origin.x) * scale.x), 0),
-			                   cr::Max(int((cmd.ClipRect.y - origin.y) * scale.y), 0),
-			                   cr::Min(int((cmd.ClipRect.z - origin.x) * scale.x), inoutTarget.Width),
-			                   cr::Min(int((cmd.ClipRect.w - origin.y) * scale.y), inoutTarget.Height)};
+			const ClipBox clip{cr::Max(i32((cmd.ClipRect.x - origin.x) * scale.x), 0),
+			                   cr::Max(i32((cmd.ClipRect.y - origin.y) * scale.y), 0),
+			                   cr::Min(i32((cmd.ClipRect.z - origin.x) * scale.x), inoutTarget.Width),
+			                   cr::Min(i32((cmd.ClipRect.w - origin.y) * scale.y), inoutTarget.Height)};
 			const ImTextureData& texture = *reinterpret_cast<const ImTextureData*>(usize(cmd.GetTexID()));
 			auto corner = [&](u32 inIndex)
 			{
-				const ImDrawVert& v = list->VtxBuffer[int(cmd.VtxOffset + list->IdxBuffer[int(cmd.IdxOffset + inIndex)])];
-				return Corner{cr::LLRound((v.pos.x - origin.x) * scale.x * float(kSUB_PIXEL)),
-				              cr::LLRound((v.pos.y - origin.y) * scale.y * float(kSUB_PIXEL)),
+				const ImDrawVert& v = list->VtxBuffer[i32(cmd.VtxOffset + list->IdxBuffer[i32(cmd.IdxOffset + inIndex)])];
+				return Corner{cr::LLRound((v.pos.x - origin.x) * scale.x * f32(kSUB_PIXEL)),
+				              cr::LLRound((v.pos.y - origin.y) * scale.y * f32(kSUB_PIXEL)),
 				              {v.uv.x, v.uv.y},
 				              cr::UnpackUnorm8x4(v.col)};
 			};

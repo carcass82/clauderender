@@ -338,8 +338,8 @@ protected:
         Renderer->SetScene(GetScene());   // from --scene, or the built-in demo
         return true;
     }
-    void OnResize(int inWidth, int inHeight) override { Camera.Aspect = float(inWidth) / float(inHeight); }
-    void OnUpdate(float inDt) override { Controller.Update(Camera, Input(), inDt); }
+    void OnResize(i32 inWidth, i32 inHeight) override { Camera.Aspect = f32(inWidth) / f32(inHeight); }
+    void OnUpdate(f32 inDt) override { Controller.Update(Camera, Input(), inDt); }
     void OnRender() override { Renderer->Render(Camera); }
     void OnShutdown() override { Renderer.reset(); }   // release GPU objects before the device goes
 private:

@@ -16,21 +16,21 @@ namespace
 
 struct Cube
 {
-	int Size = 0;
+	i32 Size = 0;
 	cr::Array<cr::Float3> Texels;
 };
 
 // Box filter: every source texel goes to the destination texel that covers it (to <= from).
-Cube Downsample(const cr::Array<cr::Float3>& inTexels, int inFrom, int inTo)
+Cube Downsample(const cr::Array<cr::Float3>& inTexels, i32 inFrom, i32 inTo)
 {
 	Cube out{inTo, cr::Array<cr::Float3>(usize(inTo) * inTo * 6, cr::Float3(0.0f))};
-	cr::Array<int> count(out.Texels.size(), 0);
+	cr::Array<i32> count(out.Texels.size(), 0);
 	usize i = 0;
-	for (int face = 0; face < 6; ++face)
+	for (i32 face = 0; face < 6; ++face)
 	{
-		for (int y = 0; y < inFrom; ++y)
+		for (i32 y = 0; y < inFrom; ++y)
 		{
-			for (int x = 0; x < inFrom; ++x, ++i)
+			for (i32 x = 0; x < inFrom; ++x, ++i)
 			{
 				const usize o = (usize(face) * inTo + y * inTo / inFrom) * inTo + x * inTo / inFrom;
 				out.Texels[o] += inTexels[i];
@@ -40,66 +40,66 @@ Cube Downsample(const cr::Array<cr::Float3>& inTexels, int inFrom, int inTo)
 	}
 	for (usize o = 0; o < out.Texels.size(); ++o)
 	{
-		out.Texels[o] /= float(count[o]);
+		out.Texels[o] /= f32(count[o]);
 	}
 	return out;
 }
 
-cr::Float3 Sample(const cr::Array<Cube>& inChain, const cr::Float3& inDirection, float inLod)
+cr::Float3 Sample(const cr::Array<Cube>& inChain, const cr::Float3& inDirection, f32 inLod)
 {
-	inLod = cr::Clamp(inLod, 0.0f, float(inChain.size() - 1));
-	const int low = int(inLod);
-	auto level = [&](int inL)
+	inLod = cr::Clamp(inLod, 0.0f, f32(inChain.size() - 1));
+	const i32 low = i32(inLod);
+	auto level = [&](i32 inL)
 	{
 		const Cube& c = inChain[usize(inL)];
 		return SampleCubeBilinear<cr::Float3>(inDirection,
 		                                      c.Size,
-		                                      [&](int inFace, int inX, int inY) { return c.Texels[(usize(inFace) * c.Size + inY) * c.Size + inX]; });
+		                                      [&](i32 inFace, i32 inX, i32 inY) { return c.Texels[(usize(inFace) * c.Size + inY) * c.Size + inX]; });
 	};
-	const float t = inLod - float(low);
+	const f32 t = inLod - f32(low);
 	return t > 0.0f ? level(low) * (1.0f - t) + level(low + 1) * t : level(low);
 }
 
-cr::Float2 Hammersley(int inI, int inCount)
+cr::Float2 Hammersley(i32 inI, i32 inCount)
 {
 	u32 bits = u32(inI), reversed = 0;
-	for (int b = 0; b < 32; ++b, bits >>= 1)
+	for (i32 b = 0; b < 32; ++b, bits >>= 1)
 	{
 		reversed = reversed << 1 | (bits & 1u);
 	}
-	return {(float(inI) + 0.5f) / float(inCount), float(reversed >> 8) / 16777216.0f};
+	return {(f32(inI) + 0.5f) / f32(inCount), f32(reversed >> 8) / 16777216.0f};
 }
 
 } // namespace
 
-float IblExponent(float inLevel)
+f32 IblExponent(f32 inLevel)
 {
-	return cr::Exp2(float(kIBL_MAX_EXPONENT_LOG2) * (1.0f - inLevel / float(kIBL_LEVELS - 1)));
+	return cr::Exp2(f32(kIBL_MAX_EXPONENT_LOG2) * (1.0f - inLevel / f32(kIBL_LEVELS - 1)));
 }
 
-cr::Array<float> BuildIblTable()
+cr::Array<f32> BuildIblTable()
 {
-	constexpr int kSAMPLES = 1024;
-	cr::Array<float> table(usize(kIBL_TABLE_SIZE) * kIBL_TABLE_SIZE);
-	for (int y = 0; y < kIBL_TABLE_SIZE; ++y)
+	constexpr i32 kSAMPLES = 1024;
+	cr::Array<f32> table(usize(kIBL_TABLE_SIZE) * kIBL_TABLE_SIZE);
+	for (i32 y = 0; y < kIBL_TABLE_SIZE; ++y)
 	{
-		const float n = IblExponent(float(y) / (kIBL_TABLE_SIZE - 1) * (kIBL_LEVELS - 1));
-		for (int x = 0; x < kIBL_TABLE_SIZE; ++x)
+		const f32 n = IblExponent(f32(y) / (kIBL_TABLE_SIZE - 1) * (kIBL_LEVELS - 1));
+		for (i32 x = 0; x < kIBL_TABLE_SIZE; ++x)
 		{
-			const float nv = (x + 0.5f) / kIBL_TABLE_SIZE;
+			const f32 nv = (x + 0.5f) / kIBL_TABLE_SIZE;
 			// Normal = +Z; R is V mirrored about it.
 			const cr::Float3 r(-cr::Sqrt(1.0f - nv * nv), 0.0f, nv);
 			cr::Float3 t, b;
 			BuildOrthonormalBasis(r, t, b);
-			double sum = 0.0;
-			for (int i = 0; i < kSAMPLES; ++i)
+			f64 sum = 0.0;
+			for (i32 i = 0; i < kSAMPLES; ++i)
 			{
 				const cr::Float3 local = SamplePhongLobe(Hammersley(i, kSAMPLES), n);
 				// Below the surface counts as zero, as in the path tracer.
 				sum += cr::Max(t.z * local.x + b.z * local.y + r.z * local.z, 0.0f);
 			}
 			// f cos / pdf = (n + 2) / (n + 1) * cos
-			table[usize(y) * kIBL_TABLE_SIZE + x] = float(sum / kSAMPLES) * (n + 2.0f) / (n + 1.0f);
+			table[usize(y) * kIBL_TABLE_SIZE + x] = f32(sum / kSAMPLES) * (n + 2.0f) / (n + 1.0f);
 		}
 	}
 	return table;
@@ -113,33 +113,33 @@ Ibl BuildIbl(const Environment& inEnvironment)
 	{
 		chain.push_back(Downsample(chain.back().Texels, chain.back().Size, chain.back().Size / 2));
 	}
-	const float texelSolidAngle = 4.0f * cr::kPI / (6.0f * float(chain[0].Size) * float(chain[0].Size));
+	const f32 texelSolidAngle = 4.0f * cr::kPI / (6.0f * f32(chain[0].Size) * f32(chain[0].Size));
 
 	Ibl ibl;
-	for (int level = 0; level < kIBL_LEVELS; ++level)
+	for (i32 level = 0; level < kIBL_LEVELS; ++level)
 	{
-		const int size = kIBL_SIZE >> level;
-		const int samples = level < 3 ? 128 : 1024; // small levels are cheap and wide
-		const float n = IblExponent(float(level));
+		const i32 size = kIBL_SIZE >> level;
+		const i32 samples = level < 3 ? 128 : 1024; // small levels are cheap and wide
+		const f32 n = IblExponent(f32(level));
 
 		// The lobe samples around +Z, each with the source mip matching its solid angle (filtered
 		// importance sampling: bright small spots do not turn into dots).
 		cr::Array<cr::Float4> lobe(static_cast<usize>(samples));
-		for (int i = 0; i < samples; ++i)
+		for (i32 i = 0; i < samples; ++i)
 		{
 			const cr::Float3 l = SamplePhongLobe(Hammersley(i, samples), n);
-			const float solidAngle = 1.0f / (float(samples) * PhongLobePdf(l.z, n));
+			const f32 solidAngle = 1.0f / (f32(samples) * PhongLobePdf(l.z, n));
 			lobe[usize(i)] = {l, 0.5f * cr::Log2(solidAngle / texelSolidAngle) + 1.0f};
 		}
 
 		cr::Array<cr::Float3>& out = ibl.Prefiltered[usize(level)];
 		out.resize(usize(size) * size * 6);
-		auto filterFace = [&](int inFace)
+		auto filterFace = [&](i32 inFace)
 		{
 			usize o = usize(inFace) * size * size;
-			for (int y = 0; y < size; ++y)
+			for (i32 y = 0; y < size; ++y)
 			{
-				for (int x = 0; x < size; ++x)
+				for (i32 x = 0; x < size; ++x)
 				{
 					const cr::Float3 r = cr::Normalize(CubeDirection(inFace, (x + 0.5f) / size, (y + 0.5f) / size));
 					cr::Float3 t, b;
@@ -149,12 +149,12 @@ Ibl BuildIbl(const Environment& inEnvironment)
 					{
 						sum += Sample(chain, t * l.x + b * l.y + r * l.z, l.w);
 					}
-					out[o++] = sum / float(samples);
+					out[o++] = sum / f32(samples);
 				}
 			}
 		};
 		cr::StaticArray<cr::Thread, 6> threads; // one per face, joined at the end of the level
-		for (int face = 0; face < 6; ++face)
+		for (i32 face = 0; face < 6; ++face)
 		{
 			threads[usize(face)] = cr::Thread(filterFace, face);
 		}

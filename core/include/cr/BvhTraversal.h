@@ -18,15 +18,15 @@ struct BvhView
 };
 
 // Entry distance of the ray into the box, or infinity if it misses within [tMin, tMax].
-CR_HD inline float IntersectAabb(
-	const cr::Float3& inBmin, const cr::Float3& inBmax, const cr::Float3& inOrigin, const cr::Float3& inVDir, float inTMin, float inTMax)
+CR_HD inline f32 IntersectAabb(
+	const cr::Float3& inBmin, const cr::Float3& inBmax, const cr::Float3& inOrigin, const cr::Float3& inVDir, f32 inTMin, f32 inTMax)
 {
 	cr::Float3 t0 = (inBmin - inOrigin) * inVDir;
 	cr::Float3 t1 = (inBmax - inOrigin) * inVDir;
 	cr::Float3 tNear = cr::Min(t0, t1), tFar = cr::Max(t0, t1);
-	float enter = cr::Max(cr::Max(tNear.x, tNear.y), cr::Max(tNear.z, inTMin));
-	float exit = cr::Min(cr::Min(tFar.x, tFar.y), cr::Min(tFar.z, inTMax));
-	return enter <= exit ? enter : cr::Infinity<float>();
+	f32 enter = cr::Max(cr::Max(tNear.x, tNear.y), cr::Max(tNear.z, inTMin));
+	f32 exit = cr::Min(cr::Min(tFar.x, tFar.y), cr::Min(tFar.z, inTMax));
+	return enter <= exit ? enter : cr::Infinity<f32>();
 }
 
 // Closest hit (AnyHit = false) or any hit (AnyHit = true) in [ray.tMin, ray.tMax].
@@ -38,14 +38,14 @@ CR_HD bool TraverseBvh(const BvhView& inBvh, const Ray& inRay, Hit& outHit)
 		return false;
 	}
 	const cr::Float3 invDir = 1.0f / inRay.Direction;
-	float tMax = inRay.TMax;
+	f32 tMax = inRay.TMax;
 	bool found = false;
 
 	// shortcut: fixed-size stack, SAH trees deeper than 128 levels would overflow; switch to a vector if ever hit.
 	u32 stack[128];
-	int sp = 0;
+	i32 sp = 0;
 	u32 nodeIndex = 0;
-	if (IntersectAabb(inBvh.Nodes[0].BoundsMin, inBvh.Nodes[0].BoundsMax, inRay.Origin, invDir, inRay.TMin, tMax) == cr::Infinity<float>())
+	if (IntersectAabb(inBvh.Nodes[0].BoundsMin, inBvh.Nodes[0].BoundsMax, inRay.Origin, invDir, inRay.TMin, tMax) == cr::Infinity<f32>())
 	{
 		return false;
 	}
@@ -60,25 +60,25 @@ CR_HD bool TraverseBvh(const BvhView& inBvh, const Ray& inRay, Hit& outHit)
 				// Möller–Trumbore.
 				const BvhTriangle& tri = inBvh.Triangles[i];
 				cr::Float3 p = cr::Cross(inRay.Direction, tri.Edge2);
-				float det = cr::Dot(tri.Edge1, p);
+				f32 det = cr::Dot(tri.Edge1, p);
 				if (cr::Abs(det) < 1e-12f)
 				{
 					continue;
 				}
-				float invDet = 1.0f / det;
+				f32 invDet = 1.0f / det;
 				cr::Float3 s = inRay.Origin - tri.V0;
-				float u = cr::Dot(s, p) * invDet;
+				f32 u = cr::Dot(s, p) * invDet;
 				if (u < 0.0f || u > 1.0f)
 				{
 					continue;
 				}
 				cr::Float3 q = cr::Cross(s, tri.Edge1);
-				float v = cr::Dot(inRay.Direction, q) * invDet;
+				f32 v = cr::Dot(inRay.Direction, q) * invDet;
 				if (v < 0.0f || u + v > 1.0f)
 				{
 					continue;
 				}
-				float t = cr::Dot(tri.Edge2, q) * invDet;
+				f32 t = cr::Dot(tri.Edge2, q) * invDet;
 				if (t < inRay.TMin || t > tMax)
 				{
 					continue;
@@ -96,18 +96,18 @@ CR_HD bool TraverseBvh(const BvhView& inBvh, const Ray& inRay, Hit& outHit)
 		{
 			// Visit the nearer child first, push the farther one.
 			u32 a = node.LeftOrFirst, b = a + 1;
-			float ta = IntersectAabb(inBvh.Nodes[a].BoundsMin, inBvh.Nodes[a].BoundsMax, inRay.Origin, invDir, inRay.TMin, tMax);
-			float tb = IntersectAabb(inBvh.Nodes[b].BoundsMin, inBvh.Nodes[b].BoundsMax, inRay.Origin, invDir, inRay.TMin, tMax);
+			f32 ta = IntersectAabb(inBvh.Nodes[a].BoundsMin, inBvh.Nodes[a].BoundsMax, inRay.Origin, invDir, inRay.TMin, tMax);
+			f32 tb = IntersectAabb(inBvh.Nodes[b].BoundsMin, inBvh.Nodes[b].BoundsMax, inRay.Origin, invDir, inRay.TMin, tMax);
 			if (tb < ta)
 			{
 				u32 ti = a;
 				a = b;
 				b = ti;
-				float tf = ta;
+				f32 tf = ta;
 				ta = tb;
 				tb = tf;
 			}
-			constexpr float kMISS = cr::Infinity<float>();
+			constexpr f32 kMISS = cr::Infinity<f32>();
 			if (ta != kMISS)
 			{
 				if (tb != kMISS)

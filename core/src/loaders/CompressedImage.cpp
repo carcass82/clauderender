@@ -52,11 +52,11 @@ struct Layout
 };
 
 // 8-bit channels in byte order; -1 = absent.
-Layout Bytes(u32 inCount, int inR, int inG, int inB, int inA, bool inGrey = false)
+Layout Bytes(u32 inCount, i32 inR, i32 inG, i32 inB, i32 inA, bool inGrey = false)
 {
 	Layout layout{Codec::eMASKS, inCount, {}, inGrey};
-	const int at[4] = {inR, inG, inB, inA};
-	for (int i = 0; i < 4; ++i)
+	const i32 at[4] = {inR, inG, inB, inA};
+	for (i32 i = 0; i < 4; ++i)
 	{
 		if (at[i] >= 0)
 		{
@@ -105,7 +105,7 @@ u8 Channel(u32 inPixel, u32 inMask, u8 inFallback)
 
 void DecodeBlock(Codec inCodec, const u8* inSrc, u8 (&outRgba)[64])
 {
-	for (int i = 0; i < 16; ++i)
+	for (i32 i = 0; i < 16; ++i)
 	{
 		outRgba[i * 4] = outRgba[i * 4 + 1] = outRgba[i * 4 + 2] = 0;
 		outRgba[i * 4 + 3] = 255;
@@ -117,7 +117,7 @@ void DecodeBlock(Codec inCodec, const u8* inSrc, u8 (&outRgba)[64])
 		break;
 	case Codec::eBC1_OPAQUE:
 		bcdec_bc1(inSrc, outRgba, 16);
-		for (int i = 0; i < 16; ++i)
+		for (i32 i = 0; i < 16; ++i)
 		{
 			outRgba[i * 4 + 3] = 255;
 		}
@@ -135,7 +135,7 @@ void DecodeBlock(Codec inCodec, const u8* inSrc, u8 (&outRgba)[64])
 	{
 		u8 r[16];
 		bcdec_bc4(inSrc, r, 4);
-		for (int i = 0; i < 16; ++i)
+		for (i32 i = 0; i < 16; ++i)
 		{
 			outRgba[i * 4] = r[i];
 		}
@@ -145,10 +145,10 @@ void DecodeBlock(Codec inCodec, const u8* inSrc, u8 (&outRgba)[64])
 	{ // two-channel normal map: rebuild Z
 		u8 rg[32];
 		bcdec_bc5(inSrc, rg, 8);
-		for (int i = 0; i < 16; ++i)
+		for (i32 i = 0; i < 16; ++i)
 		{
-			const float x = rg[i * 2] / 127.5f - 1.0f, y = rg[i * 2 + 1] / 127.5f - 1.0f;
-			const float z = cr::Sqrt(cr::Max(0.0f, 1.0f - x * x - y * y));
+			const f32 x = rg[i * 2] / 127.5f - 1.0f, y = rg[i * 2 + 1] / 127.5f - 1.0f;
+			const f32 z = cr::Sqrt(cr::Max(0.0f, 1.0f - x * x - y * y));
 			outRgba[i * 4] = rg[i * 2];
 			outRgba[i * 4 + 1] = rg[i * 2 + 1];
 			outRgba[i * 4 + 2] = u8((z + 1.0f) * 127.5f + 0.5f);
@@ -158,9 +158,9 @@ void DecodeBlock(Codec inCodec, const u8* inSrc, u8 (&outRgba)[64])
 	case Codec::eBC6U:
 	case Codec::eBC6S:
 	{
-		float rgb[48];
+		f32 rgb[48];
 		bcdec_bc6h_float(inSrc, rgb, 12, inCodec == Codec::eBC6S);
-		for (int i = 0; i < 48; ++i)
+		for (i32 i = 0; i < 48; ++i)
 		{
 			outRgba[i / 3 * 4 + i % 3] = u8(cr::Clamp(rgb[i], 0.0f, 1.0f) * 255.0f + 0.5f);
 		}
@@ -220,7 +220,7 @@ bool Check(const Surfaces& inS, cr::String& outError)
 }
 
 // Points `src` at face `face`, after checking that the whole face is inside the file.
-bool LocateFace(const Reader& inReader, const Surfaces& inS, int inFace, const u8*& outSrc, cr::String& outError)
+bool LocateFace(const Reader& inReader, const Surfaces& inS, i32 inFace, const u8*& outSrc, cr::String& outError)
 {
 	const u64 bytes = RowBytes(inS.Layout, inS.Width, inS.RowAlignment) * Rows(inS.Layout, inS.Height);
 	const u64 stride = inS.FaceStride ? inS.FaceStride : (bytes + 3) / 4 * 4;
@@ -235,7 +235,7 @@ bool LocateFace(const Reader& inReader, const Surfaces& inS, int inFace, const u
 }
 
 // Decodes face `face` to RGBA8, top row first.
-bool DecodeRgba8(const Reader& inReader, const Surfaces& inS, int inFace, cr::Array<u8>& outPixels, cr::String& outError)
+bool DecodeRgba8(const Reader& inReader, const Surfaces& inS, i32 inFace, cr::Array<u8>& outPixels, cr::String& outError)
 {
 	const Layout& layout = inS.Layout;
 	const u32 width = inS.Width, height = inS.Height;
@@ -292,7 +292,7 @@ bool DecodeRgba8(const Reader& inReader, const Surfaces& inS, int inFace, cr::Ar
 }
 
 // Decodes face `face` to linear radiance, top row first.
-bool DecodeRadiance(const Reader& inReader, const Surfaces& inS, int inFace, cr::Float3* outTexels, cr::String& outError)
+bool DecodeRadiance(const Reader& inReader, const Surfaces& inS, i32 inFace, cr::Float3* outTexels, cr::String& outError)
 {
 	const Codec codec = inS.Layout.Codec;
 	const u32 width = inS.Width, height = inS.Height;
@@ -314,7 +314,7 @@ bool DecodeRadiance(const Reader& inReader, const Surfaces& inS, int inFace, cr:
 				for (u32 x = 0; x < width; ++x)
 				{
 					const u8* p = src + y * rowBytes + usize(x) * inS.Layout.Bytes;
-					for (int k = 0; k < 3; ++k)
+					for (i32 k = 0; k < 3; ++k)
 					{
 						if (codec == Codec::eHALF)
 						{
@@ -335,13 +335,13 @@ bool DecodeRadiance(const Reader& inReader, const Surfaces& inS, int inFace, cr:
 		{
 			for (u32 bx = 0; bx < (width + 3) / 4; ++bx)
 			{
-				float rgb[48];
+				f32 rgb[48];
 				bcdec_bc6h_float(src + by * rowBytes + bx * 16, rgb, 12, codec == Codec::eBC6S);
 				for (u32 y = 0; y < 4 && by * 4 + y < height; ++y)
 				{
 					for (u32 x = 0; x < 4 && bx * 4 + x < width; ++x)
 					{
-						const float* p = &rgb[(y * 4 + x) * 3];
+						const f32* p = &rgb[(y * 4 + x) * 3];
 						row(by * 4 + y)[bx * 4 + x] = {p[0], p[1], p[2]};
 					}
 				}
@@ -357,9 +357,9 @@ bool DecodeRadiance(const Reader& inReader, const Surfaces& inS, int inFace, cr:
 	}
 	for (usize i = 0; i < usize(width) * height; ++i)
 	{
-		for (int k = 0; k < 3; ++k)
+		for (i32 k = 0; k < 3; ++k)
 		{
-			const float c = rgba[i * 4 + k] / 255.0f; // sRGB -> linear
+			const f32 c = rgba[i * 4 + k] / 255.0f; // sRGB -> linear
 			outTexels[i][k] = c <= 0.04045f ? c / 12.92f : cr::Pow((c + 0.055f) / 1.055f, 2.4f);
 		}
 	}
@@ -789,8 +789,8 @@ bool DecodeDdsOrKtx(const u8* inData, usize inSize, Image& outImage, cr::String&
 	{
 		return false;
 	}
-	outImage.Width = int(surfaces.Width);
-	outImage.Height = int(surfaces.Height);
+	outImage.Width = i32(surfaces.Width);
+	outImage.Height = i32(surfaces.Height);
 	outImage.Pixels = cr::Move(pixels);
 	return true;
 }
@@ -809,10 +809,10 @@ bool DecodeDdsOrKtxCube(const u8* inData, usize inSize, Environment& outEnvironm
 		return false;
 	}
 	Environment result;
-	result.Size = int(surfaces.Width);
+	result.Size = i32(surfaces.Width);
 	const usize faceTexels = usize(result.Size) * result.Size;
 	result.Texels.resize(faceTexels * 6);
-	for (int face = 0; face < 6; ++face)
+	for (i32 face = 0; face < 6; ++face)
 	{
 		if (!DecodeRadiance(in, surfaces, face, &result.Texels[faceTexels * face], outError))
 		{

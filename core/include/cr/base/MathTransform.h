@@ -39,7 +39,7 @@ inline Float4x4 Scale(const Float4x4& inMatrix, const Float3& inScale)
 {
 	return glm::scale(inMatrix, inScale);
 }
-inline Float4x4 Rotate(const Float4x4& inMatrix, float inRadians, const Float3& inAxis)
+inline Float4x4 Rotate(const Float4x4& inMatrix, f32 inRadians, const Float3& inAxis)
 {
 	return glm::rotate(inMatrix, inRadians, inAxis);
 }
@@ -47,11 +47,11 @@ inline Float4x4 LookAt(const Float3& inEye, const Float3& inCenter, const Float3
 {
 	return glm::lookAt(inEye, inCenter, inUp);
 }
-inline Float4x4 Perspective(float inFovY, float inAspect, float inNear, float inFar)
+inline Float4x4 Perspective(f32 inFovY, f32 inAspect, f32 inNear, f32 inFar)
 {
 	return glm::perspective(inFovY, inAspect, inNear, inFar);
 }
-inline Float4x4 Ortho(float inLeft, float inRight, float inBottom, float inTop, float inNear, float inFar)
+inline Float4x4 Ortho(f32 inLeft, f32 inRight, f32 inBottom, f32 inTop, f32 inNear, f32 inFar)
 {
 	return glm::ortho(inLeft, inRight, inBottom, inTop, inNear, inFar);
 }
@@ -82,11 +82,11 @@ Float4 MakeFloat4(const T* inValues)
 	return Float4(glm::make_vec4(inValues));
 }
 
-inline u16 PackHalf(float inValue)
+inline u16 PackHalf(f32 inValue)
 {
 	return glm::packHalf1x16(inValue);
 }
-inline float UnpackHalf(u16 inValue)
+inline f32 UnpackHalf(u16 inValue)
 {
 	return glm::unpackHalf1x16(inValue);
 }

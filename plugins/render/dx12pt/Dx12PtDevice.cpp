@@ -19,7 +19,7 @@ using Microsoft::WRL::ComPtr;
 
 cr::String Narrow(const wchar_t* inText)
 {
-	const int size = WideCharToMultiByte(CP_UTF8, 0, inText, -1, nullptr, 0, nullptr, nullptr);
+	const i32 size = WideCharToMultiByte(CP_UTF8, 0, inText, -1, nullptr, 0, nullptr, nullptr);
 	cr::String out(size > 1 ? usize(size) - 1 : 0, '\0');
 	if (size > 1)
 	{
@@ -92,7 +92,7 @@ public:
 
 private:
 	// --gpu <n>, else the first suitable adapter in high-performance order.
-	bool CreateDevice(bool inDebug, int inGpuIndex)
+	bool CreateDevice(bool inDebug, i32 inGpuIndex)
 	{
 		if (inDebug)
 		{
@@ -125,7 +125,7 @@ private:
 			adapter->GetDesc1(&desc);
 			const cr::String problem = CheckAdapter(adapter.Get());
 			LogInfo("Direct3D 12 GPU {}: {}{}", i, Narrow(desc.Description), problem.empty() ? "" : " (unusable: " + problem + ")");
-			if (inGpuIndex >= 0 ? int(i) == inGpuIndex : (problem.empty() && !chosen))
+			if (inGpuIndex >= 0 ? i32(i) == inGpuIndex : (problem.empty() && !chosen))
 			{
 				if (!problem.empty())
 				{

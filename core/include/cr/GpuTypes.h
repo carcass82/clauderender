@@ -102,10 +102,10 @@ struct TextureDesc
 {
 	TextureType Type = TextureType::eTEX2_D;
 	PixelFormat Format = PixelFormat::eRGB_A8;
-	int Width = 1;
-	int Height = 1;
-	int Layers = 1;    // array layers (Tex2DArray), 6 for cube maps
-	int MipLevels = 1; // 0 = full mip chain
+	i32 Width = 1;
+	i32 Height = 1;
+	i32 Layers = 1;    // array layers (Tex2DArray), 6 for cube maps
+	i32 MipLevels = 1; // 0 = full mip chain
 	TextureUsage Usage = TextureUsage::eSAMPLED;
 	const void* Data = nullptr; // optional mip 0 / layer 0 contents
 	cr::String DebugName;
@@ -141,7 +141,7 @@ struct SamplerDesc
 	Filter MagFilter = Filter::eLINEAR;
 	bool Mipmaps = true;
 	AddressMode Address = AddressMode::eREPEAT;
-	float MaxAnisotropy = 1.0f;
+	f32 MaxAnisotropy = 1.0f;
 	bool Compare = false; // depth comparison (shadow samplers)
 	CompareOp CompareOp = CompareOp::eLESS_EQUAL;
 	cr::Float4 BorderColor{1.0f};
@@ -211,8 +211,8 @@ struct PipelineDesc
 	CompareOp DepthCompare = CompareOp::eLESS_EQUAL;
 	BlendMode Blend = BlendMode::eOPAQUE;
 	bool ColorWrite = true;
-	float DepthBiasConstant = 0.0f; // polygon offset units
-	float DepthBiasSlope = 0.0f;    // polygon offset factor
+	f32 DepthBiasConstant = 0.0f; // polygon offset units
+	f32 DepthBiasSlope = 0.0f;    // polygon offset factor
 	cr::String DebugName;
 };
 
@@ -223,13 +223,13 @@ struct FramebufferDesc
 {
 	cr::Array<TextureHandle> Colors;
 	TextureHandle Depth;
-	int DepthLayer = -1; // >= 0: attach a single layer of an array/cube depth texture
+	i32 DepthLayer = -1; // >= 0: attach a single layer of an array/cube depth texture
 	cr::String DebugName;
 };
 
 struct Viewport
 {
-	int X = 0, Y = 0, Width = 0, Height = 0; // width/height 0 = whole target
+	i32 X = 0, Y = 0, Width = 0, Height = 0; // width/height 0 = whole target
 };
 
 struct PassDesc
@@ -238,7 +238,7 @@ struct PassDesc
 	bool ClearColor = true;
 	bool ClearDepth = true;
 	cr::Float4 Color{0.0f, 0.0f, 0.0f, 1.0f};
-	float Depth = 1.0f;
+	f32 Depth = 1.0f;
 	Viewport Viewport;
 	cr::String DebugName;
 };
@@ -255,7 +255,7 @@ struct DeviceCaps
 	cr::String DeviceName;
 	bool Rasterization = false; // implements the raster part of IRenderDevice
 	bool ComputeShaders = false;
-	int MaxTextureSize = 0;
+	i32 MaxTextureSize = 0;
 };
 
 } // namespace cr

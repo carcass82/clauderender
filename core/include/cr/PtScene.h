@@ -18,11 +18,11 @@ struct CR_API PtScene
 	TriangleBvh Bvh;
 	cr::Array<PtTriangle> Triangles;
 	cr::Array<PtMaterial> Materials;
-	cr::Array<PtTexture> Textures;   // point into scene->images
-	cr::Array<float> SrgbToLinear;   // 256 entries
-	cr::Array<float> EnvironmentCdf; // empty without an environment to sample
-	cr::Float3 Background{0.0f};     // black unless the scene sets one
-	float Epsilon = 1e-4f;
+	cr::Array<PtTexture> Textures; // point into scene->images
+	cr::Array<f32> SrgbToLinear;   // 256 entries
+	cr::Array<f32> EnvironmentCdf; // empty without an environment to sample
+	cr::Float3 Background{0.0f};   // black unless the scene sets one
+	f32 Epsilon = 1e-4f;
 	bool HasTranslucent = false; // some material is blended (shadow rays look through it)
 
 	void Build(const Scene& inScene);

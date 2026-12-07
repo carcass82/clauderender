@@ -18,11 +18,11 @@ class UiLayer;
 // Performance of the main loop, averaged over about half a second (zero until the first one).
 struct FrameStats
 {
-	float Fps = 0.0f;
-	float FrameMs = 0.0f;      // the whole loop, including the wait for vsync
-	float UpdateMs = 0.0f;     // OnUpdate()
-	float RenderMs = 0.0f;     // CPU time of OnRender()
-	float GpuRenderMs = -1.0f; // GPU time of the work OnRender() submitted; negative: not measured
+	f32 Fps = 0.0f;
+	f32 FrameMs = 0.0f;      // the whole loop, including the wait for vsync
+	f32 UpdateMs = 0.0f;     // OnUpdate()
+	f32 RenderMs = 0.0f;     // CPU time of OnRender()
+	f32 GpuRenderMs = -1.0f; // GPU time of the work OnRender() submitted; negative: not measured
 };
 
 // Base class for every app / technique. Subclass it, override the On*() hooks, call Run().
@@ -48,15 +48,15 @@ public:
 	explicit Application(cr::String inTitle = "clauderender");
 	virtual ~Application();
 
-	int Run(int inArgc, char** inArgv);
+	i32 Run(i32 inArgc, char** inArgv);
 
 protected:
 	virtual bool OnInit() { return true; }
-	virtual void OnUpdate(float /*dt*/) {}
+	virtual void OnUpdate(f32 /*dt*/) {}
 	virtual void OnRender() {}
 	// Widgets (cr/Ui.h) of the app, once per frame. Not called with --noui.
 	virtual void OnUi() {}
-	virtual void OnResize(int /*width*/, int /*height*/) {}
+	virtual void OnResize(i32 /*width*/, i32 /*height*/) {}
 	virtual void OnShutdown() {}
 	// Appended to the window title after the fps counter.
 	virtual cr::String OnStatus() { return {}; }

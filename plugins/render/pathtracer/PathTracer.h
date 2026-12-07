@@ -24,9 +24,9 @@ public:
 	cr::String Status() const override;
 
 private:
-	static constexpr int kTILE_SIZE = 16;
+	static constexpr i32 kTILE_SIZE = 16;
 
-	void RenderTile(int inTileIndex, int inTilesX, const cr::PtSceneView& inScene);
+	void RenderTile(i32 inTileIndex, i32 inTilesX, const cr::PtSceneView& inScene);
 
 	cr::IWindow& Window;
 	cr::CpuFramebuffer& Framebuffer;
@@ -36,5 +36,5 @@ private:
 	cr::PtView View;
 	cr::Array<cr::Float3> Accum; // sum of radiance samples per pixel
 	u32 SampleCount = 0;
-	double TotalMs = 0.0;
+	f64 TotalMs = 0.0;
 };

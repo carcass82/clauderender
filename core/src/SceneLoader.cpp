@@ -15,7 +15,7 @@ bool LoadGltf(const cr::String& inPath, Scene& outScene);
 bool LoadScene(const cr::String& inPath, Scene& outScene)
 {
 	cr::String ext = cr::Path(inPath).extension().string();
-	cr::Transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char inC) { return char(cr::ToLower(inC)); });
+	cr::Transform(ext.begin(), ext.end(), ext.begin(), [](u8 inC) { return char(cr::ToLower(inC)); });
 
 	bool ok = false;
 	if (ext == ".json")

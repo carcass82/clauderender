@@ -13,7 +13,7 @@ namespace cr
 // other, each size x size with the top row first (layout and lookup: cr/CubeMap.h, CubeFromWorld()).
 struct Environment
 {
-	int Size = 0;
+	i32 Size = 0;
 	cr::Array<cr::Float3> Texels;
 
 	bool IsValid() const { return Size > 0 && Texels.size() == usize(Size) * Size * 6; }

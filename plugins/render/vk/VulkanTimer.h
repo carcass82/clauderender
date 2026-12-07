@@ -11,7 +11,7 @@ struct VulkanTimer
 {
 	VkQueryPool Pool = VK_NULL_HANDLE; // stays null when the queue cannot write timestamps
 	u64 Mask = 0;                      // the queue's valid timestamp bits
-	double NsPerTick = 0.0;
+	f64 NsPerTick = 0.0;
 
 	void Create(VkPhysicalDevice inGpu, VkDevice inDevice, u32 inQueueFamily, u32 inPairs)
 	{
@@ -56,14 +56,14 @@ struct VulkanTimer
 	void End(VkCommandBuffer inCommands, u32 inPair) const { Write(inCommands, inPair * 2 + 1); }
 
 	// Milliseconds of a pair whose commands have finished; negative when not available.
-	float Read(VkDevice inDevice, u32 inPair) const
+	f32 Read(VkDevice inDevice, u32 inPair) const
 	{
 		u64 ticks[2]{};
 		if (!Pool || vkGetQueryPoolResults(inDevice, Pool, inPair * 2, 2, sizeof(ticks), ticks, sizeof(u64), VK_QUERY_RESULT_64_BIT) != VK_SUCCESS)
 		{
 			return -1.0f;
 		}
-		return float(double((ticks[1] - ticks[0]) & Mask) * NsPerTick * 1e-6);
+		return f32(f64((ticks[1] - ticks[0]) & Mask) * NsPerTick * 1e-6);
 	}
 
 private:

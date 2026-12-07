@@ -61,14 +61,14 @@ struct MemberDeco
 	u32 Offset = 0;
 	u32 MatrixStride = 16;
 	bool RowMajor = false;
-	int BuiltIn = -1;
+	i32 BuiltIn = -1;
 };
 
 struct Deco
 {
-	int Location = -1;
-	int Binding = -1;
-	int BuiltIn = -1;
+	i32 Location = -1;
+	i32 Binding = -1;
+	i32 BuiltIn = -1;
 	u32 ArrayStride = 0;
 	bool Flat = false, NoPerspective = false, Block = false, BufferBlock = false;
 	cr::Array<MemberDeco> Members;
@@ -261,13 +261,13 @@ private:
 					switch (spv::Decoration(inOperands[2]))
 					{
 					case spv::DecorationLocation:
-						d.Location = int(inOperands[3]);
+						d.Location = i32(inOperands[3]);
 						break;
 					case spv::DecorationBinding:
-						d.Binding = int(inOperands[3]);
+						d.Binding = i32(inOperands[3]);
 						break;
 					case spv::DecorationBuiltIn:
-						d.BuiltIn = int(inOperands[3]);
+						d.BuiltIn = i32(inOperands[3]);
 						break;
 					case spv::DecorationArrayStride:
 						d.ArrayStride = inOperands[3];
@@ -312,7 +312,7 @@ private:
 						m.RowMajor = false;
 						break;
 					case spv::DecorationBuiltIn:
-						m.BuiltIn = int(inOperands[4]);
+						m.BuiltIn = i32(inOperands[4]);
 						break;
 					default:
 						break;
@@ -352,7 +352,7 @@ private:
 
 	void SetConstant(u32 inReg, u32 inScalar, u32 inValue)
 	{
-		for (int l = 0; l < kLANES; ++l)
+		for (i32 l = 0; l < kLANES; ++l)
 		{
 			ProgImpl.RegTemplate[inReg + inScalar * kLANES + l].U = inValue;
 		}
@@ -536,7 +536,7 @@ private:
 		{
 			const bool storageBuffer = storage == spv::StorageClassStorageBuffer || typeDeco.BufferBlock;
 			p.Space = storageBuffer ? Space::eSTORAGE : Space::eUNIFORM;
-			const int base = storageBuffer ? int(kSTORAGE_BUFFER_BINDING_BASE) : int(kUNIFORM_BINDING_BASE);
+			const i32 base = storageBuffer ? i32(kSTORAGE_BUFFER_BINDING_BASE) : i32(kUNIFORM_BINDING_BASE);
 			p.Buffer = u32(cr::Max(deco.Binding - base, 0));
 			if (p.Buffer >= kMAX_BINDINGS)
 			{
@@ -547,7 +547,7 @@ private:
 		case spv::StorageClassUniformConstant:
 		{
 			p.Space = Space::eBINDING;
-			p.Buffer = u32(cr::Max(deco.Binding - int(kTEXTURE_BINDING_BASE), 0));
+			p.Buffer = u32(cr::Max(deco.Binding - i32(kTEXTURE_BINDING_BASE), 0));
 			u32 t = pointee;
 			while (T(t).Kind == Kind::eARRAY)
 			{
@@ -592,7 +592,7 @@ private:
 	void InterfaceVariable(bool inInput, u32 inId, u32 inType, u32 inBase)
 	{
 		const Deco& deco = Decos[inId];
-		auto builtIn = [&](int inWhich, u32 inOffset)
+		auto builtIn = [&](i32 inWhich, u32 inOffset)
 		{
 			switch (spv::BuiltIn(inWhich))
 			{
@@ -1551,7 +1551,7 @@ private:
 // ------------------------------------------------------------------------------------------------
 // Execution helpers
 // ------------------------------------------------------------------------------------------------
-inline Word F(float inF)
+inline Word F(f32 inF)
 {
 	return Word{.F = inF};
 }
@@ -1568,7 +1568,7 @@ inline Word B(bool inB)
 	return Word{.U = inB ? 1u : 0u};
 }
 
-i32 FloatToInt(float inF)
+i32 FloatToInt(f32 inF)
 {
 	if (!(inF == inF))
 	{
@@ -1585,7 +1585,7 @@ i32 FloatToInt(float inF)
 	return i32(inF);
 }
 
-u32 FloatToUint(float inF)
+u32 FloatToUint(f32 inF)
 {
 	if (!(inF > 0.0f))
 	{
@@ -1598,7 +1598,7 @@ u32 FloatToUint(float inF)
 	return u32(inF);
 }
 
-float Sign(float inX)
+f32 Sign(f32 inX)
 {
 	return inX > 0.0f ? 1.0f : inX < 0.0f ? -1.0f : 0.0f;
 }
@@ -1639,7 +1639,7 @@ u32 Invocation::Run(const Resources& inRes, u32 inLaneMask)
 	{
 		for (u32 s = 0; s < scalars; ++s)
 		{
-			for (int l = 0; l < kLANES; ++l)
+			for (i32 l = 0; l < kLANES; ++l)
 			{
 				m[(mem + s) * kLANES + l] = R[reg + s * kLANES + l];
 			}
@@ -1647,7 +1647,7 @@ u32 Invocation::Run(const Resources& inRes, u32 inLaneMask)
 	}
 
 	u16 block[kLANES], previous[kLANES] = {kDONE, kDONE, kDONE, kDONE};
-	for (int l = 0; l < kLANES; ++l)
+	for (i32 l = 0; l < kLANES; ++l)
 	{
 		block[l] = (inLaneMask >> l) & 1 ? 0 : kDONE;
 	}
@@ -1655,14 +1655,14 @@ u32 Invocation::Run(const Resources& inRes, u32 inLaneMask)
 	Word* phiTemp = PhiTemp.data();
 
 #define LANES \
-	for (int l = 0; l < kLANES; ++l) \
+	for (i32 l = 0; l < kLANES; ++l) \
 		if (mask & (1u << l))
 #define V(reg, s) R[(reg) + (s) * kLANES + l]
 
 	for (;;)
 	{
 		u16 b = kDONE;
-		for (int l = 0; l < kLANES; ++l)
+		for (i32 l = 0; l < kLANES; ++l)
 		{
 			b = cr::Min(b, block[l]);
 		}
@@ -1671,7 +1671,7 @@ u32 Invocation::Run(const Resources& inRes, u32 inLaneMask)
 			break;
 		}
 		u32 mask = 0;
-		for (int l = 0; l < kLANES; ++l)
+		for (i32 l = 0; l < kLANES; ++l)
 		{
 			if (block[l] == b)
 			{
@@ -1881,8 +1881,8 @@ u32 Invocation::Run(const Resources& inRes, u32 inLaneMask)
 				UNARY(OpLogicalNot, B(!x.U))
 				UNARY(OpConvertFToS, I(FloatToInt(x.F)))
 				UNARY(OpConvertFToU, U(FloatToUint(x.F)))
-				UNARY(OpConvertSToF, F(float(x.I)))
-				UNARY(OpConvertUToF, F(float(x.U)))
+				UNARY(OpConvertSToF, F(f32(x.I)))
+				UNARY(OpConvertUToF, F(f32(x.U)))
 				UNARY(OpBitcast, x)
 				UNARY(OpUConvert, x)
 				UNARY(OpSConvert, x)
@@ -1929,14 +1929,14 @@ u32 Invocation::Run(const Resources& inRes, u32 inLaneMask)
 				const bool width = in.Op == spv::OpFwidth || in.Op == spv::OpFwidthFine || in.Op == spv::OpFwidthCoarse;
 				for (u32 s = 0; s < n; ++s)
 				{
-					float v[kLANES];
-					for (int l = 0; l < kLANES; ++l)
+					f32 v[kLANES];
+					for (i32 l = 0; l < kLANES; ++l)
 					{
 						v[l] = V(a, s).F;
 					}
 					LANES
 					{
-						const float ddx = v[(l & 2) | 1] - v[l & 2], ddy = v[2 | (l & 1)] - v[l & 1];
+						const f32 ddx = v[(l & 2) | 1] - v[l & 2], ddy = v[2 | (l & 1)] - v[l & 1];
 						V(d, s) = F(!fragment ? 0.0f : width ? cr::Abs(ddx) + cr::Abs(ddy) : dx ? ddx : ddy);
 					}
 				}
@@ -2005,7 +2005,7 @@ u32 Invocation::Run(const Resources& inRes, u32 inLaneMask)
 			case spv::OpMatrixTimesScalar:
 				LANES
 				{
-					const float k = V(bb, 0).F;
+					const f32 k = V(bb, 0).F;
 					for (u32 s = 0; s < n; ++s)
 					{
 						V(d, s) = F(V(a, s).F * k);
@@ -2015,7 +2015,7 @@ u32 Invocation::Run(const Resources& inRes, u32 inLaneMask)
 			case spv::OpDot:
 				LANES
 				{
-					float sum = 0.0f;
+					f32 sum = 0.0f;
 					for (u32 s = 0; s < in.M; ++s)
 					{
 						sum += V(a, s).F * V(bb, s).F;
@@ -2027,10 +2027,10 @@ u32 Invocation::Run(const Resources& inRes, u32 inLaneMask)
 			{ // n rows, in.m columns
 				LANES
 				{
-					float r[4] = {};
+					f32 r[4] = {};
 					for (u32 col = 0; col < in.M; ++col)
 					{
-						const float v = V(bb, col).F;
+						const f32 v = V(bb, col).F;
 						for (u32 row = 0; row < n && row < 4; ++row)
 						{
 							r[row] += V(a, col * n + row).F * v;
@@ -2046,7 +2046,7 @@ u32 Invocation::Run(const Resources& inRes, u32 inLaneMask)
 			case spv::OpVectorTimesMatrix: // in.m rows, n columns
 				LANES for (u32 col = 0; col < n; ++col)
 				{
-					float sum = 0.0f;
+					f32 sum = 0.0f;
 					for (u32 row = 0; row < in.M; ++row)
 					{
 						sum += V(a, row).F * V(bb, col * in.M + row).F;
@@ -2059,12 +2059,12 @@ u32 Invocation::Run(const Resources& inRes, u32 inLaneMask)
 				const u32 rows = c, inner = in.M, cols = n / rows;
 				LANES
 				{
-					float r[16];
+					f32 r[16];
 					for (u32 col = 0; col < cols; ++col)
 					{
 						for (u32 row = 0; row < rows; ++row)
 						{
-							float sum = 0.0f;
+							f32 sum = 0.0f;
 							for (u32 k = 0; k < inner; ++k)
 							{
 								sum += V(a, k * rows + row).F * V(bb, col * inner + k).F;
@@ -2106,22 +2106,22 @@ u32 Invocation::Run(const Resources& inRes, u32 inLaneMask)
 						}
 						for (u32 s = 0; s < n; ++s)
 						{
-							V(d, s) = F(result[int(s)]);
+							V(d, s) = F(result[i32(s)]);
 						}
 					}
 					break;
 				}
 				// Coordinates of all lanes (derivatives need the whole quad).
 				cr::Float2 uv[kLANES];
-				float layer[kLANES], ref[kLANES];
-				for (int l = 0; l < kLANES; ++l)
+				f32 layer[kLANES], ref[kLANES];
+				for (i32 l = 0; l < kLANES; ++l)
 				{
 					uv[l] = {R[bb + l].F, R[bb + kLANES + l].F};
 					layer[l] = arrayed ? R[bb + 2 * kLANES + l].F : 0.0f;
 					ref[l] = dref ? R[c + l].F : 0.0f;
 					if (proj)
 					{ // last coordinate divides
-						const float q = R[bb + (arrayed ? 3 : 2) * kLANES + l].F;
+						const f32 q = R[bb + (arrayed ? 3 : 2) * kLANES + l].F;
 						uv[l] /= q;
 						ref[l] /= q;
 					}
@@ -2146,8 +2146,8 @@ u32 Invocation::Run(const Resources& inRes, u32 inLaneMask)
 							ddy = uv[2 | (l & 1)] - uv[l & 1];
 						}
 						const bool explicitLod = in.M & kSAMPLE_EXPLICIT_LOD;
-						const float lod = explicitLod ? R[lodReg + l].F : 0.0f;
-						const int layerIndex = int(cr::Floor(layer[l] + 0.5f));
+						const f32 lod = explicitLod ? R[lodReg + l].F : 0.0f;
+						const i32 layerIndex = i32(cr::Floor(layer[l] + 0.5f));
 						if (dref)
 						{
 							result.x = SampleCompare(*tex, *smp, uv[l], layerIndex, ref[l], ddx, ddy, explicitLod || !fragment, lod);
@@ -2158,13 +2158,13 @@ u32 Invocation::Run(const Resources& inRes, u32 inLaneMask)
 						}
 						else
 						{
-							const float bias = (in.M & kSAMPLE_BIAS) ? R[biasReg + l].F : 0.0f;
+							const f32 bias = (in.M & kSAMPLE_BIAS) ? R[biasReg + l].F : 0.0f;
 							result = SampleGrad(*tex, *smp, uv[l], layerIndex, ddx, ddy, bias);
 						}
 					}
 					for (u32 s = 0; s < n; ++s)
 					{
-						V(d, s) = F(result[int(s)]);
+						V(d, s) = F(result[i32(s)]);
 					}
 				}
 				break;
@@ -2177,9 +2177,9 @@ u32 Invocation::Run(const Resources& inRes, u32 inLaneMask)
 					cr::Float4 result(0.0f, 0.0f, 0.0f, 1.0f);
 					if (tex)
 					{
-						const int mip = c == kNONE ? 0 : R[c + l].I;
-						const int x = R[bb + l].I, y = R[bb + kLANES + l].I;
-						const int layer = (in.M & kSAMPLE_ARRAYED) ? R[bb + 2 * kLANES + l].I : 0;
+						const i32 mip = c == kNONE ? 0 : R[c + l].I;
+						const i32 x = R[bb + l].I, y = R[bb + kLANES + l].I;
+						const i32 layer = (in.M & kSAMPLE_ARRAYED) ? R[bb + 2 * kLANES + l].I : 0;
 						if (mip >= 0 && mip < tex->Mips && x >= 0 && y >= 0 && x < tex->Width(mip) && y < tex->Height(mip) && layer >= 0
 						    && layer < tex->Layers)
 						{
@@ -2188,7 +2188,7 @@ u32 Invocation::Run(const Resources& inRes, u32 inLaneMask)
 					}
 					for (u32 s = 0; s < n; ++s)
 					{
-						V(d, s) = F(result[int(s)]);
+						V(d, s) = F(result[i32(s)]);
 					}
 				}
 				break;
@@ -2198,7 +2198,7 @@ u32 Invocation::Run(const Resources& inRes, u32 inLaneMask)
 				{
 					const u32 slot = R[a + l].U;
 					const SwTexture* tex = slot < kMAX_BINDINGS ? inRes.Textures[slot] : nullptr;
-					const int mip = bb == kNONE ? 0 : R[bb + l].I;
+					const i32 mip = bb == kNONE ? 0 : R[bb + l].I;
 					const i32 size[3] = {tex ? tex->Width(mip) : 0, tex ? tex->Height(mip) : 0, tex ? tex->Layers : 0};
 					for (u32 s = 0; s < n && s < 3; ++s)
 					{
@@ -2306,7 +2306,7 @@ u32 Invocation::Run(const Resources& inRes, u32 inLaneMask)
 					     F(
 							 [&]
 							 {
-								 float t = cr::Clamp((z.F - x.F) / (y.F - x.F), 0.0f, 1.0f);
+								 f32 t = cr::Clamp((z.F - x.F) / (y.F - x.F), 0.0f, 1.0f);
 								 return t * t * (3.0f - 2.0f * t);
 							 }()))
 					EXT3(Fma, F(x.F * y.F + z.F))
@@ -2314,7 +2314,7 @@ u32 Invocation::Run(const Resources& inRes, u32 inLaneMask)
 				case GLSLstd450Length:
 					LANES
 					{
-						float sum = 0.0f;
+						f32 sum = 0.0f;
 						for (u32 s = 0; s < in.M; ++s)
 						{
 							sum += V(a, s).F * V(a, s).F;
@@ -2325,10 +2325,10 @@ u32 Invocation::Run(const Resources& inRes, u32 inLaneMask)
 				case GLSLstd450Distance:
 					LANES
 					{
-						float sum = 0.0f;
+						f32 sum = 0.0f;
 						for (u32 s = 0; s < in.M; ++s)
 						{
-							const float t = V(a, s).F - V(bb, s).F;
+							const f32 t = V(a, s).F - V(bb, s).F;
 							sum += t * t;
 						}
 						V(d, 0) = F(cr::Sqrt(sum));
@@ -2337,12 +2337,12 @@ u32 Invocation::Run(const Resources& inRes, u32 inLaneMask)
 				case GLSLstd450Normalize:
 					LANES
 					{
-						float sum = 0.0f;
+						f32 sum = 0.0f;
 						for (u32 s = 0; s < n; ++s)
 						{
 							sum += V(a, s).F * V(a, s).F;
 						}
-						const float inv = 1.0f / cr::Sqrt(sum);
+						const f32 inv = 1.0f / cr::Sqrt(sum);
 						for (u32 s = 0; s < n; ++s)
 						{
 							V(d, s) = F(V(a, s).F * inv);
@@ -2354,7 +2354,7 @@ u32 Invocation::Run(const Resources& inRes, u32 inLaneMask)
 					{
 						const cr::Float3 x(V(a, 0).F, V(a, 1).F, V(a, 2).F), y(V(bb, 0).F, V(bb, 1).F, V(bb, 2).F);
 						const cr::Float3 r = cr::Cross(x, y);
-						for (int s = 0; s < 3; ++s)
+						for (i32 s = 0; s < 3; ++s)
 						{
 							V(d, s) = F(r[s]);
 						}
@@ -2363,7 +2363,7 @@ u32 Invocation::Run(const Resources& inRes, u32 inLaneMask)
 				case GLSLstd450FaceForward: // N, I, Nref
 					LANES
 					{
-						float dot = 0.0f;
+						f32 dot = 0.0f;
 						for (u32 s = 0; s < n; ++s)
 						{
 							dot += V(c, s).F * V(bb, s).F;
@@ -2377,7 +2377,7 @@ u32 Invocation::Run(const Resources& inRes, u32 inLaneMask)
 				case GLSLstd450Reflect: // I, N
 					LANES
 					{
-						float dot = 0.0f;
+						f32 dot = 0.0f;
 						for (u32 s = 0; s < n; ++s)
 						{
 							dot += V(bb, s).F * V(a, s).F;
@@ -2391,13 +2391,13 @@ u32 Invocation::Run(const Resources& inRes, u32 inLaneMask)
 				case GLSLstd450Refract: // I, N, eta
 					LANES
 					{
-						float dot = 0.0f;
+						f32 dot = 0.0f;
 						for (u32 s = 0; s < n; ++s)
 						{
 							dot += V(bb, s).F * V(a, s).F;
 						}
-						const float eta = V(c, 0).F;
-						const float k = 1.0f - eta * eta * (1.0f - dot * dot);
+						const f32 eta = V(c, 0).F;
+						const f32 k = 1.0f - eta * eta * (1.0f - dot * dot);
 						for (u32 s = 0; s < n; ++s)
 						{
 							V(d, s) = F(k < 0.0f ? 0.0f : eta * V(a, s).F - (eta * dot + cr::Sqrt(k)) * V(bb, s).F);
@@ -2407,8 +2407,8 @@ u32 Invocation::Run(const Resources& inRes, u32 inLaneMask)
 				case GLSLstd450Determinant:
 				case GLSLstd450MatrixInverse:
 				{
-					const u32 size = in.Op - kEXT_BASE == GLSLstd450Determinant ? u32(cr::LRound(cr::Sqrt(double(in.M))))
-					                                                            : u32(cr::LRound(cr::Sqrt(double(n))));
+					const u32 size = in.Op - kEXT_BASE == GLSLstd450Determinant ? u32(cr::LRound(cr::Sqrt(f64(in.M))))
+					                                                            : u32(cr::LRound(cr::Sqrt(f64(n))));
 					LANES
 					{
 						cr::Float4x4 m(1.0f);
@@ -2416,7 +2416,7 @@ u32 Invocation::Run(const Resources& inRes, u32 inLaneMask)
 						{
 							for (u32 row = 0; row < size; ++row)
 							{
-								m[int(col)][int(row)] = V(a, col * size + row).F;
+								m[i32(col)][i32(row)] = V(a, col * size + row).F;
 							}
 						}
 						if (in.Op - kEXT_BASE == GLSLstd450Determinant)
@@ -2434,7 +2434,7 @@ u32 Invocation::Run(const Resources& inRes, u32 inLaneMask)
 							{
 								for (u32 row = 0; row < size; ++row)
 								{
-									V(d, col * size + row) = F(inv[int(col)][int(row)]);
+									V(d, col * size + row) = F(inv[i32(col)][i32(row)]);
 								}
 							}
 						}
@@ -2459,7 +2459,7 @@ u32 Invocation::Run(const Resources& inRes, u32 inLaneMask)
 					LANES
 					{
 						const cr::Float4 v = cr::UnpackUnorm8x4(V(a, 0).U);
-						for (int s = 0; s < 4; ++s)
+						for (i32 s = 0; s < 4; ++s)
 						{
 							V(d, s) = F(v[s]);
 						}

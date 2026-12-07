@@ -34,7 +34,7 @@ struct SubMesh
 {
 	u32 FirstIndex = 0;
 	u32 IndexCount = 0;
-	int MaterialIndex = 0;
+	i32 MaterialIndex = 0;
 };
 
 struct CR_API MeshData

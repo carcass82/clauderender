@@ -37,13 +37,13 @@ void PtScene::Build(const Scene& inS)
 		pm.Tint = m.Diffuse;
 		HasTranslucent = HasTranslucent || m.Blend;
 		// Energy conservation: diffuse + specular reflectance must not exceed 1.
-		float total = PtMaxComponent(pm.Diffuse + pm.Specular);
+		f32 total = PtMaxComponent(pm.Diffuse + pm.Specular);
 		if (total > 1.0f)
 		{
 			pm.Diffuse /= total;
 			pm.Specular /= total;
 		}
-		float wd = PtLuminance(pm.Diffuse), ws = PtLuminance(pm.Specular);
+		f32 wd = PtLuminance(pm.Diffuse), ws = PtLuminance(pm.Specular);
 		pm.DiffuseProbability = wd + ws > 0.0f ? wd / (wd + ws) : 1.0f;
 		Materials.push_back(pm);
 	}
@@ -59,12 +59,12 @@ void PtScene::Build(const Scene& inS)
 		cr::Float3x3 normalMatrix = cr::Transpose(cr::Inverse(cr::Float3x3(inst.Transform)));
 		for (const SubMesh& sub : mesh.SubMeshes)
 		{
-			int material = cr::Clamp(sub.MaterialIndex, 0, int(Materials.size()) - 1);
+			i32 material = cr::Clamp(sub.MaterialIndex, 0, i32(Materials.size()) - 1);
 			for (u32 i = sub.FirstIndex; i + 2 < sub.FirstIndex + sub.IndexCount; i += 3)
 			{
 				const Vertex* v[3] = {&mesh.Vertices[mesh.Indices[i]], &mesh.Vertices[mesh.Indices[i + 1]], &mesh.Vertices[mesh.Indices[i + 2]]};
 				cr::Float3 p[3];
-				for (int k = 0; k < 3; ++k)
+				for (i32 k = 0; k < 3; ++k)
 				{
 					p[k] = cr::Float3(inst.Transform * cr::Float4(v[k]->Position, 1.0f));
 				}
@@ -91,7 +91,7 @@ void PtScene::Build(const Scene& inS)
 
 	auto start = cr::Now();
 	Bvh.Build(positions);
-	double ms = cr::ElapsedMs(start);
+	f64 ms = cr::ElapsedMs(start);
 	LogInfo("Path tracing: BVH over {} triangles, {} nodes, built in {:.1f} ms", Bvh.TriangleCount(), Bvh.NodeCount(), ms);
 
 	for (const Image& image : inS.Images)
@@ -99,9 +99,9 @@ void PtScene::Build(const Scene& inS)
 		Textures.push_back({image.Width, image.Height, image.Pixels.data()});
 	}
 	SrgbToLinear.resize(256);
-	for (int i = 0; i < 256; ++i)
+	for (i32 i = 0; i < 256; ++i)
 	{
-		float c = i / 255.0f;
+		f32 c = i / 255.0f;
 		SrgbToLinear[i] = c <= 0.04045f ? c / 12.92f : cr::Pow((c + 0.055f) / 1.055f, 2.4f);
 	}
 

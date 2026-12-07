@@ -17,14 +17,14 @@ class CudaDevice final : public RendererOnlyDevice
 public:
 	bool Init(IWindow& inWindow, const DeviceOptions& inOptions) override
 	{
-		int count = 0;
+		i32 count = 0;
 		if (!CUDA_CHECK(cudaGetDeviceCount(&count)) || count == 0)
 		{
 			LogError("CUDA: no CUDA device available (driver missing or no NVIDIA GPU)");
 			return false;
 		}
-		int device = 0;
-		for (int i = 0; i < count; ++i)
+		i32 device = 0;
+		for (i32 i = 0; i < count; ++i)
 		{
 			cudaDeviceProp props{};
 			cudaGetDeviceProperties(&props, i);

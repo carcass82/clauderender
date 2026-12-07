@@ -33,7 +33,7 @@ Image Image::Load(const cr::String& inPath)
 		image.Path = inPath;
 		return image;
 	}
-	int channels = 0;
+	i32 channels = 0;
 	stbi_uc* data = stbi_load(inPath.c_str(), &image.Width, &image.Height, &channels, 4);
 	if (!data)
 	{

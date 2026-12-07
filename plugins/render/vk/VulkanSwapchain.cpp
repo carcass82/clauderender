@@ -33,7 +33,7 @@ bool VulkanSwapchain::Create(const VulkanContext& inCtx, u32 inWidth, u32 inHeig
 	{
 		// Shaders write gamma-encoded colors: an _SRGB or wider format shows them differently from GL.
 		chosen = formats[0];
-		cr::LogWarning("Vulkan: no 8-bit UNORM sRGB surface format, using format {}", int(chosen.format));
+		cr::LogWarning("Vulkan: no 8-bit UNORM sRGB surface format, using format {}", i32(chosen.format));
 	}
 
 	vkGetPhysicalDeviceSurfacePresentModesKHR(inCtx.PhysicalDevice, inCtx.Surface, &count, nullptr);

@@ -17,12 +17,12 @@
 namespace sw
 {
 
-constexpr int kLANES = 4;
+constexpr i32 kLANES = 4;
 constexpr u32 kMAX_BINDINGS = 8; // per resource kind, as in GlslCompiler.h
 
 union Word
 {
-	float F;
+	f32 F;
 	i32 I;
 	u32 U;
 };
@@ -94,7 +94,7 @@ public:
 
 	// Stage memory (inputs, outputs, builtins): scalar s of lane l is Memory()[s * kLANES + l].
 	Word* Memory() { return MemoryWords.data(); }
-	Word& At(u32 inScalar, int inLane) { return MemoryWords[usize(inScalar) * kLANES + inLane]; }
+	Word& At(u32 inScalar, i32 inLane) { return MemoryWords[usize(inScalar) * kLANES + inLane]; }
 
 	// Runs main() for the lanes in `laneMask` (bit per lane). Returns the mask of lanes that
 	// discarded (demote/kill).

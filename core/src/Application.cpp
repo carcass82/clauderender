@@ -114,7 +114,7 @@ void Application::SaveScreenshot(const cr::String& inPath)
 	}
 }
 
-int Application::Run(int inArgc, char** inArgv)
+i32 Application::Run(i32 inArgc, char** inArgv)
 {
 	ParsedArgs = CommandLine(inArgc, inArgv);
 
@@ -170,16 +170,16 @@ int Application::Run(int inArgc, char** inArgv)
 		return 1;
 	}
 
-	const int maxFrames = ParsedArgs.GetInt("frames", 0);
+	const i32 maxFrames = ParsedArgs.GetInt("frames", 0);
 	const cr::String screenshot = ParsedArgs.Get("screenshot");
 	cr::Int2 size = WindowPlugin->GetFramebufferSize();
 	OnResize(size.x, size.y);
 
 	auto last = cr::Now();
 	auto fpsStart = last;
-	int fpsFrames = 0;
-	double updateSum = 0.0, renderSum = 0.0, gpuSum = 0.0; // ms over the fps window
-	int gpuFrames = 0;
+	i32 fpsFrames = 0;
+	f64 updateSum = 0.0, renderSum = 0.0, gpuSum = 0.0; // ms over the fps window
+	i32 gpuFrames = 0;
 	while (!Quit)
 	{
 		WindowPlugin->PollEvents(InputData);
@@ -195,7 +195,7 @@ int Application::Run(int inArgc, char** inArgv)
 		}
 
 		auto now = cr::Now();
-		float dt = cr::SecondsBetween<float>(last, now);
+		f32 dt = cr::SecondsBetween<f32>(last, now);
 		last = now;
 
 		if (Ui)
@@ -221,7 +221,7 @@ int Application::Run(int inArgc, char** inArgv)
 		OnRender();
 		DevicePlugin->EndGpuTimer();
 		renderSum += cr::ElapsedMs(renderStart);
-		if (const float gpuMs = DevicePlugin->GpuTimeMs(); gpuMs >= 0.0f)
+		if (const f32 gpuMs = DevicePlugin->GpuTimeMs(); gpuMs >= 0.0f)
 		{
 			gpuSum += gpuMs;
 			++gpuFrames;
@@ -246,14 +246,14 @@ int Application::Run(int inArgc, char** inArgv)
 
 		++fpsFrames;
 		const auto presented = cr::Now();
-		const double elapsed = cr::SecondsBetween(fpsStart, presented);
+		const f64 elapsed = cr::SecondsBetween(fpsStart, presented);
 		if (elapsed >= 0.5)
 		{
-			CurrentStats = {.Fps = float(fpsFrames / elapsed),
-			                .FrameMs = float(elapsed * 1000.0 / fpsFrames),
-			                .UpdateMs = float(updateSum / fpsFrames),
-			                .RenderMs = float(renderSum / fpsFrames),
-			                .GpuRenderMs = gpuFrames > 0 ? float(gpuSum / gpuFrames) : -1.0f};
+			CurrentStats = {.Fps = f32(fpsFrames / elapsed),
+			                .FrameMs = f32(elapsed * 1000.0 / fpsFrames),
+			                .UpdateMs = f32(updateSum / fpsFrames),
+			                .RenderMs = f32(renderSum / fpsFrames),
+			                .GpuRenderMs = gpuFrames > 0 ? f32(gpuSum / gpuFrames) : -1.0f};
 			updateSum = renderSum = gpuSum = 0.0;
 			gpuFrames = 0;
 			cr::String title = cr::FormatString("{} - {:.0f} fps", Title, fpsFrames / elapsed);
