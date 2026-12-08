@@ -24,7 +24,7 @@ System dependencies (nothing is downloaded at build time):
 | glslang, SPIRV-Tools, SPIRV-Cross; Windows SDK (d3d11, d3d12, d3dcompiler) | `render_dx11` and `render_dx12` plugins (Windows only) |
 | Windows SDK (d3d12, DXC: `dxcapi.h`, `dxcompiler.lib`, `dxcompiler.dll`, `dxil.dll`) | `render_dx12pt` plugin (Windows only) |
 | glslang, SPIRV-Tools, SPIRV-Headers | `render_sw` plugin |
-| CUDA toolkit (nvcc) | `render_cuda` plugin (GPU code is built for the local GPU: `CMAKE_CUDA_ARCHITECTURES=native`; on a machine without a GPU pass e.g. `-DCMAKE_CUDA_ARCHITECTURES=75` or `-DCR_BUILD_RENDER_CUDA=OFF`) |
+| CUDA toolkit (nvcc) | `render_cudapt` plugin (GPU code is built for the local GPU: `CMAKE_CUDA_ARCHITECTURES=native`; on a machine without a GPU pass e.g. `-DCMAKE_CUDA_ARCHITECTURES=75` or `-DCR_BUILD_RENDER_CUDAPT=OFF`) |
 
 The model loaders are vendored in `external/` and always built: tinyobjloader (`.obj` + `.mtl`) and tinygltf v2 (`.gltf` / `.glb`, embedded images and `KHR_lights_punctual` included). The Vulkan kernel's helpers, volk and VulkanMemoryAllocator, are vendored there too. Versions and update notes are in `external/README.md`.
 
@@ -58,7 +58,7 @@ You need:
   & "$env:VCPKG_ROOT\vcpkg.exe" install --triplet x64-windows glm stb nlohmann-json imgui "sdl3[vulkan]" glfw3 glew opengl-registry egl-registry glslang spirv-tools spirv-headers spirv-cross
   ```
 - The [Vulkan SDK](https://vulkan.lunarg.com/) for `render_vk` and `render_vkpt` (headers, and the validation layer used by `--debug`).
-- The CUDA toolkit for `render_cuda` (tested: 13.5).
+- The CUDA toolkit for `render_cudapt` (tested: 13.5).
 
 Build from a shell with the 64-bit MSVC environment. In PowerShell (adjust the Visual Studio path to your version; the default "Developer PowerShell" targets 32-bit):
 
@@ -96,12 +96,12 @@ On Windows, replace `./build/bin/cr_viewer` with `.\build\bin\cr_viewer.exe`.
 ./build/bin/cr_viewer --scene assets/scenes/cornell.json --render dx11 # Direct3D 11 (Windows)
 ./build/bin/cr_viewer --scene assets/scenes/cornell.json --render dx12 # Direct3D 12 (Windows)
 ./build/bin/cr_viewer --scene assets/scenes/cornell.json --render sw  # software rasterizer, same shaders
-./build/bin/cr_viewer --scene assets/scenes/cornell.json --render pt  # software path tracer
-./build/bin/cr_viewer --scene assets/scenes/cornell.json --render cuda  # same path tracer on an NVIDIA GPU
+./build/bin/cr_viewer --scene assets/scenes/cornell.json --render swpt  # software path tracer
+./build/bin/cr_viewer --scene assets/scenes/cornell.json --render cudapt  # same path tracer on an NVIDIA GPU
 ./build/bin/cr_viewer --scene assets/scenes/cornell.json --render vkpt  # same, with Vulkan ray tracing
 ./build/bin/cr_viewer --scene assets/scenes/cornell.json --render dx12pt  # same, with DXR (Windows)
 ./build/bin/cr_viewer --window glfw --render sw     # any window plugin with any render kernel
-./build/bin/cr_viewer --scene assets/scenes/sky.json --render pt # sky cube map
+./build/bin/cr_viewer --scene assets/scenes/sky.json --render swpt # sky cube map
 ./build/bin/cr_viewer --help                        # list the options
 ./build/bin/cr_viewer --list-plugins
 ./build/bin/cr_viewer --debug                       # GL debug context / Vulkan validation layer
@@ -124,7 +124,7 @@ The Stats box has the scene name, the window and render plugins (name and file),
 | FPS, Frame | the whole main loop, so with vsync it follows the display |
 | Update | `OnUpdate`; CPU only, it submits no GPU work |
 | Render (CPU) | CPU time spent in `OnRender` |
-| Render (GPU) | GPU time of the work submitted by `OnRender`; `n/a` on `sw` and `pt`, which use no GPU |
+| Render (GPU) | GPU time of the work submitted by `OnRender`; `n/a` on `sw` and `swpt`, which use no GPU |
 
 The UI itself is in neither Render line. With vsync on an idle GPU may lower its clock, so the GPU time can read higher than under load; use `--novsync` to measure.
 
@@ -164,8 +164,8 @@ Shaders are read from `shaders/<language>/` in the source tree at startup. You c
 | `dx11` | Direct3D 11 (Windows) | `ForwardRenderer`, same shaders and output as `gl` |
 | `dx12` | Direct3D 12 (Windows) | `ForwardRenderer`, same shaders and output as `gl` |
 | `sw` | CPU rasterizer, no GPU API | `ForwardRenderer`, same shaders and output as `gl` |
-| `pt` | CPU, no GPU API | Progressive unbiased path tracer |
-| `cuda` | CUDA | The same path tracer, one GPU thread per pixel |
+| `swpt` | CPU, no GPU API | Progressive unbiased path tracer |
+| `cudapt` | CUDA | The same path tracer, one GPU thread per pixel |
 | `vkpt` | Vulkan 1.3 + KHR ray tracing | The same path tracer, ported to GLSL, on hardware ray tracing |
 | `dx12pt` | Direct3D 12 + DXR (Windows) | The same path tracer, ported to HLSL, on hardware ray tracing |
 
@@ -173,14 +173,14 @@ Apps call `cr::CreateRenderer(Device())`. It returns the kernel's own renderer i
 
 **Material model.** Every kernel shades with the standard model of [Filament](https://google.github.io/filament/Filament.md.html), see "Materials" below for the parameters:
 - Lambert diffuse and GGX specular with height-correlated Smith visibility and Schlick Fresnel, plus compensation for the energy single-scattering GGX loses (so a white metal stays white when rough).
-- It is written three times, and **all three change together**: `core/include/cr/Brdf.h` (`pt`, `cuda`, prefiltering), `shaders/glsl/brdf.glsl` (raster kernels and `vkpt`) and `shaders/hlsl/pathtrace.hlsl` (`dx12pt`).
+- It is written three times, and **all three change together**: `core/include/cr/Brdf.h` (`swpt`, `cudapt`, prefiltering), `shaders/glsl/brdf.glsl` (raster kernels and `vkpt`) and `shaders/hlsl/pathtrace.hlsl` (`dx12pt`).
 - The integral of the specular lobe (the "DFG" table) is computed on the CPU at load and used by all of them.
 - As in Filament, the diffuse term does not give up the energy the specular one reflects, so a white non-metal returns a few percent more light than it receives. `reflectance: 0` removes the specular lobe.
 - Lights are unitless. A light of intensity π makes a white surface facing it read 1 before exposure and tone mapping.
 
-The path tracer. Its integrator is `core/include/cr/PathTracing.h`: header-only code that compiles for both CPU and GPU (`CR_HD`). Scene preparation is in `cr::PtScene`. `pt` (`plugins/render/pathtracer`) and `cuda` (`plugins/render/cuda`) only drive it, so they trace the same paths with the same random numbers:
+The path tracer. Its integrator is `core/include/cr/PathTracing.h`: header-only code that compiles for both CPU and GPU (`CR_HD`). Scene preparation is in `cr::PtScene`. `swpt` (`plugins/render/swpt`) and `cudapt` (`plugins/render/cudapt`) only drive it, so they trace the same paths with the same random numbers:
 - **Progressive:** each frame adds 1 sample per pixel. Accumulation restarts when the camera moves or the window is resized. `--frames N` therefore gives N spp. The window title shows fps (all kernels), plus spp and ms/spp for the path tracers.
-- **Tiled:** `pt` splits the image into 16x16 tiles, spread over `cr::ThreadPool`. `cuda` uses 16x16 thread blocks.
+- **Tiled:** `swpt` splits the image into 16x16 tiles, spread over `cr::ThreadPool`. `cudapt` uses 16x16 thread blocks.
 - **Scene:** triangles go into a `cr::TriangleBvh` (binned SAH).
 - **Light transport:**
   - Emissive surfaces are found by BSDF sampling.
@@ -192,15 +192,15 @@ The path tracer. Its integrator is `core/include/cr/PathTracing.h`: header-only 
 - **See-through surfaces:** a surface with `opacity` < 1 lets (1 - opacity × texture alpha) of the paths and shadow rays through. A cut-out one (not blended, opacity × texture alpha below 0.5) lets them all through. A shadow ray crossing more than 16 surfaces counts as blocked.
 - **Path termination:** Russian roulette from bounce 3.
 - **Unbiasedness check:** `assets/scenes/furnace.json` (white furnace test: a white Lambert sphere and a white metal one) must render as a uniform image, value 186/255. At 1024 spp the mean is 186.000 and single pixels are within 2/255 (noise of the metal sphere).
-- **`cuda` vs `pt`:** screenshots are identical except for a handful of pixels off by 1/255 (about 1 in 200,000). pow/sin/cos differ by an ulp between glibc and CUDA. The CUDA code is built with `--fmad=false`, and the CPU build has no FMA contraction, so all other float math matches exactly. On Windows (MSVC) the match is similar: at 640x360 and 256 spp, at most a dozen pixels per sample scene differ, by 1/255 (`maps.json`: up to 6/255). Keep it that way: no `/fp:fast` or `-ffast-math`/`-march=native` on the core, no `--use_fast_math` on the plugin.
-- On an RTX 2060 (Windows), `cuda` runs about 9x faster than `pt` on 12 CPU threads at 640x360 (cornell, 1024 spp: 5 s vs 46 s, startup and window presentation included).
+- **`cudapt` vs `swpt`:** screenshots are identical except for a handful of pixels off by 1/255 (about 1 in 200,000). pow/sin/cos differ by an ulp between glibc and CUDA. The CUDA code is built with `--fmad=false`, and the CPU build has no FMA contraction, so all other float math matches exactly. On Windows (MSVC) the match is similar: at 640x360 and 256 spp, at most a dozen pixels per sample scene differ, by 1/255 (`maps.json`: up to 6/255). Keep it that way: no `/fp:fast` or `-ffast-math`/`-march=native` on the core, no `--use_fast_math` on the plugin.
+- On an RTX 2060 (Windows), `cudapt` runs about 9x faster than `swpt` on 12 CPU threads at 640x360 (cornell, 1024 spp: 5 s vs 46 s, startup and window presentation included).
 
 The Vulkan path tracer (`plugins/render/vkpt`, `--render vkpt`):
-- **Needs** `VK_KHR_ray_tracing_pipeline`, `VK_KHR_acceleration_structure` and `shaderInt64`. It renders headless and presents like `cuda`.
+- **Needs** `VK_KHR_ray_tracing_pipeline`, `VK_KHR_acceleration_structure` and `shaderInt64`. It renders headless and presents like `cudapt`.
 - **Integrator:** `shaders/glsl/pathtrace.rgen` is a GLSL port of `cr/PathTracing.h` and the samplers in `cr/Random.h`; it includes `brdf.glsl`. **Change both together.**
 - **Tracing:** one BLAS over the world-space triangles of `cr::PtScene`. The closest-hit shader returns the triangle; `t`, `u`, `v` are recomputed as on the CPU. Recursion depth is 1.
-- **`vkpt` vs `cuda`** (RTX 2060, Windows, 640x360, 256 spp): demo, sky and furnace differ by at most 1/255 on a few pixels. Cornell differs on 29 pixels, at most 7/255; `maps.json` and `materials.json` on 500 to 1300 pixels, at most 31/255. Exact equality is not expected: Vulkan allows other float precision and picks hit triangles differently.
-- **Speed:** cornell at 640x360 and 1024 spp took 4 s, against 5 s with `cuda` (startup and presentation included).
+- **`vkpt` vs `cudapt`** (RTX 2060, Windows, 640x360, 256 spp): demo, sky and furnace differ by at most 1/255 on a few pixels. Cornell differs on 29 pixels, at most 7/255; `maps.json` and `materials.json` on 500 to 1300 pixels, at most 31/255. Exact equality is not expected: Vulkan allows other float precision and picks hit triangles differently.
+- **Speed:** cornell at 640x360 and 1024 spp took 4 s, against 5 s with `cudapt` (startup and presentation included).
 
 The Direct3D 12 path tracer (`plugins/render/dx12pt`, `--render dx12pt`, Windows only):
 - **Needs** a DXR adapter (ray tracing tier 1.0), shader model 6.3 and 64-bit shader integers. It renders headless and presents like `vkpt`. `--gpu <n>` picks the adapter as listed in the log; adapters without DXR are marked unusable.

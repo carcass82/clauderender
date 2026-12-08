@@ -1,4 +1,4 @@
-// Vulkan ray tracing path tracer render kernel. Like `pt` and `cuda` it does not rasterize: it provides
+// Vulkan ray tracing path tracer render kernel. Like `swpt` and `cudapt` it does not rasterize: it provides
 // its own IRenderer (VkPathTracer) and presents through IWindow::PresentPixels(), so it needs no
 // surface or swapchain.
 

@@ -1,6 +1,6 @@
 #pragma once
 
-// The path tracing integrator, shared by the CPU (`pt`) and CUDA (`cuda`) kernels: both call
+// The path tracing integrator, shared by the CPU (`swpt`) and CUDA (`cudapt`) kernels: both call
 // ShadePixel() with the same data, so they run the same algorithm with the same random streams.
 // Everything here is header-only and CR_HD (host + device). Scene preparation is in cr/PtScene.h.
 //

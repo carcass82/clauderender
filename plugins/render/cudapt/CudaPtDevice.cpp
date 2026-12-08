@@ -1,5 +1,5 @@
-// CUDA path tracer render kernel. Like `pt` it does not rasterize: it provides its own IRenderer
-// (CudaPathTracer, same integrator as `pt`) and presents the image through IWindow::PresentPixels().
+// CUDA path tracer render kernel. Like `swpt` it does not rasterize: it provides its own IRenderer
+// (CudaPathTracer, same integrator as `swpt`) and presents the image through IWindow::PresentPixels().
 
 #include "CudaPathTracer.h"
 
@@ -12,7 +12,7 @@ namespace
 
 using namespace cr;
 
-class CudaDevice final : public RendererOnlyDevice
+class CudaPtDevice final : public RendererOnlyDevice
 {
 public:
 	bool Init(IWindow& inWindow, const DeviceOptions& inOptions) override
@@ -56,4 +56,4 @@ public:
 
 } // namespace
 
-CR_DECLARE_PLUGIN(eRENDER, "cuda", "CUDA PT", CudaDevice)
+CR_DECLARE_PLUGIN(eRENDER, "cudapt", "CUDA PT", CudaPtDevice)

@@ -1,4 +1,4 @@
-// Direct3D 12 ray tracing (DXR) path tracer render kernel. Like `pt`, `cuda` and `vkpt` it does not
+// Direct3D 12 ray tracing (DXR) path tracer render kernel. Like `swpt`, `cudapt` and `vkpt` it does not
 // rasterize: it provides its own IRenderer (Dx12PathTracer) and presents through
 // IWindow::PresentPixels(), so it needs no swap chain or window handle.
 

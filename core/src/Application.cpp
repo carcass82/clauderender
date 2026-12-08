@@ -132,7 +132,7 @@ i32 Application::Run(i32 inArgc, char** inArgv)
 		          "  --gamma <g>          display gamma (default: scene, else 2.2)\n"
 		          "  --novsync            disable vsync\n"
 		          "  --noui               no on-screen UI\n"
-		          "  --gpu <n>            GPU index (vk, vkpt, cuda, dx11, dx12, dx12pt)\n"
+		          "  --gpu <n>            GPU index (vk, vkpt, cudapt, dx11, dx12, dx12pt)\n"
 		          "  --debug              debug graphics context / Vulkan validation\n"
 		          "  --frames <n>         quit after n frames\n"
 		          "  --screenshot <file>  with --frames: save the last frame as PNG\n"

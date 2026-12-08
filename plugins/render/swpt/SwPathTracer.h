@@ -13,10 +13,10 @@
 // CPU driver of the shared path tracing integrator (cr/PathTracing.h):
 //  - one sample per pixel per Render() call, accumulated while the camera does not move;
 //  - image split in 16x16 tiles processed by a thread pool (cache-friendly: a tile's rays are coherent).
-class PathTracer final : public cr::IRenderer
+class SwPathTracer final : public cr::IRenderer
 {
 public:
-	PathTracer(cr::IWindow& inWindow, cr::CpuFramebuffer& inFramebuffer);
+	SwPathTracer(cr::IWindow& inWindow, cr::CpuFramebuffer& inFramebuffer);
 
 	bool Init() override { return true; }
 	void SetScene(const cr::Scene& inScene) override;

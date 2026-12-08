@@ -4,7 +4,7 @@
 #extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
 
 // The path tracing integrator of the `vkpt` kernel: a GLSL port of core/include/cr/PathTracing.h
-// and the samplers in cr/Random.h, used by `pt` and `cuda`; brdf.glsl is cr/Brdf.h. Keep them in step: same random
+// and the samplers in cr/Random.h, used by `swpt` and `cudapt`; brdf.glsl is cr/Brdf.h. Keep them in step: same random
 // numbers, same order of operations. The structs match VkPathTracer.cpp.
 
 struct Triangle { vec3 n0, n1, n2; vec2 uv0, uv1, uv2; vec3 geometricNormal; int material; vec4 t0, t1, t2; };

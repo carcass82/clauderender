@@ -1,7 +1,7 @@
 // Software path tracer render kernel. It does not rasterize: it provides its own
-// IRenderer (PathTracer) and presents a CPU image through IWindow::PresentPixels().
+// IRenderer (SwPathTracer) and presents a CPU image through IWindow::PresentPixels().
 
-#include "PathTracer.h"
+#include "SwPathTracer.h"
 
 #include <cr/Plugin.h>
 #include <cr/RendererOnlyDevice.h>
@@ -12,7 +12,7 @@ namespace
 
 using namespace cr;
 
-class PtDevice final : public RendererOnlyDevice
+class SwPtDevice final : public RendererOnlyDevice
 {
 public:
 	bool Init(IWindow& inWindow, const DeviceOptions& inOptions) override
@@ -22,9 +22,9 @@ public:
 		return RendererOnlyDevice::Init(inWindow, inOptions);
 	}
 
-	cr::UniquePtr<IRenderer> CreateRenderer() override { return cr::MakeUnique<PathTracer>(*Window, Framebuffer()); }
+	cr::UniquePtr<IRenderer> CreateRenderer() override { return cr::MakeUnique<SwPathTracer>(*Window, Framebuffer()); }
 };
 
 } // namespace
 
-CR_DECLARE_PLUGIN(eRENDER, "pt", "Software PT", PtDevice)
+CR_DECLARE_PLUGIN(eRENDER, "swpt", "Software PT", SwPtDevice)

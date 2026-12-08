@@ -1,6 +1,6 @@
 #pragma once
 
-// Importance sampling of the environment cube map, shared by `pt` and `cuda` and ported to
+// Importance sampling of the environment cube map, shared by `swpt` and `cudapt` and ported to
 // shaders/glsl/pathtrace.rgen. The distribution is a CDF over res x res cells per face, weighted by
 // radiance and solid angle. Cell probabilities are always read as cdf differences, so sampling and
 // pdf evaluation agree exactly.

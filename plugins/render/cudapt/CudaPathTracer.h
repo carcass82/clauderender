@@ -62,7 +62,7 @@ private:
 };
 
 // GPU driver of the shared path tracing integrator (cr/PathTracing.h): same scene preparation
-// (cr::PtScene), same per-pixel code, one CUDA thread per pixel. Progressive like the CPU `pt`.
+// (cr::PtScene), same per-pixel code, one CUDA thread per pixel. Progressive like the CPU `swpt`.
 class CudaPathTracer final : public cr::IRenderer
 {
 public:

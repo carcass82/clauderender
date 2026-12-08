@@ -1,6 +1,6 @@
 // The path tracing integrator of the `dx12pt` kernel (DXR, shader model 6.3): an HLSL port of
 // shaders/glsl/pathtrace.rgen, itself a port of core/include/cr/PathTracing.h and the samplers in
-// cr/Random.h used by `pt` and `cuda`. Keep the three in step: same random numbers, same order of
+// cr/Random.h used by `swpt` and `cudapt`. Keep the three in step: same random numbers, same order of
 // operations. The structs match Dx12PathTracer.cpp.
 
 struct Triangle { float3 n0, n1, n2; float2 uv0, uv1, uv2; float3 geometricNormal; int material; float4 t0, t1, t2; };

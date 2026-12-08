@@ -37,7 +37,7 @@ struct VkPtAccel
 };
 
 // Path tracer on VK_KHR_ray_tracing_pipeline: the integrator is shaders/glsl/pathtrace.rgen, a port of
-// cr/PathTracing.h. Progressive like `pt` and `cuda`: one sample per pixel per Render().
+// cr/PathTracing.h. Progressive like `swpt` and `cudapt`: one sample per pixel per Render().
 class VkPathTracer final : public cr::IRenderer
 {
 public:

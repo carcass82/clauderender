@@ -1,4 +1,4 @@
-#include "PathTracer.h"
+#include "SwPathTracer.h"
 
 #include <cr/Log.h>
 #include <cr/Types.h>
@@ -7,20 +7,20 @@
 #include <cr/base/String.h>
 #include <cr/base/Time.h>
 
-PathTracer::PathTracer(cr::IWindow& inWindow, cr::CpuFramebuffer& inFramebuffer)
+SwPathTracer::SwPathTracer(cr::IWindow& inWindow, cr::CpuFramebuffer& inFramebuffer)
 	: Window(inWindow)
 	, Framebuffer(inFramebuffer)
 {
 	cr::LogInfo("Path tracer: {} threads, {}x{} tiles", Pool.Size(), kTILE_SIZE, kTILE_SIZE);
 }
 
-void PathTracer::SetScene(const cr::Scene& inScene)
+void SwPathTracer::SetScene(const cr::Scene& inScene)
 {
 	Scene.Build(inScene);
 	View = {}; // restart accumulation
 }
 
-void PathTracer::RenderTile(i32 inTileIndex, i32 inTilesX, const cr::PtSceneView& inScene)
+void SwPathTracer::RenderTile(i32 inTileIndex, i32 inTilesX, const cr::PtSceneView& inScene)
 {
 	const i32 x0 = (inTileIndex % inTilesX) * kTILE_SIZE, y0 = (inTileIndex / inTilesX) * kTILE_SIZE;
 	const i32 x1 = cr::Min(x0 + kTILE_SIZE, View.Width), y1 = cr::Min(y0 + kTILE_SIZE, View.Height);
@@ -34,7 +34,7 @@ void PathTracer::RenderTile(i32 inTileIndex, i32 inTilesX, const cr::PtSceneView
 	}
 }
 
-void PathTracer::Render(const cr::Camera& inCamera)
+void SwPathTracer::Render(const cr::Camera& inCamera)
 {
 	cr::Int2 size = Window.GetFramebufferSize();
 	if (!Scene.Source || size.x <= 0 || size.y <= 0)
@@ -69,7 +69,7 @@ void PathTracer::Render(const cr::Camera& inCamera)
 	TotalMs += ms;
 }
 
-cr::String PathTracer::Status() const
+cr::String SwPathTracer::Status() const
 {
 	if (SampleCount == 0)
 	{

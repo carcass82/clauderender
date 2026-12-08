@@ -1,7 +1,7 @@
 // The basic application: renders the scene given with --scene (or the built-in demo scene)
 // with the selected render kernel's renderer (ForwardRenderer for raster kernels).
 //
-//   cr_viewer [--window sdl3|glfw] [--render gl|vk|sw|pt|cuda] [--scene assets/scenes/cornell.json]
+//   cr_viewer [--window sdl3|glfw] [--render gl|vk|sw|swpt|cudapt] [--scene assets/scenes/cornell.json]
 //
 // Controls: WASD/QE move, right mouse button look, Shift faster, F1 toggle shadows (raster), Esc quit.
 

@@ -19,8 +19,8 @@ ctest --test-dir build --output-on-failure
 - Configurations: `Debug`, `Development` (optimized + debug info, replaces `RelWithDebInfo`), `Release`.
 - Single test: `ctest --test-dir build -R <name>`. Tests: `spirv_interpreter` (`cr_spirv_test`, in `plugins/render/sw`), the image and `brdf` tests in `core/tests`, `hlsl_translation` (Windows) and `wrapper_containment` (`cmake/CheckWrappers.cmake`: wrappers and short number types).
 - Pass `--noui` when comparing screenshots across kernels or commits: the UI panel is captured otherwise.
-- Run: `cr_viewer --scene assets/scenes/cornell.json --render <gl|vk|sw|dx11|dx12|pt|cuda|vkpt|dx12pt> [--window sdl3|glfw] [--frames N --screenshot out.png]`. `--list-plugins` and `--help` list options.
-- Plugins are toggled with `CR_BUILD_*` CMake options (autodetected from installed libs); the configure step prints which are enabled. Use `-DCR_BUILD_RENDER_CUDA=OFF` without a CUDA toolkit.
+- Run: `cr_viewer --scene assets/scenes/cornell.json --render <gl|vk|sw|dx11|dx12|swpt|cudapt|vkpt|dx12pt> [--window sdl3|glfw] [--frames N --screenshot out.png]`. `--list-plugins` and `--help` list options.
+- Plugins are toggled with `CR_BUILD_*` CMake options (autodetected from installed libs); the configure step prints which are enabled. Use `-DCR_BUILD_RENDER_CUDAPT=OFF` without a CUDA toolkit.
 - Style: see "Coding style" below. `.clang-format` (layout) and `.clang-tidy` (naming) are checked in; format new code with clang-format, and check naming with `clang-tidy -p <build dir> <file>` (the build writes `compile_commands.json`).
 - GLSL shaders are read from `shaders/glsl/` at runtime from the source tree, so shader edits need no rebuild.
 
@@ -32,7 +32,7 @@ ctest --test-dir build --output-on-failure
 - **Apps** (`apps/<name>/`): built with `cr_add_app`; `CR_APP_MAIN(Class)` on an `Application` subclass. The app asks `cr::CreateRenderer(Device())`, which returns the kernel's own renderer if it provides one, otherwise a `ForwardRenderer`.
 - **Two renderer families**, all rendering the same `cr::Scene`/`cr::Camera` so screenshots are comparable across kernels:
   - Raster (`gl`, `vk`, `sw`, `dx11`, `dx12`): `ForwardRenderer` over the RHI, running the *same GLSL* in `shaders/glsl/`. `vk` compiles it to SPIR-V via `plugins/common/GlslCompiler` (binding ranges remapped); `sw` interprets that SPIR-V on the CPU (`plugins/render/sw/Spirv.cpp`); `dx11`/`dx12` (Windows) translate it to HLSL with SPIRV-Cross (`plugins/common_d3d/HlslTranslator`, tested by `cr_hlsl_test`) and flip clip y for offscreen targets to keep GL row order.
-  - Path tracing (`pt`, `cuda`, `vkpt`, `dx12pt`): `render_pathtracer`, `render_cuda`, `render_vkpt`, `render_dx12pt` derive from `RendererOnlyDevice` (no rasterization, `caps.rasterization = false`) and return their own renderer. The integrator is header-only, `core/include/cr/PathTracing.h` (`CR_HD`, compiled for CPU and CUDA); scene prep is `PtScene`.
+  - Path tracing (`swpt`, `cudapt`, `vkpt`, `dx12pt`): `render_swpt`, `render_cudapt`, `render_vkpt`, `render_dx12pt` derive from `RendererOnlyDevice` (no rasterization, `caps.rasterization = false`) and return their own renderer. The integrator is header-only, `core/include/cr/PathTracing.h` (`CR_HD`, compiled for CPU and CUDA); scene prep is `PtScene`.
 
 ## Coding style
 

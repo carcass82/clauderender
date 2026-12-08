@@ -36,7 +36,7 @@ struct FrameStats
 //   --gamma <g>           display gamma (default: scene file, else 2.2)
 //   --novsync             disable vsync
 //   --noui                no on-screen UI (clean screenshots)
-//   --gpu <n>             GPU index for kernels that can choose (vk, vkpt, cuda); default: chosen by the kernel
+//   --gpu <n>             GPU index for kernels that can choose (vk, vkpt, cudapt); default: chosen by the kernel
 //   --debug               debug graphics context + validation
 //   --frames <n>          quit after n frames (automation)
 //   --screenshot <file>   save the last frame as PNG before quitting

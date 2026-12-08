@@ -19,7 +19,7 @@ struct Dx12PtContext
 };
 
 // Path tracer on DXR: the integrator is shaders/hlsl/pathtrace.hlsl, a port of shaders/glsl/pathtrace.rgen
-// and cr/PathTracing.h. Progressive like `pt`, `cuda` and `vkpt`: one sample per pixel per Render().
+// and cr/PathTracing.h. Progressive like `swpt`, `cudapt` and `vkpt`: one sample per pixel per Render().
 class Dx12PathTracer final : public cr::IRenderer
 {
 public:
