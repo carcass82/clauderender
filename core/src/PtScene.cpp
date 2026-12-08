@@ -1,5 +1,6 @@
 #include "cr/PtScene.h"
 
+#include "Ibl.h"
 #include "cr/Types.h"
 #include "cr/base/Containers.h"
 #include "cr/base/Math.h"
@@ -25,28 +26,20 @@ void PtScene::Build(const Scene& inS)
 	for (const Material& m : inS.Materials)
 	{
 		PtMaterial pm;
-		pm.Diffuse = m.Diffuse;
-		pm.Specular = m.Specular;
+		pm.BaseColor = m.BaseColor;
 		pm.Emissive = m.Emissive;
-		pm.Shininess = cr::Max(m.Shininess, 1.0f);
-		pm.DiffuseTexture = m.DiffuseTexture;
+		pm.Metallic = m.Metallic;
+		pm.Roughness = m.Roughness;
+		pm.Reflectance = m.Reflectance;
 		pm.Opacity = m.Opacity;
 		pm.Blend = m.Blend;
 		pm.Transmission = m.Transmission;
 		pm.Ior = m.Ior;
-		pm.Tint = m.Diffuse;
+		pm.BaseColorTexture = m.BaseColorTexture;
+		pm.MetallicRoughnessTexture = m.MetallicRoughnessTexture;
+		pm.EmissiveTexture = m.EmissiveTexture;
 		pm.NormalTexture = m.NormalTexture;
-		pm.SpecularTexture = m.SpecularTexture;
-		HasTranslucent = HasTranslucent || m.Blend;
-		// Energy conservation: diffuse + specular reflectance must not exceed 1.
-		f32 total = PtMaxComponent(pm.Diffuse + pm.Specular);
-		if (total > 1.0f)
-		{
-			pm.Diffuse /= total;
-			pm.Specular /= total;
-		}
-		f32 wd = PtLuminance(pm.Diffuse), ws = PtLuminance(pm.Specular);
-		pm.DiffuseProbability = wd + ws > 0.0f ? wd / (wd + ws) : 1.0f;
+		HasTranslucent = HasTranslucent || m.Blend || inS.IsCutOut(m);
 		Materials.push_back(pm);
 	}
 	if (Materials.empty())
@@ -112,6 +105,11 @@ void PtScene::Build(const Scene& inS)
 		SrgbToLinear[i] = c <= 0.04045f ? c / 12.92f : cr::Pow((c + 0.055f) / 1.055f, 2.4f);
 	}
 
+	if (Dfg.empty())
+	{
+		Dfg = BuildDfgTable();
+	}
+
 	Bounds bounds = inS.ComputeBounds();
 	Background = inS.Background.value_or(cr::Float3(0.0f));
 	Epsilon = bounds.IsValid() ? 1e-4f * cr::Max(1.0f, cr::Length(bounds.Extent())) : 1e-4f;
@@ -127,6 +125,7 @@ PtSceneView PtScene::HostView() const
 	v.LightCount = Source ? u32(Source->Lights.size()) : 0;
 	v.Textures = Textures.data();
 	v.SrgbToLinear = SrgbToLinear.data();
+	v.Dfg = Dfg.data();
 	v.Background = Background;
 	v.Epsilon = Epsilon;
 	v.HasTranslucent = HasTranslucent;

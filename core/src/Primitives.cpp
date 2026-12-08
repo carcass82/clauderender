@@ -141,25 +141,21 @@ Scene MakeDemoScene()
 	}
 	scene.Images.push_back(cr::Move(checker));
 
-	Material ground{.Name = "ground", .Diffuse = cr::Float3(1.0f), .Specular = cr::Float3(0.1f), .Shininess = 16.0f, .DiffuseTexture = 0};
-	Material red{.Name = "red", .Diffuse = {0.8f, 0.15f, 0.1f}, .Specular = cr::Float3(0.5f), .Shininess = 64.0f};
-	Material blue{.Name = "blue", .Diffuse = {0.1f, 0.3f, 0.85f}, .Specular = cr::Float3(0.6f), .Shininess = 128.0f};
+	Material ground{.Name = "ground", .BaseColor = cr::Float3(1.0f), .Roughness = 0.8f, .BaseColorTexture = 0};
+	Material red{.Name = "red", .BaseColor = {0.8f, 0.15f, 0.1f}, .Roughness = 0.35f};
+	Material blue{.Name = "blue", .BaseColor = {0.1f, 0.3f, 0.85f}, .Roughness = 0.25f};
 	// UV-checker on the spheres: tests texture import (file -> GPU / path tracer) and sphere UVs.
 	Image uvChecker = Image::Load(cr::String(CR_ASSET_DIR) + "/textures/uv_checker.png");
 	if (uvChecker.IsValid())
 	{
-		blue = {.Name = "uv_checker",
-		        .Diffuse = cr::Float3(1.0f),
-		        .Specular = cr::Float3(0.15f),
-		        .Shininess = 64.0f,
-		        .DiffuseTexture = i32(scene.Images.size())};
+		blue = {.Name = "uv_checker", .BaseColor = cr::Float3(1.0f), .Roughness = 0.35f, .BaseColorTexture = i32(scene.Images.size())};
 		scene.Images.push_back(cr::Move(uvChecker));
 	}
 	else
 	{
 		LogWarning("Demo scene: uv_checker.png not found, spheres stay untextured");
 	}
-	Material white{.Name = "white", .Diffuse = cr::Float3(0.85f), .Specular = cr::Float3(0.3f), .Shininess = 32.0f};
+	Material white{.Name = "white", .BaseColor = cr::Float3(0.85f), .Roughness = 0.5f};
 	scene.Materials = {ground, red, blue, white};
 	scene.Meshes[0].SubMeshes[0].MaterialIndex = 0;
 	scene.Meshes[1].SubMeshes[0].MaterialIndex = 1;
@@ -181,16 +177,16 @@ Scene MakeDemoScene()
 	scene.Meshes.push_back(cr::Move(pillar));
 	scene.Instances.push_back({3, cr::Scale(cr::Translate(cr::Float4x4(1.0f), cr::Float3(0, 2.0f, -5.0f)), cr::Float3(0.8f, 4.0f, 0.8f))});
 
-	scene.Lights.push_back({.Type = LightType::eDIRECTIONAL, .Color = {1.0f, 0.95f, 0.85f}, .Intensity = 2.0f, .Direction = {-0.5f, -1.0f, -0.35f}});
+	scene.Lights.push_back({.Type = LightType::eDIRECTIONAL, .Color = {1.0f, 0.95f, 0.85f}, .Intensity = 6.28f, .Direction = {-0.5f, -1.0f, -0.35f}});
 	scene.Lights.push_back({.Type = LightType::ePOINT,
 	                        .Color = {1.0f, 0.5f, 0.2f},
-	                        .Intensity = 3.0f,
+	                        .Intensity = 9.42f,
 	                        .Position = {-3.0f, 1.5f, 2.5f},
 	                        .Range = 6.0f,
 	                        .CastShadows = false});
 	scene.Lights.push_back({.Type = LightType::ePOINT,
 	                        .Color = {0.2f, 0.6f, 1.0f},
-	                        .Intensity = 3.0f,
+	                        .Intensity = 9.42f,
 	                        .Position = {3.0f, 1.5f, 2.5f},
 	                        .Range = 6.0f,
 	                        .CastShadows = false});

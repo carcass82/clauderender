@@ -7,14 +7,11 @@ struct Triangle { float3 n0, n1, n2; float2 uv0, uv1, uv2; float3 geometricNorma
 struct Edges { float3 v0, edge1, edge2; uint id; };
 struct Material
 {
-    float3 diffuse, specular, emissive;
-    float shininess, diffuseProbability;
-    int diffuseTexture;
-    float opacity;
+    float3 baseColor, emissive;
+    float metallic, roughness, reflectance, opacity;
     int blend;
     float transmission, ior;
-    float3 tint;
-    int normalTexture, specularTexture;
+    int baseColorTexture, metallicRoughnessTexture, emissiveTexture, normalTexture;
 };
 struct Light { int type; float3 color; float intensity; float3 position; float3 direction; float range; int castShadows; };
 struct Image { int width, height; uint offset; };
@@ -29,6 +26,7 @@ StructuredBuffer<uint> texels : register(t6);
 StructuredBuffer<float> srgbToLinear : register(t7);
 StructuredBuffer<float3> environment : register(t8);   // cube faces
 StructuredBuffer<float> environmentCdf : register(t9);
+StructuredBuffer<float2> dfgTable : register(t10);     // cr/Brdf.h
 RWStructuredBuffer<float3> accum : register(u0);
 RWStructuredBuffer<uint> pixels : register(u1);
 
@@ -45,6 +43,8 @@ cbuffer Push : register(b0)
 
 struct Payload { int hitTriangle; };
 
+static const float kMIN_ROUGHNESS = 0.045;
+static const int kDFG_SIZE = 64;
 static const int kMaxBounces = 64;
 static const int kRouletteStart = 3;
 static const float kInfinity = asfloat(0x7f800000u);
@@ -113,19 +113,6 @@ float3 SampleCosineHemisphere(float2 u)
 
 // pow(0, y) is undefined; C++ gives 0 for y > 0.
 float Pow(float x, float y) { return x > 0.0 ? pow(x, y) : 0.0; }
-
-float3 SamplePhongLobe(float2 u, float exponent)
-{
-    float cosTheta = Pow(u.x, 1.0 / (exponent + 1.0));
-    float sinTheta = sqrt(max(0.0, 1.0 - cosTheta * cosTheta));
-    float phi = kTwoPi * u.y;
-    return float3(sinTheta * cos(phi), sinTheta * sin(phi), cosTheta);
-}
-
-float PhongLobePdf(float cosTheta, float exponent)
-{
-    return cosTheta <= 0.0 ? 0.0 : (exponent + 1.0) * kOneOverTwoPi * pow(cosTheta, exponent);
-}
 
 // --- Tracing ---
 bool Trace(Ray ray, out Hit hit)
@@ -328,21 +315,116 @@ float3 MapNormal(int map, float2 uv, float3 n, float4 tangent)
     return normalize(t * tn.x + b * tn.y + n * tn.z);
 }
 
-float3 Eval(Material m, float3 albedo, float3 n, float3 wo, float3 wi)
+// --- The material model: port of cr/Brdf.h ---
+float RoughnessToAlpha(float roughness)
 {
-    float3 f = albedo * kOneOverPi;
-    if (m.diffuseProbability < 1.0) {
-        float cosR = dot(reflect(-wo, n), wi);
-        if (cosR > 0.0) f += m.specular * (m.shininess + 2.0) * kOneOverTwoPi * pow(cosR, m.shininess);
-    }
-    return f;
+    float r = clamp(roughness, kMIN_ROUGHNESS, 1.0);
+    return r * r;
 }
 
-float Pdf(Material m, float3 n, float3 wo, float3 wi)
+float GgxD(float NoH, float alpha)
 {
-    float pdf = m.diffuseProbability * (max(dot(n, wi), 0.0) * kOneOverPi);
-    if (m.diffuseProbability < 1.0)
-        pdf += (1.0 - m.diffuseProbability) * PhongLobePdf(dot(reflect(-wo, n), wi), m.shininess);
+    float a = NoH * alpha;
+    float k = alpha / (1.0 - NoH * NoH + a * a);
+    return k * k * kOneOverPi;
+}
+
+float SmithGgxVisibility(float NoV, float NoL, float alpha)
+{
+    float a2 = alpha * alpha;
+    float lambdaV = NoL * sqrt((NoV - a2 * NoV) * NoV + a2);
+    float lambdaL = NoV * sqrt((NoL - a2 * NoL) * NoL + a2);
+    return 0.5 / (lambdaV + lambdaL);
+}
+
+float SchlickWeight(float cosTheta)
+{
+    float m = clamp(1.0 - cosTheta, 0.0, 1.0);
+    return m * m * m * m * m;
+}
+
+float3 SampleGgxVisibleNormal(float3 v, float alpha, float2 u)
+{
+    v = normalize(float3(v.x * alpha, v.y * alpha, v.z));
+    float phi = kTwoPi * u.x;
+    float z = (1.0 - u.y) * (1.0 + v.z) - v.z;
+    float sinTheta = sqrt(clamp(1.0 - z * z, 0.0, 1.0));
+    float3 h = float3(sinTheta * cos(phi), sinTheta * sin(phi), z) + v;
+    return normalize(float3(h.x * alpha, h.y * alpha, h.z));
+}
+
+float GgxReflectionPdf(float NoV, float NoH, float alpha)
+{
+    if (NoH <= 0.0) return 0.0;
+    float a2 = alpha * alpha;
+    return GgxD(NoH, alpha) / (2.0 * (NoV + sqrt(a2 + (1.0 - a2) * NoV * NoV)));
+}
+
+struct Brdf
+{
+    float3 diffuseColor;
+    float3 f0;
+    float f90;
+    float alpha;
+    float3 energyCompensation;
+    float3 specularAlbedo;
+};
+
+float2 SampleDfg(float NoV, float roughness)
+{
+    float x = clamp(NoV, 0.0, 1.0) * float(kDFG_SIZE - 1);
+    float y = clamp(roughness, 0.0, 1.0) * float(kDFG_SIZE - 1);
+    int x0 = int(x), y0 = int(y);
+    int x1 = min(x0 + 1, kDFG_SIZE - 1), y1 = min(y0 + 1, kDFG_SIZE - 1);
+    float tx = x - float(x0), ty = y - float(y0);
+    float2 low = dfgTable[y0 * kDFG_SIZE + x0] * (1.0 - tx) + dfgTable[y0 * kDFG_SIZE + x1] * tx;
+    float2 high = dfgTable[y1 * kDFG_SIZE + x0] * (1.0 - tx) + dfgTable[y1 * kDFG_SIZE + x1] * tx;
+    return low * (1.0 - ty) + high * ty;
+}
+
+Brdf MakeBrdf(float3 baseColor, float metallic, float roughness, float reflectance, float NoV)
+{
+    Brdf b;
+    b.diffuseColor = baseColor * (1.0 - metallic);
+    b.f0 = (0.16 * reflectance * reflectance * (1.0 - metallic)).xxx + baseColor * metallic;
+    b.f90 = clamp(dot(b.f0, (50.0 * 0.33).xxx), 0.0, 1.0);
+    b.alpha = RoughnessToAlpha(roughness);
+    float2 dfg = SampleDfg(NoV, clamp(roughness, kMIN_ROUGHNESS, 1.0));
+    b.energyCompensation = (1.0).xxx + b.f0 * (1.0 / dfg.y - 1.0);
+    b.specularAlbedo = (b.f0 * (dfg.y - dfg.x) + (b.f90 * dfg.x).xxx) * b.energyCompensation;
+    return b;
+}
+
+float3 BrdfEval(Brdf brdf, float3 n, float3 v, float3 l)
+{
+    float NoV = clamp(dot(n, v), 1e-4, 1.0);
+    float NoL = dot(n, l);
+    if (NoL <= 0.0) return (0.0).xxx;
+    float3 h = normalize(v + l);
+    float NoH = clamp(dot(n, h), 0.0, 1.0);
+    float VoH = clamp(dot(v, h), 0.0, 1.0);
+    float3 F = brdf.f0 + (brdf.f90.xxx - brdf.f0) * SchlickWeight(VoH);
+    float3 specular = F * (GgxD(NoH, brdf.alpha) * SmithGgxVisibility(NoV, NoL, brdf.alpha));
+    return brdf.diffuseColor * kOneOverPi + specular * brdf.energyCompensation;
+}
+
+float Luminance(float3 c) { return dot(c, float3(0.2126, 0.7152, 0.0722)); }
+
+float SpecularProbability(Brdf brdf)
+{
+    float specular = Luminance(brdf.specularAlbedo);
+    float diffuse = Luminance(brdf.diffuseColor);
+    if (specular <= 0.0 || diffuse <= 0.0) return specular > 0.0 ? 1.0 : 0.0;
+    return clamp(specular / (specular + diffuse), 0.1, 0.9);
+}
+
+float Pdf(Brdf brdf, float specularProbability, float3 n, float3 wo, float3 wi)
+{
+    float pdf = (1.0 - specularProbability) * (max(dot(n, wi), 0.0) * kOneOverPi);
+    if (specularProbability > 0.0) {
+        float NoH = min(dot(n, normalize(wo + wi)), 1.0);
+        pdf += specularProbability * GgxReflectionPdf(min(dot(n, wo), 1.0), NoH, brdf.alpha);
+    }
     return pdf;
 }
 
@@ -354,7 +436,7 @@ float2 HitUv(Triangle tri, Hit hit)
 
 float Alpha(Material mat, float2 uv)
 {
-    if (mat.diffuseTexture >= 0) return mat.opacity * SampleTexture(mat.diffuseTexture, uv, true).a;
+    if (mat.baseColorTexture >= 0) return mat.opacity * SampleTexture(mat.baseColorTexture, uv, true).a;
     return mat.opacity;
 }
 
@@ -366,8 +448,9 @@ float ShadowVisibility(Ray ray)
         if (!Trace(ray, hit)) return visibility;
         Triangle tri = triangles[hit.primitive];
         Material mat = materials[tri.material];
-        if (mat.blend == 0 || mat.transmission > 0.0) return 0.0;
-        visibility *= 1.0 - clamp(Alpha(mat, HitUv(tri, hit)), 0.0, 1.0);
+        float alpha = Alpha(mat, HitUv(tri, hit));
+        if (mat.blend != 0 ? mat.transmission > 0.0 : alpha >= 0.5) return 0.0;
+        if (mat.blend != 0) visibility *= 1.0 - clamp(alpha, 0.0, 1.0);
         ray.origin += ray.direction * (hit.t + epsilon);
         ray.tMax -= hit.t + epsilon;
         if (ray.tMax <= 0.0) return visibility;
@@ -415,26 +498,27 @@ float3 TracePath(Ray ray)
         precise float3 hitPosition = ray.origin + ray.direction * hit.t;
         float w = 1.0 - hit.u - hit.v;
         float2 uv = HitUv(tri, hit);
-        if (mat.specularTexture >= 0) mat.specular *= SampleTexture(mat.specularTexture, uv, false).rgb;
-        float3 albedo = mat.diffuse;
+        float3 baseColor = mat.baseColor;
         float alpha = mat.opacity;
-        if (mat.diffuseTexture >= 0) {
-            float4 texel = SampleTexture(mat.diffuseTexture, uv, true);
-            albedo *= texel.rgb;
+        if (mat.baseColorTexture >= 0) {
+            float4 texel = SampleTexture(mat.baseColorTexture, uv, true);
+            baseColor *= texel.rgb;
             alpha *= texel.a;
         }
 
         // The random draw happens only for blended surfaces, as in C++.
         bool passThrough = false;
         if (mat.blend != 0) passThrough = NextFloat() >= alpha;
-        else passThrough = mat.opacity < 0.5;
+        else passThrough = alpha < 0.5;
         if (passThrough) {
             ray.origin = hitPosition + ray.direction * epsilon;
             ray.tMax = kInfinity;
             continue;
         }
 
-        radiance += throughput * mat.emissive;
+        float3 emissive = mat.emissive;
+        if (mat.emissiveTexture >= 0) emissive *= SampleTexture(mat.emissiveTexture, uv, true).rgb;
+        radiance += throughput * emissive;
 
         float3 wo = -ray.direction;
         float3 ng = tri.geometricNormal;
@@ -459,7 +543,7 @@ float3 TracePath(Ray ray)
             bool refracted = false;
             if (!SampleDielectric(mat, entering, n, ng, wo, NextFloat(), wi, refracted)) break;
             if (refracted) {
-                throughput *= mat.tint;
+                throughput *= mat.baseColor;
                 origin = hitPosition - ng * epsilon;
             }
             if (MaxComponent(throughput) <= 0.0) break;
@@ -472,6 +556,20 @@ float3 TracePath(Ray ray)
             bsdfPdf = 0.0;
             continue;
         }
+
+        // Smooth shading can turn the normal away from the viewer at silhouettes, where the BRDF would
+        // be black: use the geometric normal there.
+        if (dot(n, wo) <= 0.0) n = ng;
+        float metallic = mat.metallic;
+        float roughness = mat.roughness;
+        if (mat.metallicRoughnessTexture >= 0) {
+            float4 texel = SampleTexture(mat.metallicRoughnessTexture, uv, false);
+            roughness *= texel.g;
+            metallic *= texel.b;
+        }
+        float NoV = clamp(dot(n, wo), 0.0, 1.0);
+        Brdf brdf = MakeBrdf(baseColor, metallic, roughness, mat.reflectance, NoV);
+        float specularProbability = SpecularProbability(brdf);
 
         for (uint l = 0u; l < lightCount; ++l) {
             Light light = lights[l];
@@ -498,7 +596,7 @@ float3 TracePath(Ray ray)
                     continue;
                 }
             }
-            radiance += throughput * Eval(mat, albedo, n, wo, wi) * li * cosTheta;
+            radiance += throughput * BrdfEval(brdf, n, wo, wi) * li * cosTheta;
         }
 
         // Next-event estimation for the environment.
@@ -514,25 +612,31 @@ float3 TracePath(Ray ray)
                 if (hasTranslucent != 0) visibility = ShadowVisibility(shadow);
                 else visibility = Occluded(shadow) ? 0.0 : 1.0;
                 if (visibility > 0.0) {
-                    float weight = MisWeight(lightPdf, Pdf(mat, n, wo, wi));
-                    radiance += throughput * Eval(mat, albedo, n, wo, wi) * Sky(wi)
+                    float weight = MisWeight(lightPdf, Pdf(brdf, specularProbability, n, wo, wi));
+                    radiance += throughput * BrdfEval(brdf, n, wo, wi) * Sky(wi)
                                 * (visibility * cosTheta * weight / lightPdf);
                 }
             }
         }
 
-        bool diffuseLobe = NextFloat() < mat.diffuseProbability;
-        float3 axis = diffuseLobe ? n : reflect(-wo, n);
+        bool specularLobe = NextFloat() < specularProbability;
         float2 xi = NextFloat2();
-        float3 localDir = diffuseLobe ? SampleCosineHemisphere(xi) : SamplePhongLobe(xi, mat.shininess);
         float3 t, b;
-        BuildOrthonormalBasis(axis, t, b);
-        float3 wi = normalize(t * localDir.x + b * localDir.y + axis * localDir.z);
+        BuildOrthonormalBasis(n, t, b);
+        float3 localDir;
+        if (specularLobe) {
+            float3 v = float3(dot(wo, t), dot(wo, b), dot(wo, n));
+            float3 h = SampleGgxVisibleNormal(v, brdf.alpha, xi);
+            localDir = h * (2.0 * dot(v, h)) - v;
+        } else {
+            localDir = SampleCosineHemisphere(xi);
+        }
+        float3 wi = normalize(t * localDir.x + b * localDir.y + n * localDir.z);
         float cosTheta = dot(n, wi);
         if (cosTheta <= 0.0 || dot(ng, wi) <= 0.0) break;
-        float pdf = Pdf(mat, n, wo, wi);
+        float pdf = Pdf(brdf, specularProbability, n, wo, wi);
         if (pdf <= 0.0) break;
-        throughput *= Eval(mat, albedo, n, wo, wi) * cosTheta / pdf;
+        throughput *= BrdfEval(brdf, n, wo, wi) * cosTheta / pdf;
         if (MaxComponent(throughput) <= 0.0) break;
 
         if (bounce >= kRouletteStart) {

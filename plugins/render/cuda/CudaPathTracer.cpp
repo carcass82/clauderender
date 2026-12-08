@@ -66,7 +66,7 @@ void CudaPathTracer::SetScene(const cr::Scene& inScene)
 		textures[i].Rgba = Texels[i].Data();
 	}
 	if (!Nodes.Upload(Scene.Bvh.Nodes()) || !BvhTriangles.Upload(Scene.Bvh.Triangles()) || !Triangles.Upload(Scene.Triangles)
-	    || !Materials.Upload(Scene.Materials) || !Textures.Upload(textures) || !SrgbToLinear.Upload(Scene.SrgbToLinear)
+	    || !Materials.Upload(Scene.Materials) || !Textures.Upload(textures) || !SrgbToLinear.Upload(Scene.SrgbToLinear) || !Dfg.Upload(Scene.Dfg)
 	    || !Environment.Upload(inScene.Sky.Texels) || !EnvironmentCdf.Upload(Scene.EnvironmentCdf))
 	{
 		return;
@@ -78,6 +78,7 @@ void CudaPathTracer::SetScene(const cr::Scene& inScene)
 	DeviceView.Materials = Materials.Data();
 	DeviceView.Textures = Textures.Data();
 	DeviceView.SrgbToLinear = SrgbToLinear.Data();
+	DeviceView.Dfg = Dfg.Data();
 	DeviceView.Environment = inScene.Sky.IsValid() ? Environment.Data() : nullptr;
 	DeviceView.EnvironmentCdf = host.EnvironmentCdf ? EnvironmentCdf.Data() : nullptr;
 	SceneReady = true;

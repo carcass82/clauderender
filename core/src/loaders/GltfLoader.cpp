@@ -136,42 +136,37 @@ i32 LoadTexture(GltfContext& inoutCtx, i32 inTextureIndex)
 	return index;
 }
 
-// Maps the glTF metallic-roughness material to Blinn-Phong (approximate).
+// glTF's metallic-roughness material has the same parameters. Not read: texture transforms, the
+// strength of occlusion textures and the scale of normal textures.
 Material ConvertMaterial(GltfContext& inoutCtx, const tinygltf::Material& inM)
 {
 	const auto& pbr = inM.pbrMetallicRoughness;
+	auto extensionNumber = [&](const char* inExtension, const char* inKey, f32 inFallback)
+	{
+		auto it = inM.extensions.find(inExtension);
+		return it != inM.extensions.end() && it->second.Has(inKey) ? f32(it->second.Get(inKey).GetNumberAsDouble()) : inFallback;
+	};
 	Material mat;
 	mat.Name = inM.name;
-	mat.Diffuse = ToVec3(pbr.baseColorFactor, cr::Float3(1.0f));
+	mat.BaseColor = ToVec3(pbr.baseColorFactor, cr::Float3(1.0f));
 	mat.Opacity = pbr.baseColorFactor.size() >= 4 ? f32(pbr.baseColorFactor[3]) : 1.0f;
 	if (inM.alphaMode == "OPAQUE")
 	{
 		mat.Opacity = 1.0f; // alpha is ignored for opaque materials
 	}
 	mat.Blend = inM.alphaMode == "BLEND";
-	if (auto it = inM.extensions.find("KHR_materials_transmission"); it != inM.extensions.end())
-	{
-		if (it->second.Has("transmissionFactor"))
-		{
-			mat.Transmission = cr::Clamp(f32(it->second.Get("transmissionFactor").GetNumberAsDouble()), 0.0f, 1.0f);
-		}
-	}
-	if (auto it = inM.extensions.find("KHR_materials_ior"); it != inM.extensions.end())
-	{
-		if (it->second.Has("ior"))
-		{
-			mat.Ior = cr::Max(f32(it->second.Get("ior").GetNumberAsDouble()), 1.0f);
-		}
-	}
-	f32 roughness = cr::Clamp(f32(pbr.roughnessFactor), 0.0f, 1.0f);
-	f32 r4 = roughness * roughness * roughness * roughness;
-	mat.Shininess = cr::Clamp(2.0f / cr::Max(r4, 1e-4f) - 2.0f, 1.0f, 2048.0f);
-	f32 metallic = cr::Clamp(f32(pbr.metallicFactor), 0.0f, 1.0f);
-	mat.Specular = cr::Mix(cr::Float3(0.04f), mat.Diffuse, metallic);
-	mat.Diffuse *= 1.0f - metallic;
-	mat.DiffuseTexture = LoadTexture(inoutCtx, pbr.baseColorTexture.index);
+	mat.Metallic = cr::Clamp(f32(pbr.metallicFactor), 0.0f, 1.0f);
+	mat.Roughness = cr::Clamp(f32(pbr.roughnessFactor), 0.0f, 1.0f);
+	mat.Transmission = cr::Clamp(extensionNumber("KHR_materials_transmission", "transmissionFactor", 0.0f), 0.0f, 1.0f);
+	mat.Ior = cr::Max(extensionNumber("KHR_materials_ior", "ior", mat.Ior), 1.0f);
+	// F0 = ((ior - 1) / (ior + 1))^2 = 0.16 reflectance^2
+	mat.Reflectance = cr::Min(2.5f * (mat.Ior - 1.0f) / (mat.Ior + 1.0f), 1.0f);
+	mat.Emissive = ToVec3(inM.emissiveFactor, cr::Float3(0.0f)) * extensionNumber("KHR_materials_emissive_strength", "emissiveStrength", 1.0f);
+	mat.BaseColorTexture = LoadTexture(inoutCtx, pbr.baseColorTexture.index);
+	mat.MetallicRoughnessTexture = LoadTexture(inoutCtx, pbr.metallicRoughnessTexture.index);
+	mat.OcclusionTexture = LoadTexture(inoutCtx, inM.occlusionTexture.index);
+	mat.EmissiveTexture = LoadTexture(inoutCtx, inM.emissiveTexture.index);
 	mat.NormalTexture = LoadTexture(inoutCtx, inM.normalTexture.index);
-	mat.Emissive = ToVec3(inM.emissiveFactor, cr::Float3(0.0f));
 	return mat;
 }
 

@@ -1,5 +1,6 @@
 #version 450 core
 #include "common.glsl"
+#include "brdf.glsl"
 
 layout(location = 0) in vec3 vWorldPos;
 layout(location = 1) in vec3 vNormal;
@@ -8,14 +9,16 @@ layout(location = 3) in vec4 vTangent;
 
 layout(location = 0) out vec4 outColor;
 
-layout(binding = 0) uniform sampler2D diffuseTex;
+layout(binding = 0) uniform sampler2D baseColorTex;
 layout(binding = 1) uniform sampler2D normalTex;
-layout(binding = 2) uniform sampler2D specularTex;
+layout(binding = 2) uniform sampler2D metallicRoughnessTex;   // G roughness, B metallic
 layout(binding = 3) uniform sampler2DShadow shadowMap;
 layout(binding = 4) uniform sampler2D sceneColor;   // opaque objects, for glass refraction
 layout(binding = 5) uniform sampler2D sceneDepth;
 layout(binding = 6) uniform samplerCube prefiltered;   // see core/src/Ibl.h
-layout(binding = 7) uniform sampler2D iblTable;
+layout(binding = 7) uniform sampler2D dfgTex;
+layout(binding = 8) uniform sampler2D occlusionTex;
+layout(binding = 9) uniform sampler2D emissiveTex;
 
 // Environment radiance around world direction `d`, filtered for mip `level`.
 vec3 Environment(vec3 d, float level)
@@ -23,17 +26,25 @@ vec3 Environment(vec3 d, float level)
     return textureLod(prefiltered, vec3(d.xy, -d.z), level).rgb;   // cr::CubeFromWorld
 }
 
-// Split-sum image based lighting, for the path tracer's material (energy conserving, no occlusion).
-vec3 ImageLighting(vec3 N, vec3 V, vec3 albedo, vec3 specColor, float shininess)
+// The table's first and last entries are at 0 and 1 (cr::SampleDfg).
+vec2 Dfg(float NoV, float roughness)
 {
-    vec3 total = material.diffuse.rgb + material.specular.rgb;
-    float scale = 1.0 / max(max(total.r, max(total.g, total.b)), 1.0);
-    float maxLevel = frame.ibl.y, tableSize = frame.ibl.z, maxExponent = frame.ibl.w;
-    float level = clamp((maxExponent - log2(shininess)) * (maxLevel / maxExponent), 0.0, maxLevel);
-    vec2 tableUv = vec2(clamp(dot(N, V), 0.0, 1.0),
-                        (level / maxLevel * (tableSize - 1.0) + 0.5) / tableSize);
-    vec3 specular = specColor * Environment(reflect(-V, N), level) * textureLod(iblTable, tableUv, 0.0).r;
-    return (albedo * Environment(N, maxLevel) + specular) * scale;
+    float size = frame.ibl.z;
+    return textureLod(dfgTex, (vec2(NoV, roughness) * (size - 1.0) + 0.5) / size, 0.0).rg;
+}
+
+// Light of the surroundings: the environment (split sum), or the constant ambient as a uniform one.
+vec3 AmbientLighting(Brdf brdf, vec3 N, vec3 V, float roughness)
+{
+    vec3 irradiance = frame.ambient.rgb;   // over pi
+    vec3 radiance = frame.ambient.rgb;
+    if (frame.ibl.x > 0.0) {
+        irradiance = Environment(N, frame.ibl.w);
+        // Rough surfaces reflect from nearer the normal than the mirror direction.
+        vec3 R = normalize(mix(reflect(-V, N), N, brdf.alpha * brdf.alpha));
+        radiance = Environment(R, roughness * frame.ibl.y);
+    }
+    return brdf.diffuseColor * irradiance + brdf.specularAlbedo * radiance;
 }
 
 // 3x3 PCF on the directional shadow map. Returns 1 = lit, 0 = in shadow.
@@ -53,14 +64,22 @@ float SunShadow(vec3 worldPos)
     return sum / 9.0;
 }
 
-vec3 BlinnPhong(vec3 N, vec3 V, vec3 L, vec3 radiance, vec3 albedo, vec3 specColor, float shininess)
+// A light of `radiance` from direction L.
+vec3 DirectLight(Brdf brdf, vec3 N, vec3 V, vec3 L, vec3 radiance)
 {
-    float NdotL = max(dot(N, L), 0.0);
-    if (NdotL <= 0.0)
-        return vec3(0.0);
-    vec3 H = normalize(L + V);
-    float spec = pow(max(dot(N, H), 0.0), shininess);
-    return (albedo * NdotL + specColor * spec * NdotL) * radiance;
+    return BrdfEval(brdf, N, V, L) * radiance * max(dot(N, L), 0.0);
+}
+
+// Point light `i` as seen from this fragment.
+vec3 PointRadiance(int i, out vec3 L)
+{
+    PointLight light = lights.pointLights[i];
+    vec3 toLight = light.positionRange.xyz - vWorldPos;
+    float dist = length(toLight);
+    L = toLight / dist;
+    // Smooth window to zero at `range`, times inverse square falloff.
+    float window = clamp(1.0 - pow(dist / light.positionRange.w, 4.0), 0.0, 1.0);
+    return light.colorIntensity.rgb * (window * window / (dist * dist + 1.0));
 }
 
 // --- Glass (screen space): the opaque image and its depth are bound at slots 4 and 5. ---
@@ -87,14 +106,15 @@ vec3 SceneRadiance(vec3 origin, vec3 dir, vec2 uv)
 
 void main()
 {
-    vec4 diffuseSample = texture(diffuseTex, vUV);
-    float alpha = diffuseSample.a * material.diffuse.a;
+    vec4 baseSample = texture(baseColorTex, vUV);
+    float alpha = baseSample.a * material.baseColor.a;
     bool blended = material.params.z > 0.0;
     if (blended ? alpha <= 0.0 : alpha < 0.5)   // blended: drawn with alpha blending; else cut-out
         discard;
-    vec3 albedo = material.diffuse.rgb * diffuseSample.rgb;
-    vec3 specColor = material.specular.rgb * texture(specularTex, vUV).rgb;
-    float shininess = max(material.specular.a, 1.0);
+    vec3 baseColor = material.baseColor.rgb * baseSample.rgb;
+    vec4 metallicRoughness = texture(metallicRoughnessTex, vUV);
+    float roughness = clamp(material.surface.y * metallicRoughness.g, kMIN_ROUGHNESS, 1.0);
+    float metallic = material.surface.x * metallicRoughness.b;
 
     // Normal mapping (a flat normal texture is bound when there is none).
     vec3 N = normalize(vNormal);
@@ -106,25 +126,22 @@ void main()
         N = -N;
 
     vec3 V = normalize(frame.cameraPosition.xyz - vWorldPos);
-    vec3 color = frame.ambient.rgb * albedo + material.emissive.rgb;
-    if (frame.ibl.x > 0.0)   // the environment replaces the constant ambient term
-        color = ImageLighting(N, V, albedo, specColor, shininess) + material.emissive.rgb;
+    float NoV = clamp(dot(N, V), 1e-4, 1.0);
+    Brdf brdf = MakeBrdf(baseColor, metallic, roughness, material.surface.z, Dfg(NoV, roughness));
+    float occlusion = material.emissive.a * texture(occlusionTex, vUV).r;
+    vec3 emissive = material.emissive.rgb * texture(emissiveTex, vUV).rgb;
+    vec3 color = AmbientLighting(brdf, N, V, roughness) * occlusion + emissive;
 
     if (frame.sunColor.w > 0.0) {
         vec3 L = -normalize(frame.sunDirection.xyz);
-        color += BlinnPhong(N, V, L, frame.sunColor.rgb, albedo, specColor, shininess) * SunShadow(vWorldPos);
+        color += DirectLight(brdf, N, V, L, frame.sunColor.rgb) * SunShadow(vWorldPos);
     }
 
     int pointCount = int(frame.shadowParams.y);
     for (int i = 0; i < pointCount; ++i) {
-        PointLight light = lights.pointLights[i];
-        vec3 toLight = light.positionRange.xyz - vWorldPos;
-        float dist = length(toLight);
-        float range = light.positionRange.w;
-        // Smooth window to zero at `range`, times inverse square falloff.
-        float window = clamp(1.0 - pow(dist / range, 4.0), 0.0, 1.0);
-        float attenuation = window * window / (dist * dist + 1.0);
-        color += BlinnPhong(N, V, toLight / dist, light.colorIntensity.rgb * attenuation, albedo, specColor, shininess);
+        vec3 L;
+        vec3 radiance = PointRadiance(i, L);
+        color += DirectLight(brdf, N, V, L, radiance);
     }
 
     // Glass: Fresnel mix of refraction and reflection, both looked up in the opaque image (screen space).
@@ -153,19 +170,15 @@ void main()
         vec3 R = reflect(-V, N);
         vec3 reflected = SceneRadiance(vWorldPos, R, ScreenUV(vWorldPos));
 
-        vec3 glass = (1.0 - fresnel) * behind * material.diffuse.rgb + fresnel * reflected;
-        // Highlights: the lights' mirror images (specular term only).
+        vec3 glass = (1.0 - fresnel) * behind * material.baseColor.rgb + fresnel * reflected;
+        // Highlights: the lights' mirror images. Glass is smooth, whatever its roughness.
+        Brdf coat = Brdf(vec3(0.0), vec3(f0), 1.0, kMIN_ROUGHNESS * kMIN_ROUGHNESS, vec3(1.0), vec3(0.0));
         if (frame.sunColor.w > 0.0)
-            glass += BlinnPhong(N, V, -normalize(frame.sunDirection.xyz), frame.sunColor.rgb, vec3(0.0), specColor,
-                                shininess) * fresnel;
+            glass += DirectLight(coat, N, V, -normalize(frame.sunDirection.xyz), frame.sunColor.rgb);
         for (int i = 0; i < pointCount; ++i) {
-            PointLight light = lights.pointLights[i];
-            vec3 toLight = light.positionRange.xyz - vWorldPos;
-            float dist = length(toLight);
-            float window = clamp(1.0 - pow(dist / light.positionRange.w, 4.0), 0.0, 1.0);
-            float attenuation = window * window / (dist * dist + 1.0);
-            glass += BlinnPhong(N, V, toLight / dist, light.colorIntensity.rgb * attenuation, vec3(0.0), specColor,
-                                shininess) * fresnel;
+            vec3 L;
+            vec3 radiance = PointRadiance(i, L);
+            glass += DirectLight(coat, N, V, L, radiance);
         }
         color = mix(color, glass, transmission);
     }

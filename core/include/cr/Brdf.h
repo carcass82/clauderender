@@ -4,7 +4,7 @@
 // CPU and CUDA: Lambert diffuse, GGX specular with height-correlated Smith visibility, Schlick
 // Fresnel, and compensation for the energy single-scattering GGX loses. Directions are unit vectors
 // pointing away from the surface. "Roughness" is the perceptual one of the material, "alpha" its
-// square. The renderers do not use this yet.
+// square. shaders/glsl/brdf.glsl and shaders/hlsl/pathtrace.hlsl port this: change them together.
 
 #include "cr/HostDevice.h"
 #include "cr/Types.h"
@@ -107,6 +107,7 @@ struct Brdf
 	f32 F90 = 0.0f;      // and at grazing angles
 	f32 Alpha = 1.0f;
 	cr::Float3 EnergyCompensation{1.0f}; // scales the specular lobe
+	cr::Float3 SpecularAlbedo{0.0f};     // how much that lobe reflects of uniform light
 };
 
 CR_HD inline Brdf MakeBrdf(const cr::Float3& inBaseColor, f32 inMetallic, f32 inRoughness, f32 inReflectance, const cr::Float2* inDfg, f32 inNoV)
@@ -116,17 +117,19 @@ CR_HD inline Brdf MakeBrdf(const cr::Float3& inBaseColor, f32 inMetallic, f32 in
 	b.F0 = cr::Float3(0.16f * inReflectance * inReflectance * (1.0f - inMetallic)) + inBaseColor * inMetallic;
 	b.F90 = cr::Clamp(cr::Dot(b.F0, cr::Float3(50.0f * 0.33f)), 0.0f, 1.0f); // no highlight when F0 is 0
 	b.Alpha = RoughnessToAlpha(inRoughness);
-	const f32 albedo = SampleDfg(inDfg, inNoV, cr::Clamp(inRoughness, f32(kMIN_ROUGHNESS), 1.0f)).y;
-	b.EnergyCompensation = cr::Float3(1.0f) + b.F0 * (1.0f / albedo - 1.0f);
+	const cr::Float2 dfg = SampleDfg(inDfg, inNoV, cr::Clamp(inRoughness, f32(kMIN_ROUGHNESS), 1.0f));
+	b.EnergyCompensation = cr::Float3(1.0f) + b.F0 * (1.0f / dfg.y - 1.0f);
+	b.SpecularAlbedo = (b.F0 * (dfg.y - dfg.x) + cr::Float3(b.F90 * dfg.x)) * b.EnergyCompensation;
 	return b;
 }
 
-// The BRDF value (without the cosine) for light from inL seen from inV; 0 below the surface.
+// The BRDF value (without the cosine) for light from inL seen from inV; 0 for light from below. N.V is
+// clamped: smooth shading can turn a visible point's normal slightly away from the viewer.
 CR_HD inline cr::Float3 BrdfEval(const Brdf& inBrdf, const cr::Float3& inN, const cr::Float3& inV, const cr::Float3& inL)
 {
-	const f32 noV = cr::Dot(inN, inV);
+	const f32 noV = cr::Clamp(cr::Dot(inN, inV), 1e-4f, 1.0f);
 	const f32 noL = cr::Dot(inN, inL);
-	if (noV <= 0.0f || noL <= 0.0f)
+	if (noL <= 0.0f)
 	{
 		return cr::Float3(0.0f);
 	}

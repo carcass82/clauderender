@@ -73,39 +73,6 @@ cr::Float2 Hammersley(i32 inI, i32 inCount)
 
 } // namespace
 
-f32 IblExponent(f32 inLevel)
-{
-	return cr::Exp2(f32(kIBL_MAX_EXPONENT_LOG2) * (1.0f - inLevel / f32(kIBL_LEVELS - 1)));
-}
-
-cr::Array<f32> BuildIblTable()
-{
-	constexpr i32 kSAMPLES = 1024;
-	cr::Array<f32> table(usize(kIBL_TABLE_SIZE) * kIBL_TABLE_SIZE);
-	for (i32 y = 0; y < kIBL_TABLE_SIZE; ++y)
-	{
-		const f32 n = IblExponent(f32(y) / (kIBL_TABLE_SIZE - 1) * (kIBL_LEVELS - 1));
-		for (i32 x = 0; x < kIBL_TABLE_SIZE; ++x)
-		{
-			const f32 nv = (x + 0.5f) / kIBL_TABLE_SIZE;
-			// Normal = +Z; R is V mirrored about it.
-			const cr::Float3 r(-cr::Sqrt(1.0f - nv * nv), 0.0f, nv);
-			cr::Float3 t, b;
-			BuildOrthonormalBasis(r, t, b);
-			f64 sum = 0.0;
-			for (i32 i = 0; i < kSAMPLES; ++i)
-			{
-				const cr::Float3 local = SamplePhongLobe(Hammersley(i, kSAMPLES), n);
-				// Below the surface counts as zero, as in the path tracer.
-				sum += cr::Max(t.z * local.x + b.z * local.y + r.z * local.z, 0.0f);
-			}
-			// f cos / pdf = (n + 2) / (n + 1) * cos
-			table[usize(y) * kIBL_TABLE_SIZE + x] = f32(sum / kSAMPLES) * (n + 2.0f) / (n + 1.0f);
-		}
-	}
-	return table;
-}
-
 cr::Array<cr::Float2> BuildDfgTable()
 {
 	constexpr i32 kSAMPLES = 1024;
@@ -154,16 +121,42 @@ Ibl BuildIbl(const Environment& inEnvironment)
 	{
 		const i32 size = kIBL_SIZE >> level;
 		const i32 samples = level < 3 ? 128 : 1024; // small levels are cheap and wide
-		const f32 n = IblExponent(f32(level));
+		const bool cosine = level == kIBL_ROUGH_LEVELS;
+		const f32 alpha = RoughnessToAlpha(f32(level) / (kIBL_ROUGH_LEVELS - 1));
 
-		// The lobe samples around +Z, each with the source mip matching its solid angle (filtered
-		// importance sampling: bright small spots do not turn into dots).
-		cr::Array<cr::Float4> lobe(static_cast<usize>(samples));
+		// The lobe's samples around +Z, each with the source mip matching its solid angle (filtered
+		// importance sampling: bright small spots do not turn into dots) and its weight.
+		struct LobeSample
+		{
+			cr::Float3 Direction;
+			f32 Lod, Weight;
+		};
+		cr::Array<LobeSample> lobe;
+		f32 totalWeight = 0.0f;
 		for (i32 i = 0; i < samples; ++i)
 		{
-			const cr::Float3 l = SamplePhongLobe(Hammersley(i, samples), n);
-			const f32 solidAngle = 1.0f / (f32(samples) * PhongLobePdf(l.z, n));
-			lobe[usize(i)] = {l, 0.5f * cr::Log2(solidAngle / texelSolidAngle) + 1.0f};
+			cr::Float3 l;
+			f32 pdf, weight = 1.0f;
+			if (cosine)
+			{
+				l = SampleCosineHemisphere(Hammersley(i, samples));
+				pdf = CosineHemispherePdf(l.z);
+			}
+			else
+			{
+				// Split sum: view and normal along the reflection direction, samples weighted by N.L.
+				const cr::Float3 h = SampleGgxVisibleNormal(cr::Float3(0.0f, 0.0f, 1.0f), alpha, Hammersley(i, samples));
+				l = h * (2.0f * h.z) - cr::Float3(0.0f, 0.0f, 1.0f);
+				pdf = GgxReflectionPdf(1.0f, h.z, alpha);
+				weight = l.z;
+			}
+			if (weight <= 0.0f || pdf <= 0.0f)
+			{
+				continue;
+			}
+			const f32 solidAngle = 1.0f / (f32(samples) * pdf);
+			lobe.push_back({l, 0.5f * cr::Log2(solidAngle / texelSolidAngle) + 1.0f, weight});
+			totalWeight += weight;
 		}
 
 		cr::Array<cr::Float3>& out = ibl.Prefiltered[usize(level)];
@@ -179,11 +172,11 @@ Ibl BuildIbl(const Environment& inEnvironment)
 					cr::Float3 t, b;
 					BuildOrthonormalBasis(r, t, b);
 					cr::Float3 sum(0.0f);
-					for (const cr::Float4& l : lobe)
+					for (const LobeSample& s : lobe)
 					{
-						sum += Sample(chain, t * l.x + b * l.y + r * l.z, l.w);
+						sum += Sample(chain, t * s.Direction.x + b * s.Direction.y + r * s.Direction.z, s.Lod) * s.Weight;
 					}
-					out[o++] = sum / f32(samples);
+					out[o++] = sum / totalWeight;
 				}
 			}
 		};
@@ -193,7 +186,6 @@ Ibl BuildIbl(const Environment& inEnvironment)
 			threads[usize(face)] = cr::Thread(filterFace, face);
 		}
 	}
-	ibl.Table = BuildIblTable();
 	return ibl;
 }
 

@@ -1,8 +1,14 @@
 {
-    "//": "White furnace test: a perfectly white diffuse sphere in a uniform environment of radiance 1. An unbiased, energy-conserving path tracer renders every pixel with radiance 1.",
+    "//": "White furnace test: a white Lambert sphere (left) and a white metal one (right) in a uniform environment of radiance 1. An unbiased, energy-conserving path tracer renders every pixel with radiance 1.",
     "camera": { "position": [0, 0, 3], "target": [0, 0, 0], "fov": 45 },
     "background": [1, 1, 1],
     "ambient": [0, 0, 0],
-    "materials": { "white": { "diffuse": [1, 1, 1], "specular": [0, 0, 0] } },
-    "objects": [ { "shape": "sphere", "material": "white", "scale": 2 } ]
+    "materials": {
+        "lambert": { "baseColor": [1, 1, 1], "reflectance": 0 },
+        "metal":   { "baseColor": [1, 1, 1], "metallic": 1, "roughness": 0.5 }
+    },
+    "objects": [
+        { "shape": "sphere", "material": "lambert", "translate": [-0.65, 0, 0], "scale": 1.2 },
+        { "shape": "sphere", "material": "metal", "translate": [0.65, 0, 0], "scale": 1.2 }
+    ]
 }

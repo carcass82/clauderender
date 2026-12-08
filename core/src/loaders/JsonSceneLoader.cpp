@@ -161,19 +161,49 @@ void Parse(const json& inRoot, Context& inoutCtx)
 	                                    json::object()); // named: items() must not outlive it
 	for (const auto& [name, m] : materials.items())
 	{
+		// Names of the Phong material this model replaced.
+		static const char* const kRENAMED[][2] = {{"diffuse", "baseColor"},
+		                                          {"specular", "metallic or reflectance"},
+		                                          {"shininess", "roughness"},
+		                                          {"diffuseTexture", "baseColorTexture"},
+		                                          {"specularTexture", "metallicRoughnessTexture"}};
+		for (const auto& renamed : kRENAMED)
+		{
+			if (m.contains(renamed[0]))
+			{
+				throw SceneError("material '" + name + "': '" + renamed[0] + "' is no longer supported, use " + renamed[1]);
+			}
+		}
 		Material mat;
 		mat.Name = name;
-		mat.Diffuse = Vec3(m, "diffuse", mat.Diffuse);
-		mat.Specular = Vec3(m, "specular", cr::Float3(0.0f));
+		mat.BaseColorTexture = inoutCtx.Texture(m, "baseColorTexture");
+		mat.MetallicRoughnessTexture = inoutCtx.Texture(m, "metallicRoughnessTexture");
+		mat.OcclusionTexture = inoutCtx.Texture(m, "occlusionTexture");
+		mat.EmissiveTexture = inoutCtx.Texture(m, "emissiveTexture");
+		mat.NormalTexture = inoutCtx.Texture(m, "normalTexture");
+		// A factor multiplies its texture, so with a texture it is 1 unless the file says otherwise.
+		if (mat.BaseColorTexture >= 0)
+		{
+			mat.BaseColor = cr::Float3(1.0f);
+		}
+		if (mat.MetallicRoughnessTexture >= 0)
+		{
+			mat.Metallic = mat.Roughness = 1.0f;
+		}
+		if (mat.EmissiveTexture >= 0)
+		{
+			mat.Emissive = cr::Float3(1.0f);
+		}
+		mat.BaseColor = Vec3(m, "baseColor", mat.BaseColor);
+		mat.Metallic = cr::Clamp(Float(m, "metallic", mat.Metallic), 0.0f, 1.0f);
+		mat.Roughness = cr::Clamp(Float(m, "roughness", mat.Roughness), 0.0f, 1.0f);
+		mat.Reflectance = cr::Clamp(Float(m, "reflectance", mat.Reflectance), 0.0f, 1.0f);
+		mat.AmbientOcclusion = cr::Clamp(Float(m, "ambientOcclusion", mat.AmbientOcclusion), 0.0f, 1.0f);
 		mat.Emissive = Vec3(m, "emissive", mat.Emissive);
-		mat.Shininess = Float(m, "shininess", mat.Shininess);
 		mat.Opacity = Float(m, "opacity", mat.Opacity);
 		mat.Blend = mat.Opacity < 1.0f;
 		mat.Transmission = cr::Clamp(Float(m, "transmission", mat.Transmission), 0.0f, 1.0f);
 		mat.Ior = cr::Max(Float(m, "ior", mat.Ior), 1.0f);
-		mat.DiffuseTexture = inoutCtx.Texture(m, "diffuseTexture");
-		mat.NormalTexture = inoutCtx.Texture(m, "normalTexture");
-		mat.SpecularTexture = inoutCtx.Texture(m, "specularTexture");
 		inoutCtx.Materials[name] = i32(scene.Materials.size());
 		scene.Materials.push_back(mat);
 	}

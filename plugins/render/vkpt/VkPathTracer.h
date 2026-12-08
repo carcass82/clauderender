@@ -64,7 +64,8 @@ private:
 	static constexpr u32 kPIXELS = 8;
 	static constexpr u32 kENVIRONMENT = 9;
 	static constexpr u32 kENVIRONMENT_CDF = 10;
-	static constexpr u32 kSLOT_COUNT = 11;
+	static constexpr u32 kDFG = 11;
+	static constexpr u32 kSLOT_COUNT = 12;
 	enum class Memory
 	{
 		eDEVICE,

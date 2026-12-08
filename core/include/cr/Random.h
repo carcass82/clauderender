@@ -63,18 +63,4 @@ CR_HD inline f32 CosineHemispherePdf(f32 inCosTheta)
 	return inCosTheta * cr::kONE_OVER_PI;
 }
 
-// Direction around +Z with pdf = (n + 1) / (2 pi) * cos(theta)^n (Phong lobe).
-CR_HD inline cr::Float3 SamplePhongLobe(const cr::Float2& inU, f32 inExponent)
-{
-	f32 cosTheta = cr::Pow(inU.x, 1.0f / (inExponent + 1.0f));
-	f32 sinTheta = cr::Sqrt(cr::Max(0.0f, 1.0f - cosTheta * cosTheta));
-	f32 phi = cr::kTWO_PI * inU.y;
-	return {sinTheta * cr::Cos(phi), sinTheta * cr::Sin(phi), cosTheta};
-}
-
-CR_HD inline f32 PhongLobePdf(f32 inCosTheta, f32 inExponent)
-{
-	return inCosTheta <= 0.0f ? 0.0f : (inExponent + 1.0f) * cr::kONE_OVER_TWO_PI * cr::Pow(inCosTheta, inExponent);
-}
-
 } // namespace cr

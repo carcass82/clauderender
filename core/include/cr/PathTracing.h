@@ -8,9 +8,10 @@
 // - emissive surfaces are found by BSDF sampling, delta lights (sun/point) by next-event estimation;
 // - an environment cube map is also importance sampled, combined with BSDF sampling by multiple
 //   importance sampling (power heuristic);
-// - Blinn-Phong materials as Lambert + normalized Phong lobes, one-sample lobe mixture;
+// - Filament's standard material (cr/Brdf.h), sampled as a mixture of a cosine and a GGX lobe;
 // - Russian roulette after a few bounces.
 
+#include "cr/Brdf.h"
 #include "cr/BvhTraversal.h"
 #include "cr/CubeMap.h"
 #include "cr/EnvironmentSampling.h"
@@ -37,22 +38,22 @@ struct PtTriangle
 	cr::Float4 T0, T1, T2; // world-space vertex tangents, w = handedness (normal maps)
 };
 
-// Material converted for path tracing (linear, energy conserving).
+// The parts of cr::Material the path tracers use.
 struct PtMaterial
 {
-	cr::Float3 Diffuse{0.0f};
-	cr::Float3 Specular{0.0f};
+	cr::Float3 BaseColor{0.8f}; // also the glass colour
 	cr::Float3 Emissive{0.0f};
-	f32 Shininess = 1.0f;
-	f32 DiffuseProbability = 1.0f; // chance of sampling the diffuse lobe
-	i32 DiffuseTexture = -1;
+	f32 Metallic = 0.0f;
+	f32 Roughness = 0.5f;
+	f32 Reflectance = 0.5f;
 	f32 Opacity = 1.0f;
 	bool Blend = false;      // partly see-through (opacity x texture alpha), else cut-out below 0.5
 	f32 Transmission = 0.0f; // chance of the glass (smooth dielectric) event
 	f32 Ior = 1.5f;
-	cr::Float3 Tint{1.0f};    // glass colour: the unscaled diffuse
-	i32 NormalTexture = -1;   // tangent space, linear
-	i32 SpecularTexture = -1; // multiplies Specular, linear
+	i32 BaseColorTexture = -1;
+	i32 MetallicRoughnessTexture = -1; // G roughness, B metallic, linear
+	i32 EmissiveTexture = -1;
+	i32 NormalTexture = -1; // tangent space, linear
 };
 
 // RGBA8 texels, rows as in cr::Image.
@@ -72,9 +73,10 @@ struct PtSceneView
 	u32 LightCount = 0;
 	const PtTexture* Textures = nullptr;     // indexed like Scene::images
 	const f32* SrgbToLinear = nullptr;       // 256 entries
+	const cr::Float2* Dfg = nullptr;         // cr/Brdf.h, kDFG_SIZE^2
 	cr::Float3 Background{0.0f};             // environment radiance
 	f32 Epsilon = 1e-4f;                     // ray offset, scaled to the scene size
-	bool HasTranslucent = false;             // shadow rays must look through blended surfaces
+	bool HasTranslucent = false;             // some surfaces are blended or cut out: shadow rays must look at what they hit
 	const cr::Float3* Environment = nullptr; // cube map replacing `background` (cr/CubeMap.h)
 	i32 EnvironmentSize = 0;
 	f32 Exposure = 1.0f;
@@ -132,7 +134,7 @@ CR_HD inline f32 PtPointAttenuation(f32 inDist, f32 inRange)
 }
 
 // Bilinear filtering with repeat wrapping. inSrgb: colour converted from sRGB (colour maps), not for data maps
-// (normal, specular). Alpha is always linear.
+// (normal, metallic-roughness). Alpha is always linear.
 CR_HD inline cr::Float4 PtSampleTexture(const PtSceneView& inScene, const PtTexture& inImage, cr::Float2 inUv, bool inSrgb = true)
 {
 	f32 x = inUv.x * inImage.Width - 0.5f, y = inUv.y * inImage.Height - 0.5f;
@@ -168,42 +170,40 @@ CR_HD inline cr::Float3 PtMapNormal(
 	return cr::Normalize(t * tn.x + b * tn.y + inN * tn.z);
 }
 
-// BRDF value: Lambert + normalized modified Phong, f = kd/pi + ks (n+2)/(2pi) cos^n(R, wi).
-CR_HD inline cr::Float3 PtEval(const PtMaterial& inM, const cr::Float3& inAlbedo, const cr::Float3& inN, const cr::Float3& inWo, const cr::Float3& inWi)
+// Chance of sampling the GGX lobe instead of the cosine one: the specular share of what the surface reflects.
+CR_HD inline f32 PtSpecularProbability(const Brdf& inBrdf)
 {
-	cr::Float3 f = inAlbedo * cr::kONE_OVER_PI;
-	if (inM.DiffuseProbability < 1.0f)
+	const f32 specular = PtLuminance(inBrdf.SpecularAlbedo);
+	const f32 diffuse = PtLuminance(inBrdf.DiffuseColor);
+	if (specular <= 0.0f || diffuse <= 0.0f)
 	{
-		cr::Float3 r = cr::Reflect(-inWo, inN);
-		f32 cosR = cr::Dot(r, inWi);
-		if (cosR > 0.0f)
-		{
-			f += inM.Specular * (inM.Shininess + 2.0f) * cr::kONE_OVER_TWO_PI * cr::Pow(cosR, inM.Shininess);
-		}
+		return specular > 0.0f ? 1.0f : 0.0f;
 	}
-	return f;
+	return cr::Clamp(specular / (specular + diffuse), 0.1f, 0.9f); // neither lobe is left to chance
 }
 
 // Pdf of the lobe mixture used for sampling (one-sample estimator over both lobes: unbiased).
-CR_HD inline f32 PtPdf(const PtMaterial& inM, const cr::Float3& inN, const cr::Float3& inWo, const cr::Float3& inWi)
+CR_HD inline f32 PtPdf(const Brdf& inBrdf, f32 inSpecularProbability, const cr::Float3& inN, const cr::Float3& inWo, const cr::Float3& inWi)
 {
-	f32 pdf = inM.DiffuseProbability * CosineHemispherePdf(cr::Max(cr::Dot(inN, inWi), 0.0f));
-	if (inM.DiffuseProbability < 1.0f)
+	f32 pdf = (1.0f - inSpecularProbability) * CosineHemispherePdf(cr::Max(cr::Dot(inN, inWi), 0.0f));
+	if (inSpecularProbability > 0.0f)
 	{
-		pdf += (1.0f - inM.DiffuseProbability) * PhongLobePdf(cr::Dot(cr::Reflect(-inWo, inN), inWi), inM.Shininess);
+		const f32 noH = cr::Min(cr::Dot(inN, cr::Normalize(inWo + inWi)), 1.0f);
+		pdf += inSpecularProbability * GgxReflectionPdf(cr::Min(cr::Dot(inN, inWo), 1.0f), noH, inBrdf.Alpha);
 	}
 	return pdf;
 }
 
-// Surface alpha: material opacity x diffuse texture alpha.
+// Surface alpha: material opacity x base colour texture alpha.
 CR_HD inline f32 PtAlpha(const PtSceneView& inScene, const PtMaterial& inMat, cr::Float2 inUv)
 {
-	return inMat.DiffuseTexture >= 0 ? inMat.Opacity * PtSampleTexture(inScene, inScene.Textures[inMat.DiffuseTexture], inUv).a : inMat.Opacity;
+	return inMat.BaseColorTexture >= 0 ? inMat.Opacity * PtSampleTexture(inScene, inScene.Textures[inMat.BaseColorTexture], inUv).a : inMat.Opacity;
 }
 
-// Fraction of light reaching the end of a shadow ray when the scene has blended surfaces: they let
-// (1 - alpha) through. Opaque, cut-out and glass surfaces block (glass is a delta lobe: its light
-// arrives as caustics, found by BSDF sampling).
+// Fraction of light reaching the end of a shadow ray when the scene has see-through surfaces: blended
+// ones let (1 - alpha) through, cut-out ones everything where alpha is below 0.5. The rest block, glass
+// included (it is a delta lobe: its light arrives as caustics, found by BSDF sampling). A ray crossing
+// more than 16 surfaces counts as blocked.
 CR_HD inline f32 PtShadowVisibility(const PtSceneView& inScene, Ray inRay)
 {
 	f32 visibility = 1.0f;
@@ -216,12 +216,16 @@ CR_HD inline f32 PtShadowVisibility(const PtSceneView& inScene, Ray inRay)
 		}
 		const PtTriangle& tri = inScene.Triangles[hit.Triangle];
 		const PtMaterial& mat = inScene.Materials[tri.Material];
-		if (!mat.Blend || mat.Transmission > 0.0f)
+		f32 w = 1.0f - hit.U - hit.V;
+		const f32 alpha = PtAlpha(inScene, mat, tri.Uv0 * w + tri.Uv1 * hit.U + tri.Uv2 * hit.V);
+		if (mat.Blend ? mat.Transmission > 0.0f : alpha >= 0.5f)
 		{
 			return 0.0f;
 		}
-		f32 w = 1.0f - hit.U - hit.V;
-		visibility *= 1.0f - cr::Clamp(PtAlpha(inScene, mat, tri.Uv0 * w + tri.Uv1 * hit.U + tri.Uv2 * hit.V), 0.0f, 1.0f);
+		if (mat.Blend)
+		{
+			visibility *= 1.0f - cr::Clamp(alpha, 0.0f, 1.0f);
+		}
 		inRay.Origin += inRay.Direction * (hit.T + inScene.Epsilon);
 		inRay.TMax -= hit.T + inScene.Epsilon;
 		if (inRay.TMax <= 0.0f)
@@ -292,33 +296,34 @@ CR_HD inline cr::Float3 PtTracePath(const PtSceneView& inScene, Ray inRay, Pcg32
 		}
 
 		const PtTriangle& tri = inScene.Triangles[hit.Triangle];
-		PtMaterial mat = inScene.Materials[tri.Material]; // a copy: the specular map changes it
+		const PtMaterial& mat = inScene.Materials[tri.Material];
 		cr::Float3 position = inRay.Origin + inRay.Direction * hit.T;
 		f32 w = 1.0f - hit.U - hit.V;
 		cr::Float2 uv = tri.Uv0 * w + tri.Uv1 * hit.U + tri.Uv2 * hit.V;
-		if (mat.SpecularTexture >= 0)
-		{
-			mat.Specular *= cr::Float3(PtSampleTexture(inScene, inScene.Textures[mat.SpecularTexture], uv, false));
-		}
-		cr::Float3 albedo = mat.Diffuse;
+		cr::Float3 baseColor = mat.BaseColor;
 		f32 alpha = mat.Opacity;
-		if (mat.DiffuseTexture >= 0)
+		if (mat.BaseColorTexture >= 0)
 		{
-			cr::Float4 texel = PtSampleTexture(inScene, inScene.Textures[mat.DiffuseTexture], uv);
-			albedo *= cr::Float3(texel);
+			cr::Float4 texel = PtSampleTexture(inScene, inScene.Textures[mat.BaseColorTexture], uv);
+			baseColor *= cr::Float3(texel);
 			alpha *= texel.a;
 		}
 
 		// Cut-out transparency: continue the ray unchanged. Blended surfaces let (1 - alpha) of the
 		// paths through, which averages to the same see-through as the raster kernels' alpha blending.
-		if (mat.Blend ? inoutRng.NextFloat() >= alpha : mat.Opacity < 0.5f)
+		if (mat.Blend ? inoutRng.NextFloat() >= alpha : alpha < 0.5f)
 		{
 			inRay.Origin = position + inRay.Direction * inScene.Epsilon;
 			continue;
 		}
 
 		// Emission is only found by hitting it (no area light sampling), so it is counted on every hit.
-		radiance += throughput * mat.Emissive;
+		cr::Float3 emissive = mat.Emissive;
+		if (mat.EmissiveTexture >= 0)
+		{
+			emissive *= cr::Float3(PtSampleTexture(inScene, inScene.Textures[mat.EmissiveTexture], uv));
+		}
+		radiance += throughput * emissive;
 
 		// Orient both normals towards the side the ray came from.
 		cr::Float3 wo = -inRay.Direction;
@@ -358,7 +363,7 @@ CR_HD inline cr::Float3 PtTracePath(const PtSceneView& inScene, Ray inRay, Pcg32
 			}
 			if (refracted)
 			{
-				throughput *= mat.Tint;
+				throughput *= mat.BaseColor;
 				origin = position - ng * inScene.Epsilon;
 			}
 			if (PtMaxComponent(throughput) <= 0.0f)
@@ -378,6 +383,23 @@ CR_HD inline cr::Float3 PtTracePath(const PtSceneView& inScene, Ray inRay, Pcg32
 			bsdfPdf = 0.0f;
 			continue;
 		}
+
+		// Smooth shading can turn the normal away from the viewer at silhouettes, where the BRDF would
+		// be black: use the geometric normal there.
+		if (cr::Dot(n, wo) <= 0.0f)
+		{
+			n = ng;
+		}
+		f32 metallic = mat.Metallic;
+		f32 roughness = mat.Roughness;
+		if (mat.MetallicRoughnessTexture >= 0)
+		{
+			const cr::Float4 texel = PtSampleTexture(inScene, inScene.Textures[mat.MetallicRoughnessTexture], uv, false);
+			roughness *= texel.g;
+			metallic *= texel.b;
+		}
+		const Brdf brdf = MakeBrdf(baseColor, metallic, roughness, mat.Reflectance, inScene.Dfg, cr::Clamp(cr::Dot(n, wo), 0.0f, 1.0f));
+		const f32 specularProbability = PtSpecularProbability(brdf);
 
 		// Next-event estimation for delta lights (they can never be hit by a sampled ray).
 		for (u32 l = 0; l < inScene.LightCount; ++l)
@@ -423,7 +445,7 @@ CR_HD inline cr::Float3 PtTracePath(const PtSceneView& inScene, Ray inRay, Pcg32
 					}
 				}
 			}
-			radiance += throughput * PtEval(mat, albedo, n, wo, wi) * li * cosTheta;
+			radiance += throughput * BrdfEval(brdf, n, wo, wi) * li * cosTheta;
 		}
 
 		// Next-event estimation for the environment.
@@ -452,30 +474,40 @@ CR_HD inline cr::Float3 PtTracePath(const PtSceneView& inScene, Ray inRay, Pcg32
 				}
 				if (visibility > 0.0f)
 				{
-					const f32 weight = PtMisWeight(lightPdf, PtPdf(mat, n, wo, wi));
-					radiance += throughput * PtEval(mat, albedo, n, wo, wi) * PtSky(inScene, wi) * (visibility * cosTheta * weight / lightPdf);
+					const f32 weight = PtMisWeight(lightPdf, PtPdf(brdf, specularProbability, n, wo, wi));
+					radiance += throughput * BrdfEval(brdf, n, wo, wi) * PtSky(inScene, wi) * (visibility * cosTheta * weight / lightPdf);
 				}
 			}
 		}
 
 		// Sample the next direction from the lobe mixture.
-		bool diffuseLobe = inoutRng.NextFloat() < mat.DiffuseProbability;
-		cr::Float3 axis = diffuseLobe ? n : cr::Reflect(-wo, n);
-		cr::Float3 local = diffuseLobe ? SampleCosineHemisphere(inoutRng.NextFloat2()) : SamplePhongLobe(inoutRng.NextFloat2(), mat.Shininess);
+		const bool specularLobe = inoutRng.NextFloat() < specularProbability;
+		const cr::Float2 u = inoutRng.NextFloat2();
 		cr::Float3 t, b;
-		BuildOrthonormalBasis(axis, t, b);
-		cr::Float3 wi = cr::Normalize(t * local.x + b * local.y + axis * local.z);
+		BuildOrthonormalBasis(n, t, b);
+		cr::Float3 local;
+		if (specularLobe)
+		{
+			const cr::Float3 v(cr::Dot(wo, t), cr::Dot(wo, b), cr::Dot(wo, n));
+			const cr::Float3 h = SampleGgxVisibleNormal(v, brdf.Alpha, u);
+			local = h * (2.0f * cr::Dot(v, h)) - v;
+		}
+		else
+		{
+			local = SampleCosineHemisphere(u);
+		}
+		cr::Float3 wi = cr::Normalize(t * local.x + b * local.y + n * local.z);
 		f32 cosTheta = cr::Dot(n, wi);
 		if (cosTheta <= 0.0f || cr::Dot(ng, wi) <= 0.0f)
 		{
 			break; // below the surface: zero contribution
 		}
-		f32 pdf = PtPdf(mat, n, wo, wi);
+		f32 pdf = PtPdf(brdf, specularProbability, n, wo, wi);
 		if (pdf <= 0.0f)
 		{
 			break;
 		}
-		throughput *= PtEval(mat, albedo, n, wo, wi) * cosTheta / pdf;
+		throughput *= BrdfEval(brdf, n, wo, wi) * cosTheta / pdf;
 		if (PtMaxComponent(throughput) <= 0.0f)
 		{
 			break; // black surface

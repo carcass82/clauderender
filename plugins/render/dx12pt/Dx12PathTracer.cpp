@@ -24,14 +24,11 @@ static_assert(sizeof(cr::PtTriangle) == 31 * 4 && sizeof(cr::BvhTriangle) == 10 
 
 struct GpuMaterial
 {
-	cr::Float3 Diffuse, Specular, Emissive;
-	f32 Shininess, DiffuseProbability;
-	i32 DiffuseTexture;
-	f32 Opacity;
+	cr::Float3 BaseColor, Emissive;
+	f32 Metallic, Roughness, Reflectance, Opacity;
 	i32 Blend;
 	f32 Transmission, Ior;
-	cr::Float3 Tint;
-	i32 NormalTexture, SpecularTexture;
+	i32 BaseColorTexture, MetallicRoughnessTexture, EmissiveTexture, NormalTexture;
 };
 struct GpuLight
 {
@@ -69,8 +66,8 @@ struct PushConstants
 static_assert(sizeof(PushConstants) == 100);
 
 constexpr UINT kROOT_CONSTANTS = sizeof(PushConstants) / 4;
-constexpr UINT kFIRST_SRV_PARAM = 2; // 0: constants, 1: acceleration structure
-constexpr UINT kACCUM_PARAM = kFIRST_SRV_PARAM + 9;
+constexpr UINT kFIRST_SRV_PARAM = 2;                 // 0: constants, 1: acceleration structure
+constexpr UINT kACCUM_PARAM = kFIRST_SRV_PARAM + 10; // after the kSLOT_COUNT buffers
 constexpr UINT kPIXELS_PARAM = kACCUM_PARAM + 1;
 constexpr UINT kRECORD_SIZE = D3D12_RAYTRACING_SHADER_RECORD_BYTE_ALIGNMENT;
 constexpr UINT kTABLE_ALIGNMENT = D3D12_RAYTRACING_SHADER_TABLE_BYTE_ALIGNMENT;
@@ -195,7 +192,7 @@ bool Dx12PathTracer::CreatePipeline()
 {
 	ID3D12Device5* device = Context.Device.Get();
 
-	// --- Root signature: constants, acceleration structure, 9 read-only and 2 read-write buffers ---
+	// --- Root signature: constants, acceleration structure, 10 read-only and 2 read-write buffers ---
 	cr::Array<D3D12_ROOT_PARAMETER> params(kPIXELS_PARAM + 1);
 	params[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
 	params[0].Constants = {0, 0, kROOT_CONSTANTS};
@@ -416,19 +413,19 @@ void Dx12PathTracer::SetScene(const cr::Scene& inScene)
 	cr::Array<GpuMaterial> materials;
 	for (const cr::PtMaterial& m : Scene.Materials)
 	{
-		materials.push_back({m.Diffuse,
-		                     m.Specular,
+		materials.push_back({m.BaseColor,
 		                     m.Emissive,
-		                     m.Shininess,
-		                     m.DiffuseProbability,
-		                     m.DiffuseTexture,
+		                     m.Metallic,
+		                     m.Roughness,
+		                     m.Reflectance,
 		                     m.Opacity,
 		                     m.Blend ? 1 : 0,
 		                     m.Transmission,
 		                     m.Ior,
-		                     m.Tint,
-		                     m.NormalTexture,
-		                     m.SpecularTexture});
+		                     m.BaseColorTexture,
+		                     m.MetallicRoughnessTexture,
+		                     m.EmissiveTexture,
+		                     m.NormalTexture});
 	}
 
 	cr::Array<GpuImage> images;
@@ -447,7 +444,7 @@ void Dx12PathTracer::SetScene(const cr::Scene& inScene)
 	auto upload = [&](u32 inSlot, const auto& inData) { return UploadBuffer(Buffers[inSlot], inData.data(), inData.size() * sizeof(inData[0])); };
 	if (!upload(kTRIANGLES, Scene.Triangles) || !upload(kEDGES, edges) || !upload(kMATERIALS, materials) || !upload(kIMAGES, images)
 	    || !upload(kTEXELS, texels) || !upload(kSRGB, Scene.SrgbToLinear) || !upload(kENVIRONMENT, inScene.Sky.Texels)
-	    || !upload(kENVIRONMENT_CDF, Scene.EnvironmentCdf))
+	    || !upload(kENVIRONMENT_CDF, Scene.EnvironmentCdf) || !upload(kDFG, Scene.Dfg))
 	{
 		return;
 	}
@@ -583,6 +580,7 @@ void Dx12PathTracer::Render(const cr::Camera& inCamera)
 			inCommands->SetPipelineState1(Pipeline.Get());
 			inCommands->SetComputeRoot32BitConstants(0, kROOT_CONSTANTS, &push, 0);
 			inCommands->SetComputeRootShaderResourceView(1, Tlas->GetGPUVirtualAddress());
+			static_assert(kACCUM_PARAM == kFIRST_SRV_PARAM + kSLOT_COUNT);
 			for (UINT i = 0; i < kSLOT_COUNT; ++i)
 			{
 				inCommands->SetComputeRootShaderResourceView(kFIRST_SRV_PARAM + i, Buffers[i]->GetGPUVirtualAddress());

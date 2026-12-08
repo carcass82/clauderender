@@ -260,20 +260,22 @@ void TestIbl()
 		}
 	}
 	const cr::Ibl ibl = cr::BuildIbl(env);
-	const i32 size = cr::kIBL_SIZE >> (cr::kIBL_LEVELS - 1);
-	for (i32 face = 0; face < 6; ++face)
+	// The centre texel of every face of a level.
+	auto checkLevel = [&](i32 inLevel, f32 inSlope)
 	{
-		const cr::Float3 n = cr::Normalize(cr::CubeDirection(face, 0.5f / size, 0.5f / size));
-		const f32 got = ibl.Prefiltered.back()[usize(face) * size * size].x;
-		CHECK(cr::Abs(got - (1.0f + n.y * 2.0f / 3.0f)) < 0.02f);
-	}
-
-	// At normal incidence the lobe integrates to 1 for every exponent.
-	for (i32 row = 0; row < cr::kIBL_TABLE_SIZE; ++row)
-	{
-		const f32 v = ibl.Table[usize(row + 1) * cr::kIBL_TABLE_SIZE - 1];
-		CHECK(cr::Abs(v - 1.0f) < 0.01f);
-	}
+		const i32 size = cr::kIBL_SIZE >> inLevel;
+		const i32 mid = size / 2;
+		for (i32 face = 0; face < 6; ++face)
+		{
+			const cr::Float3 n = cr::Normalize(cr::CubeDirection(face, (mid + 0.5f) / size, (mid + 0.5f) / size));
+			const f32 got = ibl.Prefiltered[usize(inLevel)][(usize(face) * size + mid) * size + mid].x;
+			CHECK(cr::Abs(got - (1.0f + n.y * inSlope)) < 0.02f);
+		}
+	};
+	checkLevel(0, 1.0f); // nearly a mirror
+	// GGX of roughness 1, seen head on and weighted by N.L, is the cosine lobe.
+	checkLevel(cr::kIBL_ROUGH_LEVELS - 1, 2.0f / 3.0f);
+	checkLevel(cr::kIBL_LEVELS - 1, 2.0f / 3.0f); // irradiance
 }
 
 } // namespace

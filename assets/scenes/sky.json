@@ -4,9 +4,9 @@
     "environment": "../textures/sky.hdr",
     "exposure": 1.0,
     "materials": {
-        "ground": { "diffuse": [0.5, 0.5, 0.5] },
-        "red":    { "diffuse": [0.8, 0.15, 0.1], "specular": [0.2, 0.2, 0.2], "shininess": 64 },
-        "glass":  { "diffuse": [1, 1, 1], "specular": [1, 1, 1], "shininess": 500, "transmission": 1, "ior": 1.5 }
+        "ground": { "baseColor": [0.5, 0.5, 0.5], "roughness": 0.8 },
+        "red":    { "baseColor": [0.8, 0.15, 0.1], "roughness": 0.35 },
+        "glass":  { "baseColor": [1, 1, 1], "transmission": 1, "ior": 1.5 }
     },
     "objects": [
         { "shape": "plane", "size": 12, "material": "ground" },

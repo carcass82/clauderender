@@ -3,6 +3,7 @@
 #include "cr/Types.h"
 #include "cr/base/Containers.h"
 #include "cr/base/FileSystem.h"
+#include "cr/base/Math.h"
 #include "cr/base/MathTypes.h"
 #include "cr/base/Memory.h"
 #include "cr/base/String.h"
@@ -56,28 +57,84 @@ bool LoadObj(const cr::String& inPath, Scene& outScene)
 		return index;
 	};
 
+	// The metallic and roughness maps of an MTL file are two images; the material wants one.
+	auto metallicRoughnessTexture = [&](const cr::String& inRoughness, const cr::String& inMetallic) -> i32
+	{
+		const i32 roughness = loadTexture(inRoughness);
+		const i32 metallic = loadTexture(inMetallic);
+		if (roughness < 0 && metallic < 0)
+		{
+			return -1;
+		}
+		const Image& first = outScene.Images[roughness >= 0 ? roughness : metallic];
+		if (roughness >= 0 && metallic >= 0 && (outScene.Images[metallic].Width != first.Width || outScene.Images[metallic].Height != first.Height))
+		{
+			LogWarning("OBJ '{}': map_Pr and map_Pm differ in size, both are ignored", inPath);
+			return -1;
+		}
+		Image merged = Image::Solid(255, 255, 255);
+		merged.Width = first.Width;
+		merged.Height = first.Height;
+		merged.Path = first.Path;
+		merged.Pixels.assign(usize(first.Width) * first.Height * 4, 255);
+		for (usize p = 0; p < usize(first.Width) * first.Height; ++p)
+		{
+			if (roughness >= 0)
+			{
+				merged.Pixels[p * 4 + 1] = outScene.Images[roughness].Pixels[p * 4];
+			}
+			if (metallic >= 0)
+			{
+				merged.Pixels[p * 4 + 2] = outScene.Images[metallic].Pixels[p * 4];
+			}
+		}
+		outScene.Images.push_back(cr::Move(merged));
+		return i32(outScene.Images.size()) - 1;
+	};
+
+	bool specularDropped = false;
 	for (const auto& m : objMaterials)
 	{
 		Material mat;
 		mat.Name = m.name;
-		mat.Diffuse = cr::Float3(m.diffuse[0], m.diffuse[1], m.diffuse[2]);
-		mat.Specular = cr::Float3(m.specular[0], m.specular[1], m.specular[2]);
+		mat.BaseColor = cr::Float3(m.diffuse[0], m.diffuse[1], m.diffuse[2]);
 		mat.Emissive = cr::Float3(m.emission[0], m.emission[1], m.emission[2]);
-		mat.Shininess = m.shininess > 0.0f ? m.shininess : 32.0f;
+		// Pm and Pr are the PBR extension of MTL (0 when absent). Without Pr, the Phong exponent Ns
+		// gives the roughness: alpha^2 = 2 / (Ns + 2), alpha = roughness^2.
+		mat.Metallic = cr::Clamp(m.metallic, 0.0f, 1.0f);
+		mat.Roughness = m.roughness > 0.0f ? cr::Min(m.roughness, 1.0f) : cr::Pow(2.0f / (cr::Max(m.shininess, 0.0f) + 2.0f), 0.25f);
+		specularDropped = specularDropped || !m.specular_texname.empty() || m.specular[0] > 0.0f || m.specular[1] > 0.0f || m.specular[2] > 0.0f;
 		mat.Opacity = m.dissolve;
 		mat.Blend = mat.Opacity < 1.0f;
 		if (m.ior >= 1.0f)
 		{
 			mat.Ior = m.ior;
 		}
-		mat.DiffuseTexture = loadTexture(m.diffuse_texname);
+		mat.BaseColorTexture = loadTexture(m.diffuse_texname);
 		mat.NormalTexture = loadTexture(!m.normal_texname.empty() ? m.normal_texname : m.bump_texname);
-		mat.SpecularTexture = loadTexture(m.specular_texname);
-		if (mat.DiffuseTexture >= 0)
+		mat.MetallicRoughnessTexture = metallicRoughnessTexture(m.roughness_texname, m.metallic_texname);
+		mat.EmissiveTexture = loadTexture(m.emissive_texname);
+		if (mat.BaseColorTexture >= 0)
 		{
-			mat.Diffuse = cr::Float3(1.0f);
+			mat.BaseColor = cr::Float3(1.0f);
+		}
+		if (!m.roughness_texname.empty() && mat.MetallicRoughnessTexture >= 0)
+		{
+			mat.Roughness = 1.0f;
+		}
+		if (!m.metallic_texname.empty() && mat.MetallicRoughnessTexture >= 0)
+		{
+			mat.Metallic = 1.0f;
+		}
+		if (mat.EmissiveTexture >= 0)
+		{
+			mat.Emissive = cr::Float3(1.0f);
 		}
 		outScene.Materials.push_back(mat);
+	}
+	if (specularDropped)
+	{
+		LogWarning("OBJ '{}': Ks and map_Ks are ignored (materials are metallic-roughness)", inPath);
 	}
 	if (objMaterials.empty())
 	{

@@ -47,7 +47,8 @@ private:
 	static constexpr u32 kSRGB = 6;
 	static constexpr u32 kENVIRONMENT = 7;
 	static constexpr u32 kENVIRONMENT_CDF = 8;
-	static constexpr u32 kSLOT_COUNT = 9;
+	static constexpr u32 kDFG = 9;
+	static constexpr u32 kSLOT_COUNT = 10;
 	enum class Heap
 	{
 		eDEFAULT,

@@ -20,14 +20,11 @@ static_assert(sizeof(cr::PtTriangle) == 31 * 4 && sizeof(cr::BvhTriangle) == 10 
 
 struct GpuMaterial
 {
-	cr::Float3 Diffuse, Specular, Emissive;
-	f32 Shininess, DiffuseProbability;
-	i32 DiffuseTexture;
-	f32 Opacity;
+	cr::Float3 BaseColor, Emissive;
+	f32 Metallic, Roughness, Reflectance, Opacity;
 	i32 Blend;
 	f32 Transmission, Ior;
-	cr::Float3 Tint;
-	i32 NormalTexture, SpecularTexture;
+	i32 BaseColorTexture, MetallicRoughnessTexture, EmissiveTexture, NormalTexture;
 };
 struct GpuLight
 {
@@ -445,19 +442,19 @@ void VkPathTracer::SetScene(const cr::Scene& inScene)
 	cr::Array<GpuMaterial> materials;
 	for (const cr::PtMaterial& m : Scene.Materials)
 	{
-		materials.push_back({m.Diffuse,
-		                     m.Specular,
+		materials.push_back({m.BaseColor,
 		                     m.Emissive,
-		                     m.Shininess,
-		                     m.DiffuseProbability,
-		                     m.DiffuseTexture,
+		                     m.Metallic,
+		                     m.Roughness,
+		                     m.Reflectance,
 		                     m.Opacity,
 		                     m.Blend ? 1 : 0,
 		                     m.Transmission,
 		                     m.Ior,
-		                     m.Tint,
-		                     m.NormalTexture,
-		                     m.SpecularTexture});
+		                     m.BaseColorTexture,
+		                     m.MetallicRoughnessTexture,
+		                     m.EmissiveTexture,
+		                     m.NormalTexture});
 	}
 
 	cr::Array<GpuTexture> textures;
@@ -484,7 +481,7 @@ void VkPathTracer::SetScene(const cr::Scene& inScene)
 	};
 	if (!upload(kTRIANGLES, Scene.Triangles) || !upload(kEDGES, edges) || !upload(kMATERIALS, materials) || !upload(kTEXTURES, textures)
 	    || !upload(kTEXELS, texels) || !upload(kSRGB, Scene.SrgbToLinear) || !upload(kENVIRONMENT, inScene.Sky.Texels)
-	    || !upload(kENVIRONMENT_CDF, Scene.EnvironmentCdf))
+	    || !upload(kENVIRONMENT_CDF, Scene.EnvironmentCdf) || !upload(kDFG, Scene.Dfg))
 	{
 		return;
 	}

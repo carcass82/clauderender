@@ -9,6 +9,7 @@
 #include "cr/base/Memory.h"
 
 #include "Ibl.h"
+#include "cr/Brdf.h"
 #include "cr/Log.h"
 #include "cr/ShaderLibrary.h"
 
@@ -46,7 +47,7 @@ struct FrameData
 	cr::Float4 SunColor;       // rgb = color * intensity, w = 1 if there is a sun
 	cr::Float4 ShadowParams;   // x = 1 / shadow map size, y = point light count, w = shadows enabled
 	cr::Float4x4 InvViewProj;
-	cr::Float4 Ibl;     // x = 1 when lit by the environment; yzw: constants of Ibl.h
+	cr::Float4 Ibl;     // x = 1 when lit by the environment, y = last roughness level, z = DFG table size, w = diffuse level
 	cr::Float4 Display; // x = gamma, y = 1 / gamma
 };
 
@@ -59,10 +60,10 @@ struct ObjectData
 
 struct MaterialData
 {
-	cr::Float4 Diffuse;  // rgb, a = opacity
-	cr::Float4 Specular; // rgb, a = shininess
-	cr::Float4 Emissive; // rgb
-	cr::Float4 Params;   // x = transmission, y = ior, z = 1 if alpha blended
+	cr::Float4 BaseColor; // rgb, a = opacity
+	cr::Float4 Emissive;  // rgb, a = ambient occlusion
+	cr::Float4 Params;    // x = transmission, y = ior, z = 1 if alpha blended
+	cr::Float4 Surface;   // x = metallic, y = roughness, z = reflectance
 };
 
 struct PointLightData
@@ -120,6 +121,7 @@ ForwardRenderer::~ForwardRenderer()
 	Device.DestroySampler(SkySampler);
 	Device.DestroySampler(CubeMipSampler);
 	Device.DestroyTexture(BlackCube);
+	Device.DestroyTexture(DfgTexture);
 	Device.DestroyPipeline(SkyPipeline);
 	Device.DestroyShader(SkyShader);
 	Device.DestroySampler(LinearSampler);
@@ -131,6 +133,8 @@ ForwardRenderer::~ForwardRenderer()
 	Device.DestroyPipeline(ShadowPipeline);
 	Device.DestroyPipeline(ForwardPipeline);
 	Device.DestroyShader(ShadowShader);
+	Device.DestroyPipeline(ShadowCutoutPipeline);
+	Device.DestroyShader(ShadowCutoutShader);
 	Device.DestroyShader(ForwardShader);
 	Device.DestroyPipeline(BlendPipeline);
 	Device.DestroyPipeline(GlassPipeline);
@@ -167,6 +171,21 @@ bool ForwardRenderer::Init()
 	}
 	CubeMipSampler = Device.CreateSampler({.Address = AddressMode::eCLAMP_TO_EDGE});
 
+	DfgTexture = Device.CreateTexture({.Format = PixelFormat::eRGB_A16_F, .Width = kDFG_SIZE, .Height = kDFG_SIZE, .DebugName = "Dfg"});
+	if (!DfgTexture)
+	{
+		LogError("ForwardRenderer: cannot create the DFG table");
+		return false;
+	}
+	cr::Array<cr::Float3> dfg;
+	for (const cr::Float2& entry : BuildDfgTable())
+	{
+		dfg.push_back(cr::Float3(entry, 0.0f));
+	}
+	cr::Array<u16> dfgHalves;
+	PackHalf(dfg.data(), dfg.size(), dfgHalves);
+	Device.UpdateTexture(DfgTexture, dfgHalves.data(), 0, 0);
+
 	LinearSampler = Device.CreateSampler({.MaxAnisotropy = 8.0f});
 	ShadowSampler = Device.CreateSampler({.Mipmaps = false,
 	                                      .Address = AddressMode::eCLAMP_TO_BORDER,
@@ -179,7 +198,8 @@ bool ForwardRenderer::Init()
 
 	ForwardShader = LoadShader(Device, "forward");
 	ShadowShader = LoadShader(Device, "shadow");
-	if (!ForwardShader || !ShadowShader)
+	ShadowCutoutShader = LoadShader(Device, "shadow_cutout");
+	if (!ForwardShader || !ShadowShader || !ShadowCutoutShader)
 	{
 		return false;
 	}
@@ -200,7 +220,12 @@ bool ForwardRenderer::Init()
 	shadow.DebugName = "shadow";
 	ShadowPipeline = Device.CreatePipeline(shadow);
 
-	return ForwardPipeline && ShadowPipeline;
+	PipelineDesc cutout = shadow;
+	cutout.Shader = ShadowCutoutShader;
+	cutout.DebugName = "shadow cutout";
+	ShadowCutoutPipeline = Device.CreatePipeline(cutout);
+
+	return ForwardPipeline && ShadowPipeline && ShadowCutoutPipeline;
 }
 
 void ForwardRenderer::ReleaseScene()
@@ -219,9 +244,7 @@ void ForwardRenderer::ReleaseScene()
 	Device.DestroyTexture(SkyTexture);
 	SkyTexture = {};
 	Device.DestroyTexture(Prefiltered);
-	Device.DestroyTexture(IblTable);
 	Prefiltered = {};
-	IblTable = {};
 	Meshes.clear();
 	Textures.clear();
 	Materials.clear();
@@ -235,7 +258,7 @@ void ForwardRenderer::SetScene(const Scene& inScene)
 {
 	ReleaseScene();
 	SceneRef = &inScene;
-	HasTranslucent = HasGlass = false;
+	HasTranslucent = HasGlass = HasCutOut = false;
 
 	for (const MeshData& mesh : inScene.Meshes)
 	{
@@ -246,13 +269,16 @@ void ForwardRenderer::SetScene(const Scene& inScene)
 		Meshes.push_back(cr::Move(gpu));
 	}
 
-	// Images are sRGB only when used as diffuse maps.
+	// Images are sRGB only when used as colour maps.
 	cr::Array<bool> isColor(inScene.Images.size(), false);
 	for (const Material& m : inScene.Materials)
 	{
-		if (m.DiffuseTexture >= 0)
+		for (const i32 image : {m.BaseColorTexture, m.EmissiveTexture})
 		{
-			isColor[m.DiffuseTexture] = true;
+			if (image >= 0)
+			{
+				isColor[image] = true;
+			}
 		}
 	}
 	for (usize i = 0; i < inScene.Images.size(); ++i)
@@ -264,16 +290,22 @@ void ForwardRenderer::SetScene(const Scene& inScene)
 	for (usize i = 0; i < inScene.Materials.size(); ++i)
 	{
 		const Material& m = inScene.Materials[i];
-		MaterialData data{cr::Float4(m.Diffuse, m.Opacity),
-		                  cr::Float4(m.Specular, m.Shininess),
-		                  cr::Float4(m.Emissive, 0.0f),
-		                  cr::Float4(m.Transmission, m.Ior, m.Blend ? 1.0f : 0.0f, 0.0f)};
+		MaterialData data{cr::Float4(m.BaseColor, m.Opacity),
+		                  cr::Float4(m.Emissive, m.AmbientOcclusion),
+		                  cr::Float4(m.Transmission, m.Ior, m.Blend ? 1.0f : 0.0f, 0.0f),
+		                  cr::Float4(m.Metallic, m.Roughness, m.Reflectance, 0.0f)};
 		HasTranslucent = HasTranslucent || m.IsTranslucent();
 		HasGlass = HasGlass || m.Transmission > 0.0f;
 		cr::MemCopy(materialBytes.data() + i * kUNIFORM_ALIGN, &data, sizeof(data));
 
 		auto pick = [&](i32 inIndex, TextureHandle inFallback) { return inIndex >= 0 ? Textures[inIndex] : inFallback; };
-		Materials.push_back({pick(m.DiffuseTexture, WhiteTexture), pick(m.NormalTexture, FlatNormalTexture), pick(m.SpecularTexture, WhiteTexture)});
+		Materials.push_back({pick(m.BaseColorTexture, WhiteTexture),
+		                     pick(m.NormalTexture, FlatNormalTexture),
+		                     pick(m.MetallicRoughnessTexture, WhiteTexture),
+		                     pick(m.OcclusionTexture, WhiteTexture),
+		                     pick(m.EmissiveTexture, WhiteTexture),
+		                     inScene.IsCutOut(m)});
+		HasCutOut = HasCutOut || Materials.back().CutOut;
 	}
 	MaterialBuffer = Device.CreateBuffer({BufferType::eUNIFORM, materialBytes.size(), materialBytes.data(), false, "MaterialData"});
 
@@ -380,8 +412,7 @@ void ForwardRenderer::CreateIbl(const Environment& inEnvironment)
 	                                    .Layers = 6,
 	                                    .MipLevels = kIBL_LEVELS,
 	                                    .DebugName = "Prefiltered"});
-	IblTable = Device.CreateTexture({.Format = PixelFormat::eRGB_A16_F, .Width = kIBL_TABLE_SIZE, .Height = kIBL_TABLE_SIZE, .DebugName = "IblTable"});
-	if (!Prefiltered || !IblTable)
+	if (!Prefiltered)
 	{
 		LogError("ForwardRenderer: no image based lighting");
 		return;
@@ -396,17 +427,13 @@ void ForwardRenderer::CreateIbl(const Environment& inEnvironment)
 			Device.UpdateTexture(Prefiltered, half.data(), level, face);
 		}
 	}
-	const cr::Array<cr::Float3> grey(ibl.Table.begin(), ibl.Table.end());
-	PackHalf(grey.data(), grey.size(), half);
-	Device.UpdateTexture(IblTable, half.data(), 0, 0);
 }
 
 void ForwardRenderer::BindIbl()
 {
-	const bool ready = Prefiltered && IblTable;
-	Device.BindTexture(kPREFILTERED_TEX_SLOT, ready ? Prefiltered : BlackCube, CubeMipSampler);
+	Device.BindTexture(kPREFILTERED_TEX_SLOT, Prefiltered ? Prefiltered : BlackCube, CubeMipSampler);
 	// One mip only in the table, so the mipmapped clamped sampler serves it too.
-	Device.BindTexture(kIBL_TABLE_TEX_SLOT, ready ? IblTable : WhiteTexture, CubeMipSampler);
+	Device.BindTexture(kDFG_TEX_SLOT, DfgTexture, CubeMipSampler);
 }
 
 // Inside a pass, before any geometry. Needs the frame data of UpdateFrameData().
@@ -432,6 +459,11 @@ bool ForwardRenderer::IsGlass(i32 inMaterialIndex) const
 {
 	return inMaterialIndex >= 0 && inMaterialIndex < i32(SceneRef->Materials.size())
 	       && SceneRef->Materials[usize(inMaterialIndex)].Transmission > 0.0f;
+}
+
+bool ForwardRenderer::IsCutOut(i32 inMaterialIndex) const
+{
+	return inMaterialIndex >= 0 && inMaterialIndex < i32(Materials.size()) && Materials[usize(inMaterialIndex)].CutOut;
 }
 
 const Light* ForwardRenderer::FindSun() const
@@ -491,7 +523,7 @@ void ForwardRenderer::UpdateFrameData(const Camera& inCamera)
 	frame.CameraPosition = cr::Float4(inCamera.Position, 1.0f);
 	frame.Ambient = cr::Float4(SceneRef->Ambient, SceneRef->Exposure);
 	frame.Display = cr::Float4(SceneRef->Gamma, 1.0f / SceneRef->Gamma, 0.0f, 0.0f);
-	frame.Ibl = cr::Float4(Prefiltered && IblTable ? 1.0f : 0.0f, f32(kIBL_LEVELS - 1), f32(kIBL_TABLE_SIZE), f32(kIBL_MAX_EXPONENT_LOG2));
+	frame.Ibl = cr::Float4(Prefiltered ? 1.0f : 0.0f, f32(kIBL_ROUGH_LEVELS - 1), f32(kDFG_SIZE), f32(kIBL_ROUGH_LEVELS));
 	if (sun)
 	{
 		frame.SunDirection = cr::Float4(cr::Normalize(sun->Direction), 0.0f);
@@ -531,7 +563,10 @@ void ForwardRenderer::DrawScene(bool inBindMaterials, DrawFilter inFilter)
 		const GpuMesh& mesh = Meshes[SceneRef->Instances[i].MeshIndex];
 		for (const SubMesh& sub : mesh.SubMeshes)
 		{
-			if (inFilter != DrawFilter::eALL && IsTranslucent(sub.MaterialIndex) != (inFilter == DrawFilter::eTRANSLUCENT))
+			const bool byTranslucency = inFilter == DrawFilter::eOPAQUE || inFilter == DrawFilter::eTRANSLUCENT;
+			const bool byCutOut = inFilter == DrawFilter::eSOLID || inFilter == DrawFilter::eCUT_OUT;
+			if ((byTranslucency && IsTranslucent(sub.MaterialIndex) != (inFilter == DrawFilter::eTRANSLUCENT))
+			    || (byCutOut && IsCutOut(sub.MaterialIndex) != (inFilter == DrawFilter::eCUT_OUT)))
 			{
 				continue;
 			}
@@ -551,9 +586,11 @@ void ForwardRenderer::DrawSubMesh(usize inInstance, const SubMesh& inSub, bool i
 		i32 m = cr::Clamp(inSub.MaterialIndex, 0, i32(Materials.size()) - 1);
 		const GpuMaterial& mat = Materials[m];
 		Device.BindUniformBuffer(kMATERIAL_SLOT, MaterialBuffer, m * kUNIFORM_ALIGN, sizeof(MaterialData));
-		Device.BindTexture(kDIFFUSE_TEX_SLOT, mat.Diffuse, LinearSampler);
+		Device.BindTexture(kBASE_COLOR_TEX_SLOT, mat.BaseColor, LinearSampler);
 		Device.BindTexture(kNORMAL_TEX_SLOT, mat.Normal, LinearSampler);
-		Device.BindTexture(kSPECULAR_TEX_SLOT, mat.Specular, LinearSampler);
+		Device.BindTexture(kMETALLIC_ROUGHNESS_TEX_SLOT, mat.MetallicRoughness, LinearSampler);
+		Device.BindTexture(kOCCLUSION_TEX_SLOT, mat.Occlusion, LinearSampler);
+		Device.BindTexture(kEMISSIVE_TEX_SLOT, mat.Emissive, LinearSampler);
 	}
 	Device.DrawIndexed(inSub.IndexCount, inSub.FirstIndex);
 }
@@ -669,7 +706,13 @@ void ForwardRenderer::RenderShadowPass()
 	Device.BeginPass({.Framebuffer = ShadowFramebuffer, .ClearColor = false, .DebugName = "Shadow"});
 	Device.SetPipeline(ShadowPipeline);
 	Device.BindUniformBuffer(kFRAME_SLOT, FrameBuffer);
-	DrawScene(false);
+	DrawScene(false, DrawFilter::eSOLID);
+	if (HasCutOut)
+	{
+		Device.SetPipeline(ShadowCutoutPipeline);
+		Device.BindUniformBuffer(kFRAME_SLOT, FrameBuffer);
+		DrawScene(true, DrawFilter::eCUT_OUT);
+	}
 	Device.EndPass();
 }
 

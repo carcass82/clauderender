@@ -11,7 +11,7 @@
 namespace cr
 {
 
-// The classic renderer: one directional shadow map + forward Blinn-Phong shading.
+// The classic renderer: one directional shadow map + forward shading of the material in cr/Brdf.h.
 //
 // It only talks to IRenderDevice, so it works with every render kernel.
 // To experiment with a technique, subclass it and override the pass you care about
@@ -24,14 +24,16 @@ public:
 	static constexpr u32 kOBJECT_SLOT = 1;
 	static constexpr u32 kMATERIAL_SLOT = 2;
 	static constexpr u32 kLIGHTS_SLOT = 3;
-	static constexpr u32 kDIFFUSE_TEX_SLOT = 0;
+	static constexpr u32 kBASE_COLOR_TEX_SLOT = 0;
 	static constexpr u32 kNORMAL_TEX_SLOT = 1;
-	static constexpr u32 kSPECULAR_TEX_SLOT = 2;
+	static constexpr u32 kMETALLIC_ROUGHNESS_TEX_SLOT = 2;
 	static constexpr u32 kSHADOW_TEX_SLOT = 3;
 	static constexpr u32 kSCENE_COLOR_TEX_SLOT = 4; // opaque image behind glass
 	static constexpr u32 kSCENE_DEPTH_TEX_SLOT = 5; // its depth
-	static constexpr u32 kPREFILTERED_TEX_SLOT = 6; // environment cube, prefiltered per shininess (IBL)
-	static constexpr u32 kIBL_TABLE_TEX_SLOT = 7;   // the specular lobe's integral
+	static constexpr u32 kPREFILTERED_TEX_SLOT = 6; // environment cube, prefiltered per roughness (IBL)
+	static constexpr u32 kDFG_TEX_SLOT = 7;         // the specular lobe's integral
+	static constexpr u32 kOCCLUSION_TEX_SLOT = 8;
+	static constexpr u32 kEMISSIVE_TEX_SLOT = 9;
 	static constexpr i32 kMAX_POINT_LIGHTS = 8;
 
 	struct Settings
@@ -65,7 +67,8 @@ protected:
 	};
 	struct GpuMaterial
 	{
-		TextureHandle Diffuse, Normal, Specular;
+		TextureHandle BaseColor, Normal, MetallicRoughness, Occlusion, Emissive;
+		bool CutOut = false;
 	};
 
 	virtual void UpdateFrameData(const Camera& inCamera);
@@ -81,7 +84,9 @@ protected:
 	{
 		eALL,
 		eOPAQUE,
-		eTRANSLUCENT
+		eTRANSLUCENT,
+		eSOLID,  // everything but the cut-out materials
+		eCUT_OUT // those only
 	};
 	struct TranslucentDraw
 	{
@@ -98,6 +103,7 @@ protected:
 	bool EnsureOpaqueTarget();
 	bool IsTranslucent(i32 inMaterialIndex) const;
 	bool IsGlass(i32 inMaterialIndex) const;
+	bool IsCutOut(i32 inMaterialIndex) const;
 	cr::Float4x4 ComputeSunViewProj() const;
 	const Light* FindSun() const;
 	void ReleaseScene();
@@ -128,6 +134,9 @@ protected:
 	ShaderHandle ShadowShader;
 	ShaderHandle ForwardShader;
 	PipelineHandle ShadowPipeline;
+	ShaderHandle ShadowCutoutShader; // the shadow pass of cut-out materials samples their texture
+	PipelineHandle ShadowCutoutPipeline;
+	bool HasCutOut = false;
 	PipelineHandle ForwardPipeline;
 
 	// Translucency (created on demand by SetScene).
@@ -155,8 +164,9 @@ protected:
 	// Image based lighting from the same environment.
 	void CreateIbl(const Environment& inEnvironment);
 	void BindIbl();
-	TextureHandle BlackCube;             // bound when there is no environment
-	TextureHandle Prefiltered, IblTable; // RGBA16F
+	TextureHandle BlackCube;   // bound when there is no environment
+	TextureHandle Prefiltered; // RGBA16F
+	TextureHandle DfgTexture;  // RGBA16F, cr/Brdf.h's table in red and green
 	SamplerHandle CubeMipSampler;
 };
 

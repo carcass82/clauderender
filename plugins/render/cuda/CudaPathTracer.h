@@ -87,6 +87,7 @@ private:
 	cr::Array<DeviceArray<u8>> Texels;
 	DeviceArray<cr::PtTexture> Textures;
 	DeviceArray<f32> SrgbToLinear;
+	DeviceArray<cr::Float2> Dfg;
 	DeviceArray<cr::Float3> Environment;
 	DeviceArray<f32> EnvironmentCdf;
 	cr::PtSceneView DeviceView;

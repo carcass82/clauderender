@@ -4,10 +4,9 @@
     "background": [0.21, 0.37, 0.84],
     "ambient": [0.08, 0.08, 0.08],
     "materials": {
-        "ground": { "diffuse": [0.6, 0.6, 0.6], "specular": [0.05, 0.05, 0.05], "shininess": 16 },
-        "red":    { "diffuse": [0.8, 0.15, 0.1], "specular": [0.2, 0.2, 0.2], "shininess": 64 },
-        "blue":   { "diffuse": [1, 1, 1], "specular": [0.15, 0.15, 0.15], "shininess": 64,
-                    "diffuseTexture": "../textures/uv_checker.png" }
+        "ground": { "baseColor": [0.6, 0.6, 0.6], "roughness": 0.8 },
+        "red":    { "baseColor": [0.8, 0.15, 0.1], "roughness": 0.35 },
+        "blue":   { "roughness": 0.35, "baseColorTexture": "../textures/uv_checker.png" }
     },
     "objects": [
         { "shape": "plane", "size": 30, "material": "ground" },
@@ -19,8 +18,8 @@
         { "shape": "sphere", "material": "blue", "translate": [4, 0.6, 1], "scale": 1.2 }
     ],
     "lights": [
-        { "type": "directional", "direction": [-0.5, -1, -0.35], "color": [1, 0.95, 0.85], "intensity": 2 },
-        { "type": "point", "position": [-3, 1.5, 2.5], "color": [1, 0.5, 0.2], "intensity": 3, "range": 6 },
-        { "type": "point", "position": [3, 1.5, 2.5], "color": [0.2, 0.6, 1], "intensity": 3, "range": 6 }
+        { "type": "directional", "direction": [-0.5, -1, -0.35], "color": [1, 0.95, 0.85], "intensity": 6.28 },
+        { "type": "point", "position": [-3, 1.5, 2.5], "color": [1, 0.5, 0.2], "intensity": 9.42, "range": 6 },
+        { "type": "point", "position": [3, 1.5, 2.5], "color": [0.2, 0.6, 1], "intensity": 9.42, "range": 6 }
     ]
 }

@@ -41,7 +41,7 @@ protected:
 		if (scene.Lights.empty() && !emissive && !scene.Background && !scene.Sky.IsValid())
 		{
 			cr::LogInfo("Scene has no lights: adding a default sun");
-			scene.Lights.push_back(cr::Light{});
+			scene.Lights.push_back(cr::Light{.Intensity = cr::kPI}); // pi: a white surface facing it reads 1
 		}
 		Renderer = cr::CreateRenderer(Device());
 		if (!Renderer->Init())

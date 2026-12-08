@@ -159,7 +159,7 @@ Shaders are read from `shaders/<language>/` in the source tree at startup. You c
 
 | `--render` | Kernel | Renderer |
 |---|---|---|
-| `gl` | OpenGL 4.5 | `ForwardRenderer` (Blinn-Phong, one sun shadow map) |
+| `gl` | OpenGL 4.5 | `ForwardRenderer` (PBR forward shading, one sun shadow map) |
 | `vk` | Vulkan 1.3 (raster only) | `ForwardRenderer`, same shaders and output as `gl` |
 | `dx11` | Direct3D 11 (Windows) | `ForwardRenderer`, same shaders and output as `gl` |
 | `dx12` | Direct3D 12 (Windows) | `ForwardRenderer`, same shaders and output as `gl` |
@@ -171,6 +171,13 @@ Shaders are read from `shaders/<language>/` in the source tree at startup. You c
 
 Apps call `cr::CreateRenderer(Device())`. It returns the kernel's own renderer if it has one (`IRenderDevice::CreateRenderer()`), otherwise a `ForwardRenderer`. Every kernel renders the same `cr::Scene` and `cr::Camera`, so screenshots of one scene can be compared directly. All kernels use the same tone mapping (Reinhard + gamma, 2.2 by default).
 
+**Material model.** Every kernel shades with the standard model of [Filament](https://google.github.io/filament/Filament.md.html), see "Materials" below for the parameters:
+- Lambert diffuse and GGX specular with height-correlated Smith visibility and Schlick Fresnel, plus compensation for the energy single-scattering GGX loses (so a white metal stays white when rough).
+- It is written three times, and **all three change together**: `core/include/cr/Brdf.h` (`pt`, `cuda`, prefiltering), `shaders/glsl/brdf.glsl` (raster kernels and `vkpt`) and `shaders/hlsl/pathtrace.hlsl` (`dx12pt`).
+- The integral of the specular lobe (the "DFG" table) is computed on the CPU at load and used by all of them.
+- As in Filament, the diffuse term does not give up the energy the specular one reflects, so a white non-metal returns a few percent more light than it receives. `reflectance: 0` removes the specular lobe.
+- Lights are unitless. A light of intensity π makes a white surface facing it read 1 before exposure and tone mapping.
+
 The path tracer. Its integrator is `core/include/cr/PathTracing.h`: header-only code that compiles for both CPU and GPU (`CR_HD`). Scene preparation is in `cr::PtScene`. `pt` (`plugins/render/pathtracer`) and `cuda` (`plugins/render/cuda`) only drive it, so they trace the same paths with the same random numbers:
 - **Progressive:** each frame adds 1 sample per pixel. Accumulation restarts when the camera moves or the window is resized. `--frames N` therefore gives N spp. The window title shows fps (all kernels), plus spp and ms/spp for the path tracers.
 - **Tiled:** `pt` splits the image into 16x16 tiles, spread over `cr::ThreadPool`. `cuda` uses 16x16 thread blocks.
@@ -179,28 +186,28 @@ The path tracer. Its integrator is `core/include/cr/PathTracing.h`: header-only 
   - Emissive surfaces are found by BSDF sampling.
   - Sun and point lights use next-event estimation with shadow rays.
   - The background acts as a constant environment light.
-- **Materials:** Lambert + normalized Phong. Materials with `diffuse + specular > 1` are scaled down to conserve energy.
-- **Maps:** diffuse, normal and specular textures, read as in the raster shader, but without mipmaps. Where a mapped normal faces away from the viewer, the vertex normal is used instead, so the far side of a strong bump looks flatter than in the raster kernels.
-- **Glass** (`transmission > 0`): smooth dielectric. Exact Fresnel picks reflection or refraction (total internal reflection included), and refraction is tinted by `diffuse`. It is a delta lobe, so glass blocks shadow rays and light reaches through it only as caustics found by BSDF sampling. These caustics are noisy, as in the Cornell box. The furnace test with glass spheres stays at 186/255.
-- **Blended opacity:** a surface with `opacity` < 1 lets (1 - opacity × texture alpha) of the paths and shadow rays through.
+- **Materials:** the model above, sampled as a mixture of a cosine lobe and the GGX visible normals, weighted by what each reflects. Where smooth shading turns a normal away from the viewer (silhouettes), the face normal is used.
+- **Maps:** base colour, metallic-roughness, emissive and normal textures, read as in the raster shader, but without mipmaps. Occlusion maps are ignored: the occlusion is traced. Where a mapped normal faces away from the viewer, the vertex normal is used instead, so the far side of a strong bump looks flatter than in the raster kernels.
+- **Glass** (`transmission > 0`): smooth dielectric. Exact Fresnel picks reflection or refraction (total internal reflection included), and refraction is tinted by `baseColor`. `roughness` is ignored. It is a delta lobe, so glass blocks shadow rays and light reaches through it only as caustics found by BSDF sampling. These caustics are noisy, as in the Cornell box. In a furnace with glass spheres the mean stays at 186/255, but about 0.2% of the pixels, at the silhouettes, are darker (down to 175).
+- **See-through surfaces:** a surface with `opacity` < 1 lets (1 - opacity × texture alpha) of the paths and shadow rays through. A cut-out one (not blended, opacity × texture alpha below 0.5) lets them all through. A shadow ray crossing more than 16 surfaces counts as blocked.
 - **Path termination:** Russian roulette from bounce 3.
-- **Unbiasedness check:** `assets/scenes/furnace.json` (white furnace test) must render as a uniform image, value 186/255.
-- **`cuda` vs `pt`:** screenshots are identical except for a handful of pixels off by 1/255 (about 1 in 200,000). pow/sin/cos differ by an ulp between glibc and CUDA. The CUDA code is built with `--fmad=false`, and the CPU build has no FMA contraction, so all other float math matches exactly. On Windows (MSVC) the match is similar: at 640x360 and 256 spp, at most one pixel per sample scene differs, by 1/255. Keep it that way: no `/fp:fast` or `-ffast-math`/`-march=native` on the core, no `--use_fast_math` on the plugin.
-- On an RTX 2060, `cuda` runs about 6x faster than `pt` on 12 CPU threads at 640x360 (cornell, 1024 spp: 3.9 s vs 22.5 s, startup and window presentation included).
+- **Unbiasedness check:** `assets/scenes/furnace.json` (white furnace test: a white Lambert sphere and a white metal one) must render as a uniform image, value 186/255. At 1024 spp the mean is 186.000 and single pixels are within 2/255 (noise of the metal sphere).
+- **`cuda` vs `pt`:** screenshots are identical except for a handful of pixels off by 1/255 (about 1 in 200,000). pow/sin/cos differ by an ulp between glibc and CUDA. The CUDA code is built with `--fmad=false`, and the CPU build has no FMA contraction, so all other float math matches exactly. On Windows (MSVC) the match is similar: at 640x360 and 256 spp, at most a dozen pixels per sample scene differ, by 1/255 (`maps.json`: up to 6/255). Keep it that way: no `/fp:fast` or `-ffast-math`/`-march=native` on the core, no `--use_fast_math` on the plugin.
+- On an RTX 2060 (Windows), `cuda` runs about 9x faster than `pt` on 12 CPU threads at 640x360 (cornell, 1024 spp: 5 s vs 46 s, startup and window presentation included).
 
 The Vulkan path tracer (`plugins/render/vkpt`, `--render vkpt`):
 - **Needs** `VK_KHR_ray_tracing_pipeline`, `VK_KHR_acceleration_structure` and `shaderInt64`. It renders headless and presents like `cuda`.
-- **Integrator:** `shaders/glsl/pathtrace.rgen` is a GLSL port of `cr/PathTracing.h` and the samplers in `cr/Random.h`. **Change both together.**
+- **Integrator:** `shaders/glsl/pathtrace.rgen` is a GLSL port of `cr/PathTracing.h` and the samplers in `cr/Random.h`; it includes `brdf.glsl`. **Change both together.**
 - **Tracing:** one BLAS over the world-space triangles of `cr::PtScene`. The closest-hit shader returns the triangle; `t`, `u`, `v` are recomputed as on the CPU. Recursion depth is 1.
-- **`vkpt` vs `cuda`** (RTX 2060, Linux, 640x360, 256 spp): furnace is identical. Demo differs by at most 1/255 (13 pixels). Cornell differs on 22 pixels, at most 15/255. Demo with blended boxes differs on 1.4% of pixels, at most 6/255. Exact equality is not expected: Vulkan allows other float precision and picks hit triangles differently.
-- **Speed:** cornell at 640x360 and 1024 spp took 2.6 s, against 3.9 s with `cuda` (startup and presentation included).
+- **`vkpt` vs `cuda`** (RTX 2060, Windows, 640x360, 256 spp): demo, sky and furnace differ by at most 1/255 on a few pixels. Cornell differs on 29 pixels, at most 7/255; `maps.json` and `materials.json` on 500 to 1300 pixels, at most 31/255. Exact equality is not expected: Vulkan allows other float precision and picks hit triangles differently.
+- **Speed:** cornell at 640x360 and 1024 spp took 4 s, against 5 s with `cuda` (startup and presentation included).
 
 The Direct3D 12 path tracer (`plugins/render/dx12pt`, `--render dx12pt`, Windows only):
 - **Needs** a DXR adapter (ray tracing tier 1.0), shader model 6.3 and 64-bit shader integers. It renders headless and presents like `vkpt`. `--gpu <n>` picks the adapter as listed in the log; adapters without DXR are marked unusable.
 - **Integrator:** `shaders/hlsl/pathtrace.hlsl` is an HLSL port of `shaders/glsl/pathtrace.rgen`, which ports `cr/PathTracing.h` and the samplers in `cr/Random.h`. **Change all three together.** SPIRV-Cross cannot translate ray tracing shaders, hence the second copy.
 - **Compiler:** DXC (`dxcompiler.dll`, `dxil.dll`, from the Windows SDK; copied next to the plugin) compiles the file at startup as a `lib_6_3` library with strict IEEE arithmetic.
 - **Tracing:** one BLAS over the world-space triangles of `cr::PtScene`, one instance in the TLAS. The closest-hit shader returns the primitive index; `t`, `u`, `v` are recomputed as on the CPU. Recursion depth is 1. Buffers are bound as root descriptors, there is no descriptor heap.
-- **Output vs `vkpt`** (RTX 2060, `cornell`, `demo`, `sky`, `furnace`, 32 spp): at most 1/255. The furnace is uniform at 186/255. Normal maps add scattered pixels that differ more (`maps.json`: up to 28/255 at 64 spp, 10/255 at 512 spp with the specular maps removed).
+- **Output vs `vkpt`** (RTX 2060, 1280x720, 32 spp): the furnace is identical, `demo` and `sky` differ by at most 3/255, `cornell` on 16 pixels (at most 28/255), `materials.json` on about 1% of pixels (at most 28/255). Normal maps add scattered pixels that differ more (`maps.json`: up to 33/255 at 64 spp, 16/255 at 512 spp).
 
 The Vulkan kernel (`plugins/render/vk`) runs the GLSL files in `shaders/glsl/` unchanged:
 - **Shaders:** glslang compiles them to SPIR-V at startup. GL binding numbers are per resource kind, Vulkan's are shared, so bindings are moved into ranges (uniform buffers 0+, textures 16+, storage buffers 32+, images 48+; `plugins/common/GlslCompiler.h`).
@@ -230,8 +237,8 @@ The software rasterizer (`plugins/render/sw`) also runs `shaders/glsl/` unchange
   - At `EndPass` the tiles are rasterized in parallel. Each tile draws its triangles in submission order, so output is deterministic.
   - Depth is tested before shading, except when the shader writes `gl_FragDepth`.
 - **GL conventions:** clip depth -1..1, y up, counter-clockwise front faces, texture row 0 at v = 0, polygon offset as in GL. Texture filtering follows the GL rules: trilinear, anisotropic as in the `EXT_texture_filter_anisotropic` reference, bilinear depth compare.
-- **Output vs `gl`:** at 1280x720, mean difference ≤ 0.15/255 on the sample scenes. Furnace is identical. Cornell (glass sphere included) differs by at most 3/255. Larger differences are on single pixels at triangle edges and sharp texel edges, where filtering rounding differs from the GPU's.
-- **Speed:** about 100 ms/frame (cornell) to 320 ms/frame (demo) at 1280x720 on 12 threads.
+- **Output vs `gl`:** at 1280x720, mean difference ≤ 0.18/255 on the sample scenes. Furnace is identical. Cornell (glass sphere included) differs by at most 5/255. Larger differences are on single pixels at triangle edges and sharp texel edges, where filtering rounding differs from the GPU's.
+- **Speed:** about 360 ms/frame (cornell) to 670 ms/frame (demo) at 1280x720 on 12 threads.
 - `cr_spirv_test` (run by `ctest`) checks the interpreter on small shaders: divergent loops, `discard`, inlined functions with early returns, std140 uniform blocks, matrices, derivatives.
 
 The GL, Vulkan and software raster kernels can't use emissive surfaces as lights and have no indirect light. Use point lights to approximate area lights there (see `cornell.json`).
@@ -241,9 +248,9 @@ The GL, Vulkan and software raster kernels can't use emissive surfaces as lights
 **Sky / environment:** `"environment": "path"` gives an HDR cube map that replaces `background`, in every kernel:
 - **Inputs:** a DDS or KTX cube map (RGBA8, half or float RGBA, BC1-BC7; 8-bit data is read as sRGB), or an equirectangular `.hdr` (or any stb image), converted to a cube at load.
 - **Orientation:** +Z face ahead of a camera looking -Z, +X to the right, images not mirrored. Equirectangular: image centre looks -Z, top row is up. Rows are taken as stored unless `KTXorientation` says otherwise, so a file authored upside down shows upside down.
-- **Lighting:** the path tracers light the scene from it and importance sample it (combined with BSDF sampling by MIS), so small bright suns converge. The raster kernels light it with split-sum image based lighting (computed on the CPU at load), which replaces `ambient`:
-  - no occlusion: surfaces see the whole environment, so undersides and contact areas are brighter than in the path tracers;
-  - sun and point lights keep the raster convention (no 1/π), so next to a sky they are π times brighter than in the path tracers.
+- **Lighting:** the path tracers light the scene from it and importance sample it (combined with BSDF sampling by MIS), so small bright suns converge. The raster kernels light it with split-sum image based lighting (computed on the CPU at load: the cube prefiltered per roughness, plus one level for diffuse light), which replaces `ambient`:
+  - no occlusion except from occlusion textures: surfaces see the whole environment, so undersides and contact areas are brighter than in the path tracers;
+  - objects do not reflect each other.
 - Cube arrays and mip levels below the top one are ignored or rejected. Volume textures are not supported.
 
 **Exposure:** `"exposure"` in a scene file or `--exposure <f>` (wins) multiplies radiance before the Reinhard tone map. Default 1.
@@ -266,10 +273,9 @@ The GL, Vulkan and software raster kernels can't use emissive surfaces as lights
   "background": [0, 0, 0],
   "ambient":    [0.02, 0.02, 0.02],
   "materials": {
-    "white": { "diffuse": [0.73, 0.73, 0.73] },
-    "light": { "diffuse": [0.78, 0.78, 0.78], "emissive": [17, 12, 4] },
-    "metal": { "diffuse": [0.1, 0.1, 0.1], "specular": [0.9, 0.9, 0.9], "shininess": 300,
-               "diffuseTexture": "textures/brushed.png" }
+    "white": { "baseColor": [0.73, 0.73, 0.73] },
+    "light": { "baseColor": [0.78, 0.78, 0.78], "emissive": [17, 12, 4] },
+    "metal": { "metallic": 1, "roughness": 0.3, "baseColorTexture": "textures/brushed.png" }
   },
   "objects": [
     { "shape": "quad",   "size": [2, 2], "material": "white", "rotate": [-90, 0, 0] },
@@ -277,27 +283,42 @@ The GL, Vulkan and software raster kernels can't use emissive surfaces as lights
     { "model": "models/bunny.obj", "scale": 2 }
   ],
   "lights": [
-    { "type": "directional", "direction": [-0.5, -1, -0.3], "color": [1, 1, 1], "intensity": 2 },
-    { "type": "point", "position": [0, 1.9, 0], "color": [1, 1, 1], "intensity": 3, "range": 6 }
+    { "type": "directional", "direction": [-0.5, -1, -0.3], "color": [1, 1, 1], "intensity": 3 },
+    { "type": "point", "position": [0, 1.9, 0], "color": [1, 1, 1], "intensity": 9, "range": 6 }
   ]
 }
 ```
 
 - **Shapes:** `cube` (1 m), `sphere` (diameter 1), `plane` (`size`, `uvScale`) and `quad` (`size: [w, h]`, faces +Z).
 - **Transforms:** `translate`, then `rotate` (degrees, applied X then Y then Z), then `scale` (a number or `[x, y, z]`).
-- **Material fields:** `diffuse`, `specular`, `shininess`, `emissive`, `opacity`, `transmission`, `ior`, `diffuseTexture`, `normalTexture`, `specularTexture`. Every field is optional. A material named `default` always exists.
+- **Materials:** every field is optional. A material named `default` always exists. A texture is multiplied by its factor; when a texture is given without the factor, the factor is 1.
+
+  | Field | Default | Texture |
+  |---|---|---|
+  | `baseColor` | `[0.8, 0.8, 0.8]` | `baseColorTexture` (sRGB, with alpha) |
+  | `metallic` | 0 | `metallicRoughnessTexture`: blue channel (glTF layout) |
+  | `roughness` | 0.5, at least 0.045 in shading | `metallicRoughnessTexture`: green channel |
+  | `reflectance` | 0.5: non-metals reflect 4% head on (`0.16 reflectance²`) | |
+  | `ambientOcclusion` | 1; raster ambient and environment light only | `occlusionTexture` (red) |
+  | `emissive` | black | `emissiveTexture` (sRGB) |
+  | `opacity` | 1 | alpha of `baseColorTexture` |
+  | `transmission`, `ior` | 0, 1.5 | |
+  | | | `normalTexture` (tangent space) |
+
+  The older Phong names (`diffuse`, `specular`, `shininess`, `diffuseTexture`, `specularTexture`) are rejected with an error naming the replacement. Without an environment, `ambient` lights every material as a uniform environment would.
 - **Translucency:**
-  - `opacity` < 1 makes the material see-through. Raster kernels alpha-blend it; path tracers let that fraction of rays through. With `opacity` 1, texture alpha below 0.5 is cut out.
-  - `transmission` (0..1) makes it glass, refracting with index `ior` (default 1.5) and tinted by `diffuse`.
-  - In glTF, `alphaMode: BLEND`, `KHR_materials_transmission` and `KHR_materials_ior` map to these fields. In OBJ, `d` < 1 and `Ni` do.
+  - `opacity` < 1 makes the material see-through. Raster kernels alpha-blend it; path tracers let that fraction of rays through. With `opacity` 1, texture alpha below 0.5 is cut out. The holes let light through in shadows too. Blended surfaces are different: they cast solid shadows in the raster kernels.
+  - `transmission` (0..1) makes it glass: smooth, refracting with index `ior` and tinted by `baseColor`.
+- **glTF:** factors and textures map one to one, including `alphaMode`, `KHR_materials_transmission`, `KHR_materials_emissive_strength` and `KHR_materials_ior` (which also sets `reflectance`). Not read: texture transforms, occlusion strength, normal scale, clear coat, sheen, `KHR_materials_specular`.
+- **OBJ:** `Kd` is the base colour, `Ke` emission, `d` opacity, `Ni` the index of refraction, with `map_Kd`, `map_Ke` and `norm`/`map_Bump`. Metallic and roughness come from `Pm`/`Pr` and `map_Pm`/`map_Pr` (two maps of the same size); without `Pr`, roughness is derived from `Ns`. `Ks` and `map_Ks` are ignored, with a warning.
 - **Light fields:** `type`, `color`, `intensity`, `position`, `direction`, `range`, `castShadows`.
 - **Background:** without it, the GL kernel clears to its default sky colour and the path tracer uses black.
 - **Paths:** relative to the scene file. Keys named `//` are ignored, so you can use them as comments.
 
-Sample scenes are in `assets/scenes/`: `cornell.json`, `demo.json`, `furnace.json`, `sky.json` and `maps.json` (normal and specular maps).
+Sample scenes are in `assets/scenes/`: `cornell.json`, `demo.json`, `furnace.json`, `sky.json`, `maps.json` (normal and metallic-roughness maps) and `materials.json` (spheres over a grid of metallic and roughness values).
 `assets/textures/uv_checker.png` (8x8 labelled cells, "A1" at the top left) is used on the demo spheres. Apply it to a model to check UV layout and texture filtering.
 
-`cr_viewer` adds a default sun when a scene has no lights, no emissive materials and no background, which is typical for bare model files.
+`cr_viewer` adds a default sun (intensity π) when a scene has no lights, no emissive materials and no background, which is typical for bare model files.
 
 ## Adding a technique
 

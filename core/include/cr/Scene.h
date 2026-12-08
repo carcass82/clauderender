@@ -10,26 +10,31 @@
 namespace cr
 {
 
-// Classic Blinn-Phong material. Texture indices refer to Scene::images, -1 = none.
+// A material of Filament's standard model (cr/Brdf.h). Texture indices refer to Scene::images, -1 = none;
+// a texture is multiplied by its factor.
 // Translucency:
 //   - opacity < 1 with `blend`: alpha-blended (raster) / partly see-through (path tracers);
 //     without `blend`, opacity x texture alpha below 0.5 is cut out.
-//   - transmission > 0: glass (smooth dielectric with index of refraction `ior`), tinted by `diffuse`.
+//   - transmission > 0: glass (smooth dielectric with index of refraction `ior`), tinted by `baseColor`.
 struct Material
 {
 	bool IsTranslucent() const { return Blend || Transmission > 0.0f; }
 	cr::String Name;
-	cr::Float3 Diffuse{0.8f};
-	cr::Float3 Specular{0.2f};
+	cr::Float3 BaseColor{0.8f};
+	f32 Metallic = 0.0f;
+	f32 Roughness = 0.5f;        // perceptual; shading clamps it to at least cr::kMIN_ROUGHNESS
+	f32 Reflectance = 0.5f;      // of non-metals head on: 0.16 reflectance^2, so 0.5 is 4%
+	f32 AmbientOcclusion = 1.0f; // of ambient and environment light in the raster renderer
 	cr::Float3 Emissive{0.0f};
-	f32 Shininess = 32.0f;
 	f32 Opacity = 1.0f;
 	bool Blend = false;
 	f32 Transmission = 0.0f;
 	f32 Ior = 1.5f;
-	i32 DiffuseTexture = -1;
+	i32 BaseColorTexture = -1;         // sRGB, with alpha
+	i32 MetallicRoughnessTexture = -1; // glTF layout: G roughness, B metallic
+	i32 OcclusionTexture = -1;         // R
+	i32 EmissiveTexture = -1;          // sRGB
 	i32 NormalTexture = -1;
-	i32 SpecularTexture = -1;
 };
 
 enum class LightType
@@ -73,11 +78,13 @@ struct Scene
 	cr::Float3 Ambient{0.08f};
 	cr::Optional<cr::Float3> Background; // sky / environment radiance; unset = renderer default
 	cr::Optional<SceneCamera> Camera;
-	Environment Sky;         // sky cube map; when valid it replaces `background`
-	f32 Exposure = 1.0f;     // radiance multiplier before tone mapping, > 0
-	f32 Gamma = 2.2f;        // display encoding after tone mapping: colour^(1 / gamma), > 0
+	Environment Sky;     // sky cube map; when valid it replaces `background`
+	f32 Exposure = 1.0f; // radiance multiplier before tone mapping, > 0
+	f32 Gamma = 2.2f;    // display encoding after tone mapping: colour^(1 / gamma), > 0
 
 	CR_API Bounds ComputeBounds() const;
+	// Whether some part of the material is cut out: not blended, and opacity x texture alpha below 0.5.
+	CR_API bool IsCutOut(const Material& inMaterial) const;
 };
 
 // Loads a JSON scene file, OBJ or glTF depending on the extension and appends the content to `scene`.

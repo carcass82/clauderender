@@ -1,5 +1,5 @@
 // Shared declarations for the ForwardRenderer. Mirrors the structs in core/src/ForwardRenderer.cpp.
-// Slots: uniform buffers 0..3, textures 0..7 (see ForwardRenderer::Slots).
+// Slots: uniform buffers 0..3, textures 0..9 (see ForwardRenderer.h).
 
 layout(std140, binding = 0) uniform FrameBlock {
     mat4 view;
@@ -12,7 +12,7 @@ layout(std140, binding = 0) uniform FrameBlock {
     vec4 sunColor;       // w = 1 if there is a sun
     vec4 shadowParams;   // x = 1/size, y = point light count, w = shadows enabled
     mat4 invViewProj;    // clip -> world (glass: background position from the opaque depth)
-    vec4 ibl;            // x = 1 when lit by the environment, y = last IBL mip, z = table size, w = log2 of mip 0 exponent
+    vec4 ibl;            // x = 1 when lit by the environment, y = last roughness mip, z = DFG table size, w = diffuse mip
     vec4 display;        // x = gamma, y = 1 / gamma
 } frame;
 
@@ -23,10 +23,10 @@ layout(std140, binding = 1) uniform ObjectBlock {
 } object;
 
 layout(std140, binding = 2) uniform MaterialBlock {
-    vec4 diffuse;    // rgb, a = opacity
-    vec4 specular;   // rgb, a = shininess
-    vec4 emissive;
+    vec4 baseColor;  // rgb, a = opacity
+    vec4 emissive;   // rgb, a = ambient occlusion
     vec4 params;     // x = transmission (glass), y = index of refraction, z = 1 if alpha blended
+    vec4 surface;    // x = metallic, y = roughness, z = reflectance
 } material;
 
 #define MAX_POINT_LIGHTS 8

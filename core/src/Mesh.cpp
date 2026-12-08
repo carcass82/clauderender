@@ -118,4 +118,25 @@ Bounds Scene::ComputeBounds() const
 	return result;
 }
 
+bool Scene::IsCutOut(const Material& inMaterial) const
+{
+	if (inMaterial.Blend)
+	{
+		return false;
+	}
+	if (inMaterial.BaseColorTexture < 0)
+	{
+		return inMaterial.Opacity < 0.5f;
+	}
+	const cr::Array<u8>& pixels = Images[usize(inMaterial.BaseColorTexture)].Pixels;
+	for (usize i = 3; i < pixels.size(); i += 4)
+	{
+		if (inMaterial.Opacity * f32(pixels[i]) < 0.5f * 255.0f)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
 } // namespace cr
