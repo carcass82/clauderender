@@ -1,6 +1,6 @@
-# clauderender
+# ClaudeRender
 
-A small C++20 framework for trying out rendering techniques. Builds and runs on Linux and Windows.
+A small C++20 graphic framework for implementing and trying out rendering techniques. Builds and runs on Linux and Windows.
 
 - **core** (`libcrcore`): scene data (meshes, materials, images, lights), camera, scene loaders
   (JSON scene files, OBJ, glTF), a small render-device interface (RHI), the scene-level `IRenderer`

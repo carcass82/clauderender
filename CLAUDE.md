@@ -61,4 +61,3 @@ Applies to all new and edited code. `.clang-tidy` enforces the naming rules (`re
 - `assets/scenes/furnace.json` (white furnace) must render uniform at 186/255 in the path tracers.
 - Conventions on every kernel: OpenGL clip space (depth -1..1), render targets stored bottom-up, 256-byte aligned uniform buffer offsets. `gl_FragCoord.y` on the back buffer is not portable between GL and Vulkan.
 - `external/` holds vendored deps (tinyobjloader, tinygltf, volk, VMA, bcdec); versions in `external/README.md`. `.hdr` files are marked binary in `.gitattributes`.
-- `.claude/worktrees/` contains stale git worktree copies of the repo; ignore them when searching.
