@@ -28,6 +28,9 @@ struct Ibl
 
 f32 IblExponent(f32 inLevel);
 cr::Array<f32> BuildIblTable();
+// The "DFG" table of cr/Brdf.h's specular lobe (kDFG_SIZE^2), for the raster renderer and the path
+// tracers alike. Not used by them yet.
+cr::Array<cr::Float2> BuildDfgTable();
 Ibl BuildIbl(const Environment& inEnvironment);
 
 } // namespace cr

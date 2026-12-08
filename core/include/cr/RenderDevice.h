@@ -12,6 +12,14 @@
 namespace cr
 {
 
+// Binding slots per resource kind: slot numbers 0 .. count - 1. Every raster kernel has the uniform buffer
+// and texture slots; storage slots only where the kernel supports that kind (dx11 and dx12 support neither,
+// sw no images). Together they are the 32 push descriptors the Vulkan kernel can rely on.
+inline constexpr u32 kUNIFORM_SLOTS = 8;
+inline constexpr u32 kTEXTURE_SLOTS = 16;
+inline constexpr u32 kSTORAGE_BUFFER_SLOTS = 4;
+inline constexpr u32 kIMAGE_SLOTS = 4;
+
 // Startup options for a render kernel (filled from the command line by Application).
 struct DeviceOptions
 {

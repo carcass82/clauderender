@@ -9,6 +9,7 @@
 // path and they meet again at the merge blocks. Quads give derivatives (texture mip selection).
 
 #include "SwTexture.h"
+#include <cr/RenderDevice.h>
 #include <cr/Types.h>
 #include <cr/base/Containers.h>
 #include <cr/base/Memory.h>
@@ -18,7 +19,6 @@ namespace sw
 {
 
 constexpr i32 kLANES = 4;
-constexpr u32 kMAX_BINDINGS = 8; // per resource kind, as in GlslCompiler.h
 
 union Word
 {
@@ -35,10 +35,10 @@ struct Resources
 		const u8* Data = nullptr;
 		usize Size = 0;
 	};
-	Buffer Uniforms[kMAX_BINDINGS];
-	Buffer Storage[kMAX_BINDINGS]; // read only here
-	const SwTexture* Textures[kMAX_BINDINGS] = {};
-	const SwSampler* Samplers[kMAX_BINDINGS] = {};
+	Buffer Uniforms[cr::kUNIFORM_SLOTS];
+	Buffer Storage[cr::kSTORAGE_BUFFER_SLOTS]; // read only here
+	const SwTexture* Textures[cr::kTEXTURE_SLOTS] = {};
+	const SwSampler* Samplers[cr::kTEXTURE_SLOTS] = {};
 };
 
 // A stage input/output with a Location (or a builtin), stored in the invocation memory.

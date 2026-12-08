@@ -1,5 +1,6 @@
 #include "Ibl.h"
 
+#include "cr/Brdf.h"
 #include "cr/CubeMap.h"
 #include "cr/Random.h"
 #include "cr/Types.h"
@@ -100,6 +101,39 @@ cr::Array<f32> BuildIblTable()
 			}
 			// f cos / pdf = (n + 2) / (n + 1) * cos
 			table[usize(y) * kIBL_TABLE_SIZE + x] = f32(sum / kSAMPLES) * (n + 2.0f) / (n + 1.0f);
+		}
+	}
+	return table;
+}
+
+cr::Array<cr::Float2> BuildDfgTable()
+{
+	constexpr i32 kSAMPLES = 1024;
+	cr::Array<cr::Float2> table(usize(kDFG_SIZE) * kDFG_SIZE);
+	for (i32 y = 0; y < kDFG_SIZE; ++y)
+	{
+		const f32 alpha = RoughnessToAlpha(f32(y) / (kDFG_SIZE - 1));
+		for (i32 x = 0; x < kDFG_SIZE; ++x)
+		{
+			const f32 noV = cr::Max(f32(x) / (kDFG_SIZE - 1), 1e-3f);  // not 0: the view would never see the surface
+			const cr::Float3 v(cr::Sqrt(1.0f - noV * noV), 0.0f, noV); // normal = +Z
+			const f32 g1 = SmithGgxG1(noV, alpha);
+			f64 selected = 0.0, all = 0.0;
+			for (i32 i = 0; i < kSAMPLES; ++i)
+			{
+				const cr::Float3 h = SampleGgxVisibleNormal(v, alpha, Hammersley(i, kSAMPLES));
+				const f32 voH = cr::Dot(v, h);
+				const f32 noL = 2.0f * voH * h.z - v.z;
+				if (noL <= 0.0f)
+				{
+					continue;
+				}
+				// f cos / pdf without Fresnel = G2 / G1
+				const f32 weight = SmithGgxVisibility(noV, noL, alpha) * 4.0f * noV * noL / g1;
+				selected += weight * SchlickWeight(voH);
+				all += weight;
+			}
+			table[usize(y) * kDFG_SIZE + x] = {f32(selected / kSAMPLES), f32(all / kSAMPLES)};
 		}
 	}
 	return table;

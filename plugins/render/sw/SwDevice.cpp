@@ -498,21 +498,21 @@ public:
 	}
 	void BindUniformBuffer(u32 inSlot, BufferHandle inBuffer, usize inOffset, usize inSize) override
 	{
-		if (inSlot < sw::kMAX_BINDINGS)
+		if (inSlot < cr::kUNIFORM_SLOTS)
 		{
 			Uniforms[inSlot] = {inBuffer, inOffset, inSize};
 		}
 	}
 	void BindStorageBuffer(u32 inSlot, BufferHandle inBuffer, usize inOffset, usize inSize) override
 	{
-		if (inSlot < sw::kMAX_BINDINGS)
+		if (inSlot < cr::kSTORAGE_BUFFER_SLOTS)
 		{
 			Storage[inSlot] = {inBuffer, inOffset, inSize};
 		}
 	}
 	void BindTexture(u32 inSlot, TextureHandle inTexture, SamplerHandle inSampler) override
 	{
-		if (inSlot < sw::kMAX_BINDINGS)
+		if (inSlot < cr::kTEXTURE_SLOTS)
 		{
 			Sampled[inSlot] = {inTexture, inSampler};
 		}
@@ -668,10 +668,16 @@ private:
 			inOut.Size = inB.Size ? cr::Min(inB.Size, buffer->Data->size() - inB.Offset) : buffer->Data->size() - inB.Offset;
 			state.KeepAlive.push_back(buffer->Data);
 		};
-		for (u32 i = 0; i < sw::kMAX_BINDINGS; ++i)
+		for (u32 i = 0; i < cr::kUNIFORM_SLOTS; ++i)
 		{
 			bindBuffer(Uniforms[i], state.Resources.Uniforms[i]);
+		}
+		for (u32 i = 0; i < cr::kSTORAGE_BUFFER_SLOTS; ++i)
+		{
 			bindBuffer(Storage[i], state.Resources.Storage[i]);
+		}
+		for (u32 i = 0; i < cr::kTEXTURE_SLOTS; ++i)
+		{
 			auto* texture = Textures.Get(Sampled[i].Texture.Id);
 			auto* sampler = Samplers.Get(Sampled[i].Sampler.Id);
 			if (texture && sampler)
@@ -1276,8 +1282,9 @@ private:
 	cr::SharedPtr<const SwPipeline> Pipeline;
 	BufferBinding VertexBuffer, IndexBuffer;
 	IndexType BoundIndexType = IndexType::eU_INT32;
-	cr::StaticArray<BufferBinding, sw::kMAX_BINDINGS> Uniforms{}, Storage{};
-	cr::StaticArray<TextureBinding, sw::kMAX_BINDINGS> Sampled{};
+	cr::StaticArray<BufferBinding, cr::kUNIFORM_SLOTS> Uniforms{};
+	cr::StaticArray<BufferBinding, cr::kSTORAGE_BUFFER_SLOTS> Storage{};
+	cr::StaticArray<TextureBinding, cr::kTEXTURE_SLOTS> Sampled{};
 
 	// Current pass.
 	bool InPass = false;

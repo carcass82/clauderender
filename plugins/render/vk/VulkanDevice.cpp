@@ -201,19 +201,20 @@ public:
 		}
 		DebugNames = Ctx.Messenger != VK_NULL_HANDLE;
 
-		// One descriptor set layout for everything: 8 slots per resource kind.
+		// One descriptor set layout for everything.
+		static_assert(kUNIFORM_SLOTS + kTEXTURE_SLOTS + kSTORAGE_BUFFER_SLOTS + kIMAGE_SLOTS <= 32, "the guaranteed maxPushDescriptors");
 		cr::Array<VkDescriptorSetLayoutBinding> bindings;
-		auto addRange = [&](u32 inBase, VkDescriptorType inType)
+		auto addRange = [&](u32 inBase, u32 inCount, VkDescriptorType inType)
 		{
-			for (u32 i = 0; i < kSLOTS_PER_KIND; ++i)
+			for (u32 i = 0; i < inCount; ++i)
 			{
 				bindings.push_back({inBase + i, inType, 1, VK_SHADER_STAGE_ALL, nullptr});
 			}
 		};
-		addRange(kUNIFORM_BINDING_BASE, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER);
-		addRange(kTEXTURE_BINDING_BASE, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER);
-		addRange(kSTORAGE_BUFFER_BINDING_BASE, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER);
-		addRange(kIMAGE_BINDING_BASE, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE);
+		addRange(kUNIFORM_BINDING_BASE, kUNIFORM_SLOTS, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER);
+		addRange(kTEXTURE_BINDING_BASE, kTEXTURE_SLOTS, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER);
+		addRange(kSTORAGE_BUFFER_BINDING_BASE, kSTORAGE_BUFFER_SLOTS, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER);
+		addRange(kIMAGE_BINDING_BASE, kIMAGE_SLOTS, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE);
 		VkDescriptorSetLayoutCreateInfo setInfo{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
 		setInfo.flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR;
 		setInfo.bindingCount = u32(bindings.size());
@@ -1384,8 +1385,8 @@ private:
 	void PushBindings(VkCommandBuffer inCmd, VkPipelineBindPoint inBindPoint)
 	{
 		cr::Array<VkWriteDescriptorSet> writes;
-		cr::StaticArray<VkDescriptorBufferInfo, 2 * kSLOTS_PER_KIND> buffers{};
-		cr::StaticArray<VkDescriptorImageInfo, 2 * kSLOTS_PER_KIND> images{};
+		cr::StaticArray<VkDescriptorBufferInfo, kUNIFORM_SLOTS + kSTORAGE_BUFFER_SLOTS> buffers{};
+		cr::StaticArray<VkDescriptorImageInfo, kTEXTURE_SLOTS + kIMAGE_SLOTS> images{};
 		usize bufferCount = 0, imageCount = 0;
 		auto write = [&](u32 inBinding, VkDescriptorType inType) -> VkWriteDescriptorSet&
 		{
@@ -1411,7 +1412,7 @@ private:
 		};
 		pushBuffers(Uniforms, kUNIFORM_BINDING_BASE, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER);
 		pushBuffers(StorageBuffers, kSTORAGE_BUFFER_BINDING_BASE, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER);
-		for (u32 i = 0; i < kSLOTS_PER_KIND; ++i)
+		for (u32 i = 0; i < kTEXTURE_SLOTS; ++i)
 		{
 			const VulkanTexture* t = Textures.Get(Sampled[i].Id);
 			const VkSampler* s = Samplers.Get(Sampled[i].Sampler);
@@ -1423,7 +1424,7 @@ private:
 			info = {*s, t->View, t->RestLayout};
 			write(kTEXTURE_BINDING_BASE + i, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER).pImageInfo = &info;
 		}
-		for (u32 i = 0; i < kSLOTS_PER_KIND; ++i)
+		for (u32 i = 0; i < kIMAGE_SLOTS; ++i)
 		{
 			VulkanTexture* t = Textures.Get(Images[i].Id);
 			if (!t || !(HasUsage(t->Desc.Usage, TextureUsage::eSTORAGE)))
@@ -1732,7 +1733,10 @@ private:
 	u32 ComputeShader = 0;
 	VkPipeline BoundPipeline = VK_NULL_HANDLE;
 	bool BindingsDirty = true;
-	cr::StaticArray<SlotBinding, kSLOTS_PER_KIND> Uniforms{}, Sampled{}, StorageBuffers{}, Images{};
+	cr::StaticArray<SlotBinding, kUNIFORM_SLOTS> Uniforms{};
+	cr::StaticArray<SlotBinding, kTEXTURE_SLOTS> Sampled{};
+	cr::StaticArray<SlotBinding, kSTORAGE_BUFFER_SLOTS> StorageBuffers{};
+	cr::StaticArray<SlotBinding, kIMAGE_SLOTS> Images{};
 
 	HandlePool<VulkanBuffer> Buffers;
 	HandlePool<VulkanTexture> Textures;

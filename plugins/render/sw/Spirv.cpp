@@ -541,7 +541,7 @@ private:
 			p.MemSpace = storageBuffer ? Space::eSTORAGE : Space::eUNIFORM;
 			const i32 base = storageBuffer ? i32(kSTORAGE_BUFFER_BINDING_BASE) : i32(kUNIFORM_BINDING_BASE);
 			p.Buffer = u32(cr::Max(deco.Binding - base, 0));
-			if (p.Buffer >= kMAX_BINDINGS)
+			if (p.Buffer >= (storageBuffer ? cr::kSTORAGE_BUFFER_SLOTS : cr::kUNIFORM_SLOTS))
 			{
 				Error("buffer binding out of range");
 			}
@@ -2101,7 +2101,7 @@ u32 Invocation::Run(const Resources& inRes, u32 inLaneMask)
 					LANES
 					{
 						const u32 slot = R[a + l].U;
-						const SwTexture* tex = slot < kMAX_BINDINGS ? inRes.Textures[slot] : nullptr;
+						const SwTexture* tex = slot < cr::kTEXTURE_SLOTS ? inRes.Textures[slot] : nullptr;
 						cr::Float4 result(0.0f, 0.0f, 0.0f, 1.0f);
 						if (tex && tex->Layers == 6)
 						{
@@ -2132,8 +2132,8 @@ u32 Invocation::Run(const Resources& inRes, u32 inLaneMask)
 				LANES
 				{
 					const u32 slot = R[a + l].U;
-					const SwTexture* tex = slot < kMAX_BINDINGS ? inRes.Textures[slot] : nullptr;
-					const SwSampler* smp = slot < kMAX_BINDINGS ? inRes.Samplers[slot] : nullptr;
+					const SwTexture* tex = slot < cr::kTEXTURE_SLOTS ? inRes.Textures[slot] : nullptr;
+					const SwSampler* smp = slot < cr::kTEXTURE_SLOTS ? inRes.Samplers[slot] : nullptr;
 					cr::Float4 result(0.0f, 0.0f, 0.0f, 1.0f);
 					if (tex && smp)
 					{
@@ -2176,7 +2176,7 @@ u32 Invocation::Run(const Resources& inRes, u32 inLaneMask)
 				LANES
 				{
 					const u32 slot = R[a + l].U;
-					const SwTexture* tex = slot < kMAX_BINDINGS ? inRes.Textures[slot] : nullptr;
+					const SwTexture* tex = slot < cr::kTEXTURE_SLOTS ? inRes.Textures[slot] : nullptr;
 					cr::Float4 result(0.0f, 0.0f, 0.0f, 1.0f);
 					if (tex)
 					{
@@ -2200,7 +2200,7 @@ u32 Invocation::Run(const Resources& inRes, u32 inLaneMask)
 				LANES
 				{
 					const u32 slot = R[a + l].U;
-					const SwTexture* tex = slot < kMAX_BINDINGS ? inRes.Textures[slot] : nullptr;
+					const SwTexture* tex = slot < cr::kTEXTURE_SLOTS ? inRes.Textures[slot] : nullptr;
 					const i32 mip = bb == kNONE ? 0 : R[bb + l].I;
 					const i32 size[3] = {tex ? tex->Width(mip) : 0, tex ? tex->Height(mip) : 0, tex ? tex->Layers : 0};
 					for (u32 s = 0; s < n && s < 3; ++s)
@@ -2213,7 +2213,7 @@ u32 Invocation::Run(const Resources& inRes, u32 inLaneMask)
 				LANES
 				{
 					const u32 slot = R[a + l].U;
-					const SwTexture* tex = slot < kMAX_BINDINGS ? inRes.Textures[slot] : nullptr;
+					const SwTexture* tex = slot < cr::kTEXTURE_SLOTS ? inRes.Textures[slot] : nullptr;
 					V(d, 0) = I(tex ? tex->Mips : 0);
 				}
 				break;

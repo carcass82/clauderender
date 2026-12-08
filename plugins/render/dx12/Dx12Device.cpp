@@ -39,7 +39,8 @@ using namespace cr;
 using Microsoft::WRL::ComPtr;
 
 constexpr UINT kFRAMES = 2;
-constexpr UINT kSLOTS = 8;                        // uniform buffers, textures and samplers
+constexpr UINT kSRV_TABLE = kUNIFORM_SLOTS; // root parameters after the uniform buffers' CBVs
+constexpr UINT kSAMPLER_TABLE = kUNIFORM_SLOTS + 1;
 constexpr UINT kRING_SETS = 8192;                 // SRV sets per frame
 constexpr UINT kSAMPLER_HEAP_SIZE = 2048;         // D3D12 maximum for a shader-visible sampler heap
 constexpr UINT64 kUPLOAD_RING_SIZE = 32ull << 20; // per frame; bigger requests get their own buffer
@@ -998,7 +999,7 @@ public:
 	void BindUniformBuffer(u32 inSlot, BufferHandle inHandle, usize inOffset, usize /*size*/) override
 	{
 		Dx12Buffer* b = Buffers.Get(inHandle.Id);
-		if (!b || inSlot >= kSLOTS)
+		if (!b || inSlot >= kUNIFORM_SLOTS)
 		{
 			return;
 		}
@@ -1010,7 +1011,7 @@ public:
 
 	void BindTexture(u32 inSlot, TextureHandle inTexture, SamplerHandle inSampler) override
 	{
-		if (inSlot >= kSLOTS)
+		if (inSlot >= kTEXTURE_SLOTS)
 		{
 			return;
 		}
@@ -1228,7 +1229,7 @@ private:
 			LogError("Direct3D 12: out of shader-visible descriptors, reusing the frame's first ones");
 			f.RingUsed = 0;
 		}
-		const UINT index = f.RingBase + f.RingUsed++ * kSLOTS;
+		const UINT index = f.RingBase + f.RingUsed++ * kTEXTURE_SLOTS;
 		outCpu = RingHeap->GetCPUDescriptorHandleForHeapStart();
 		outCpu.ptr += SIZE_T(index) * SrvIncrement;
 		outGpu = RingHeap->GetGPUDescriptorHandleForHeapStart();
@@ -1276,7 +1277,7 @@ private:
 			TablesDirty = true;
 			StateDirty = false;
 		}
-		for (UINT i = 0; i < kSLOTS; ++i)
+		for (UINT i = 0; i < kUNIFORM_SLOTS; ++i)
 		{
 			if (UniformDirty & (1u << i))
 			{
@@ -1305,8 +1306,8 @@ private:
 		D3D12_CPU_DESCRIPTOR_HANDLE srvCpu;
 		D3D12_GPU_DESCRIPTOR_HANDLE srvGpu;
 		AllocateRingSet(srvCpu, srvGpu);
-		cr::StaticArray<D3D12_CPU_DESCRIPTOR_HANDLE, kSLOTS> sources{};
-		for (UINT i = 0; i < kSLOTS; ++i)
+		cr::StaticArray<D3D12_CPU_DESCRIPTOR_HANDLE, kTEXTURE_SLOTS> sources{};
+		for (UINT i = 0; i < kTEXTURE_SLOTS; ++i)
 		{
 			Dx12Texture* t = Textures.Get(BoundTextures[i]);
 			if (t && t->Srv != UINT(-1))
@@ -1319,14 +1320,15 @@ private:
 				sources[i] = SrvHeap.Cpu(NullSrv);
 			}
 		}
-		const UINT sizes[kSLOTS] = {1, 1, 1, 1, 1, 1, 1, 1};
-		const UINT destSize = kSLOTS;
-		Device->CopyDescriptors(1, &srvCpu, &destSize, kSLOTS, sources.data(), sizes, D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
-		List->SetGraphicsRootDescriptorTable(8, srvGpu);
-		List->SetGraphicsRootDescriptorTable(9, SamplerSet());
+		cr::StaticArray<UINT, kTEXTURE_SLOTS> sizes{};
+		sizes.fill(1);
+		const UINT destSize = kTEXTURE_SLOTS;
+		Device->CopyDescriptors(1, &srvCpu, &destSize, kTEXTURE_SLOTS, sources.data(), sizes.data(), D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+		List->SetGraphicsRootDescriptorTable(kSRV_TABLE, srvGpu);
+		List->SetGraphicsRootDescriptorTable(kSAMPLER_TABLE, SamplerSet());
 	}
 
-	// Descriptors of the bound samplers: one block of 8 per distinct combination, kept for good.
+	// Descriptors of the bound samplers: one block of kTEXTURE_SLOTS per distinct combination, kept for good.
 	D3D12_GPU_DESCRIPTOR_HANDLE SamplerSet()
 	{
 		auto found = SamplerSets.find(BoundSamplers);
@@ -1337,7 +1339,7 @@ private:
 		}
 		else
 		{
-			if (SamplerBlocks >= kSAMPLER_HEAP_SIZE / kSLOTS)
+			if (SamplerBlocks >= kSAMPLER_HEAP_SIZE / kTEXTURE_SLOTS)
 			{
 				if (!WarnedSamplers)
 				{
@@ -1349,18 +1351,18 @@ private:
 			else
 			{
 				block = SamplerBlocks++;
-				for (UINT i = 0; i < kSLOTS; ++i)
+				for (UINT i = 0; i < kTEXTURE_SLOTS; ++i)
 				{
 					const Dx12Sampler* s = Samplers.Get(BoundSamplers[i]);
 					D3D12_CPU_DESCRIPTOR_HANDLE h = SamplerHeap->GetCPUDescriptorHandleForHeapStart();
-					h.ptr += SIZE_T(block * kSLOTS + i) * SamplerIncrement;
+					h.ptr += SIZE_T(block * kTEXTURE_SLOTS + i) * SamplerIncrement;
 					Device->CreateSampler(s ? &s->Desc : &DefaultSampler, h);
 				}
 				SamplerSets[BoundSamplers] = block;
 			}
 		}
 		D3D12_GPU_DESCRIPTOR_HANDLE h = SamplerHeap->GetGPUDescriptorHandleForHeapStart();
-		h.ptr += UINT64(block * kSLOTS) * SamplerIncrement;
+		h.ptr += UINT64(block * kTEXTURE_SLOTS) * SamplerIncrement;
 		return h;
 	}
 
@@ -1590,7 +1592,7 @@ private:
 
 		D3D12_DESCRIPTOR_HEAP_DESC ring{};
 		ring.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
-		ring.NumDescriptors = kFRAMES * kRING_SETS * kSLOTS;
+		ring.NumDescriptors = kFRAMES * kRING_SETS * kTEXTURE_SLOTS;
 		ring.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
 		D3D12_DESCRIPTOR_HEAP_DESC samplers{};
 		samplers.Type = D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER;
@@ -1638,7 +1640,7 @@ private:
 			void* mapped = nullptr;
 			f.UploadRing->Map(0, nullptr, &mapped);
 			f.UploadMapped = static_cast<u8*>(mapped);
-			f.RingBase = i * kRING_SETS * kSLOTS;
+			f.RingBase = i * kRING_SETS * kTEXTURE_SLOTS;
 		}
 		if (FAILED(Device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, Frames[0].Allocator.Get(), nullptr, IID_PPV_ARGS(&List)))
 		    || FAILED(Device->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&Fence))))
@@ -1658,22 +1660,22 @@ private:
 
 	bool CreateRootSignatures()
 	{
-		// Main: 8 root CBVs, a table of 8 SRVs, a table of 8 samplers.
-		cr::StaticArray<D3D12_ROOT_PARAMETER, 10> params{};
-		for (UINT i = 0; i < kSLOTS; ++i)
+		// Main: a root CBV per uniform slot, a table of SRVs, a table of samplers.
+		cr::StaticArray<D3D12_ROOT_PARAMETER, kUNIFORM_SLOTS + 2> params{};
+		for (UINT i = 0; i < kUNIFORM_SLOTS; ++i)
 		{
 			params[i].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;
 			params[i].Descriptor.ShaderRegister = i;
 			params[i].ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
 		}
-		D3D12_DESCRIPTOR_RANGE srvRange{D3D12_DESCRIPTOR_RANGE_TYPE_SRV, kSLOTS, 0, 0, D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND};
-		D3D12_DESCRIPTOR_RANGE samplerRange{D3D12_DESCRIPTOR_RANGE_TYPE_SAMPLER, kSLOTS, 0, 0, D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND};
-		params[8].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
-		params[8].DescriptorTable = {1, &srvRange};
-		params[8].ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
-		params[9].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
-		params[9].DescriptorTable = {1, &samplerRange};
-		params[9].ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
+		D3D12_DESCRIPTOR_RANGE srvRange{D3D12_DESCRIPTOR_RANGE_TYPE_SRV, kTEXTURE_SLOTS, 0, 0, D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND};
+		D3D12_DESCRIPTOR_RANGE samplerRange{D3D12_DESCRIPTOR_RANGE_TYPE_SAMPLER, kTEXTURE_SLOTS, 0, 0, D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND};
+		params[kSRV_TABLE].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+		params[kSRV_TABLE].DescriptorTable = {1, &srvRange};
+		params[kSRV_TABLE].ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
+		params[kSAMPLER_TABLE].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+		params[kSAMPLER_TABLE].DescriptorTable = {1, &samplerRange};
+		params[kSAMPLER_TABLE].ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
 		D3D12_ROOT_SIGNATURE_DESC rs{};
 		rs.NumParameters = UINT(params.size());
 		rs.pParameters = params.data();
@@ -1807,7 +1809,7 @@ private:
 		ID3D12DescriptorHeap* heaps[] = {RingHeap.Get(), SamplerHeap.Get()};
 		List->SetDescriptorHeaps(2, heaps);
 		List->SetGraphicsRootSignature(RootSignature.Get());
-		for (UINT i = 0; i < kSLOTS; ++i)
+		for (UINT i = 0; i < kUNIFORM_SLOTS; ++i)
 		{
 			UniformAddress[i] = DummyAddress;
 		}
@@ -1955,7 +1957,7 @@ private:
 	UINT SrvIncrement = 0, SamplerIncrement = 0;
 	ComPtr<ID3D12RootSignature> RootSignature, MipRootSignature;
 	D3D12_SAMPLER_DESC DefaultSampler{};
-	cr::Map<cr::StaticArray<u32, kSLOTS>, UINT> SamplerSets;
+	cr::Map<cr::StaticArray<u32, kTEXTURE_SLOTS>, UINT> SamplerSets;
 	UINT SamplerBlocks = 0;
 	cr::Map<DXGI_FORMAT, ComPtr<ID3D12PipelineState>> MipPso;
 	ComPtr<ID3D12Resource> DummyConstants;
@@ -1979,9 +1981,9 @@ private:
 	D3D12_VIEWPORT CurViewport{};
 	D3D12_RECT Scissor{};
 	ID3D12PipelineState* CurrentPso = nullptr;
-	cr::StaticArray<D3D12_GPU_VIRTUAL_ADDRESS, kSLOTS> UniformAddress{};
-	cr::StaticArray<u32, kSLOTS> BoundTextures{};
-	cr::StaticArray<u32, kSLOTS> BoundSamplers{};
+	cr::StaticArray<D3D12_GPU_VIRTUAL_ADDRESS, kUNIFORM_SLOTS> UniformAddress{};
+	cr::StaticArray<u32, kTEXTURE_SLOTS> BoundTextures{};
+	cr::StaticArray<u32, kTEXTURE_SLOTS> BoundSamplers{};
 	u32 PipelineId = 0;
 	u32 VertexBuffer = 0;
 	usize VertexOffset = 0;

@@ -10,6 +10,7 @@ set(CORE_HEADERS
     include/cr/base/Thread.h
     include/cr/base/Time.h
     include/cr/Application.h
+    include/cr/Brdf.h
     include/cr/Bvh.h
     include/cr/BvhTraversal.h
     include/cr/Camera.h
@@ -95,3 +96,11 @@ target_link_libraries(cr_image_test PRIVATE crcore bcdec)
 set_target_properties(cr_image_test PROPERTIES BUILD_RPATH "$ORIGIN" FOLDER Tests)
 cr_set_warnings(cr_image_test)
 add_test(NAME image_decoder COMMAND cr_image_test)
+
+# Material model self-test. The DFG table builder is not exported by crcore, so it is compiled in.
+add_executable(cr_brdf_test tests/BrdfTest.cpp src/Ibl.cpp)
+target_include_directories(cr_brdf_test PRIVATE src)
+target_link_libraries(cr_brdf_test PRIVATE crcore)
+set_target_properties(cr_brdf_test PROPERTIES BUILD_RPATH "$ORIGIN" FOLDER Tests)
+cr_set_warnings(cr_brdf_test)
+add_test(NAME brdf COMMAND cr_brdf_test)

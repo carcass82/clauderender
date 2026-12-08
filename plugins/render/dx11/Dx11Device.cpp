@@ -33,8 +33,6 @@ namespace
 using namespace cr;
 using Microsoft::WRL::ComPtr;
 
-constexpr UINT kMAX_SLOTS = 16; // texture / sampler slots cleared between passes
-constexpr UINT kMAX_UNIFORM_SLOTS = 8;
 constexpr UINT kMAX_CONSTANTS = 4096; // constants (16 bytes each) one constant buffer view can address
 
 cr::String Narrow(const wchar_t* inText)
@@ -776,9 +774,9 @@ public:
 	void BeginPass(const PassDesc& inPass) override
 	{
 		// Textures sampled by earlier passes may be this pass' targets.
-		cr::StaticArray<ID3D11ShaderResourceView*, kMAX_SLOTS> noSrv{};
-		Context->PSSetShaderResources(0, kMAX_SLOTS, noSrv.data());
-		Context->VSSetShaderResources(0, kMAX_SLOTS, noSrv.data());
+		cr::StaticArray<ID3D11ShaderResourceView*, kTEXTURE_SLOTS> noSrv{};
+		Context->PSSetShaderResources(0, kTEXTURE_SLOTS, noSrv.data());
+		Context->VSSetShaderResources(0, kTEXTURE_SLOTS, noSrv.data());
 
 		Dx11Framebuffer* fb = Framebuffers.Get(inPass.Framebuffer.Id);
 		Flipped = fb != nullptr;
@@ -895,7 +893,7 @@ public:
 	void BindUniformBuffer(u32 inSlot, BufferHandle inHandle, usize inOffset, usize inSize) override
 	{
 		Dx11Buffer* b = Buffers.Get(inHandle.Id);
-		if (!b || inSlot >= kMAX_UNIFORM_SLOTS)
+		if (!b || inSlot >= kUNIFORM_SLOTS)
 		{
 			return;
 		}
@@ -921,7 +919,7 @@ public:
 
 	void BindTexture(u32 inSlot, TextureHandle inTexture, SamplerHandle inSampler) override
 	{
-		if (inSlot >= kMAX_SLOTS)
+		if (inSlot >= kTEXTURE_SLOTS)
 		{
 			return;
 		}
