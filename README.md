@@ -180,6 +180,7 @@ The path tracer. Its integrator is `core/include/cr/PathTracing.h`: header-only 
   - Sun and point lights use next-event estimation with shadow rays.
   - The background acts as a constant environment light.
 - **Materials:** Lambert + normalized Phong. Materials with `diffuse + specular > 1` are scaled down to conserve energy.
+- **Maps:** diffuse, normal and specular textures, read as in the raster shader, but without mipmaps. Where a mapped normal faces away from the viewer, the vertex normal is used instead, so the far side of a strong bump looks flatter than in the raster kernels.
 - **Glass** (`transmission > 0`): smooth dielectric. Exact Fresnel picks reflection or refraction (total internal reflection included), and refraction is tinted by `diffuse`. It is a delta lobe, so glass blocks shadow rays and light reaches through it only as caustics found by BSDF sampling. These caustics are noisy, as in the Cornell box. The furnace test with glass spheres stays at 186/255.
 - **Blended opacity:** a surface with `opacity` < 1 lets (1 - opacity × texture alpha) of the paths and shadow rays through.
 - **Path termination:** Russian roulette from bounce 3.
@@ -199,7 +200,7 @@ The Direct3D 12 path tracer (`plugins/render/dx12pt`, `--render dx12pt`, Windows
 - **Integrator:** `shaders/hlsl/pathtrace.hlsl` is an HLSL port of `shaders/glsl/pathtrace.rgen`, which ports `cr/PathTracing.h` and the samplers in `cr/Random.h`. **Change all three together.** SPIRV-Cross cannot translate ray tracing shaders, hence the second copy.
 - **Compiler:** DXC (`dxcompiler.dll`, `dxil.dll`, from the Windows SDK; copied next to the plugin) compiles the file at startup as a `lib_6_3` library with strict IEEE arithmetic.
 - **Tracing:** one BLAS over the world-space triangles of `cr::PtScene`, one instance in the TLAS. The closest-hit shader returns the primitive index; `t`, `u`, `v` are recomputed as on the CPU. Recursion depth is 1. Buffers are bound as root descriptors, there is no descriptor heap.
-- **Output vs `vkpt`** (RTX 2060, `cornell`, `demo`, `sky`, `furnace`, 32 spp): at most 1/255. The furnace is uniform at 186/255.
+- **Output vs `vkpt`** (RTX 2060, `cornell`, `demo`, `sky`, `furnace`, 32 spp): at most 1/255. The furnace is uniform at 186/255. Normal maps add scattered pixels that differ more (`maps.json`: up to 28/255 at 64 spp, 10/255 at 512 spp with the specular maps removed).
 
 The Vulkan kernel (`plugins/render/vk`) runs the GLSL files in `shaders/glsl/` unchanged:
 - **Shaders:** glslang compiles them to SPIR-V at startup. GL binding numbers are per resource kind, Vulkan's are shared, so bindings are moved into ranges (uniform buffers 0+, textures 16+, storage buffers 32+, images 48+; `plugins/common/GlslCompiler.h`).
@@ -293,7 +294,7 @@ The GL, Vulkan and software raster kernels can't use emissive surfaces as lights
 - **Background:** without it, the GL kernel clears to its default sky colour and the path tracer uses black.
 - **Paths:** relative to the scene file. Keys named `//` are ignored, so you can use them as comments.
 
-Sample scenes are in `assets/scenes/`: `cornell.json`, `demo.json` and `furnace.json`.
+Sample scenes are in `assets/scenes/`: `cornell.json`, `demo.json`, `furnace.json`, `sky.json` and `maps.json` (normal and specular maps).
 `assets/textures/uv_checker.png` (8x8 labelled cells, "A1" at the top left) is used on the demo spheres. Apply it to a model to check UV layout and texture filtering.
 
 `cr_viewer` adds a default sun when a scene has no lights, no emissive materials and no background, which is typical for bare model files.

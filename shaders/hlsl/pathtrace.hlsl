@@ -3,7 +3,7 @@
 // cr/Random.h used by `pt` and `cuda`. Keep the three in step: same random numbers, same order of
 // operations. The structs match Dx12PathTracer.cpp.
 
-struct Triangle { float3 n0, n1, n2; float2 uv0, uv1, uv2; float3 geometricNormal; int material; };
+struct Triangle { float3 n0, n1, n2; float2 uv0, uv1, uv2; float3 geometricNormal; int material; float4 t0, t1, t2; };
 struct Edges { float3 v0, edge1, edge2; uint id; };
 struct Material
 {
@@ -14,6 +14,7 @@ struct Material
     int blend;
     float transmission, ior;
     float3 tint;
+    int normalTexture, specularTexture;
 };
 struct Light { int type; float3 color; float intensity; float3 position; float3 direction; float range; int castShadows; };
 struct Image { int width, height; uint offset; };
@@ -291,27 +292,40 @@ float PointAttenuation(float dist, float range)
     return window * window / (dist * dist + 1.0);
 }
 
-float4 Texel(Image image, int ix, int iy)
+float4 Texel(Image image, int ix, int iy, bool srgb)
 {
     // Wrap around, also for negative coordinates.
     ix = ix >= 0 ? ix % image.width : image.width - 1 - (-(ix + 1)) % image.width;
     iy = iy >= 0 ? iy % image.height : image.height - 1 - (-(iy + 1)) % image.height;
     uint p = texels[image.offset + uint(iy) * uint(image.width) + uint(ix)];
+    if (!srgb)
+        return float4(float(p & 255u), float((p >> 8) & 255u), float((p >> 16) & 255u), float(p >> 24)) / 255.0;
     return float4(srgbToLinear[p & 255u], srgbToLinear[(p >> 8) & 255u], srgbToLinear[(p >> 16) & 255u],
                   float(p >> 24) / 255.0);
 }
 
-float4 SampleTexture(int index, float2 uv)
+float4 SampleTexture(int index, float2 uv, bool srgb)
 {
     Image image = images[index];
     precise float x = uv.x * float(image.width) - 0.5, y = uv.y * float(image.height) - 0.5;
     float fx = floor(x), fy = floor(y);
     float tx = x - fx, ty = y - fy;
     int ix = int(fx), iy = int(fy);
-    precise float4 top = Texel(image, ix, iy) * (1.0 - tx) + Texel(image, ix + 1, iy) * tx;
-    precise float4 bottom = Texel(image, ix, iy + 1) * (1.0 - tx) + Texel(image, ix + 1, iy + 1) * tx;
+    precise float4 top = Texel(image, ix, iy, srgb) * (1.0 - tx) + Texel(image, ix + 1, iy, srgb) * tx;
+    precise float4 bottom = Texel(image, ix, iy + 1, srgb) * (1.0 - tx) + Texel(image, ix + 1, iy + 1, srgb) * tx;
     precise float4 result = top * (1.0 - ty) + bottom * ty;
     return result;
+}
+
+// The normal of a normal map around the vertex normal n, in the frame forward.frag builds.
+float3 MapNormal(int map, float2 uv, float3 n, float4 tangent)
+{
+    float3 t = tangent.xyz - n * dot(n, tangent.xyz);
+    if (dot(t, t) <= 1e-12) return n;
+    t = normalize(t);
+    float3 b = cross(n, t) * tangent.w;
+    float3 tn = SampleTexture(map, uv, false).xyz * 2.0 - 1.0;
+    return normalize(t * tn.x + b * tn.y + n * tn.z);
 }
 
 float3 Eval(Material m, float3 albedo, float3 n, float3 wo, float3 wi)
@@ -340,7 +354,7 @@ float2 HitUv(Triangle tri, Hit hit)
 
 float Alpha(Material mat, float2 uv)
 {
-    if (mat.diffuseTexture >= 0) return mat.opacity * SampleTexture(mat.diffuseTexture, uv).a;
+    if (mat.diffuseTexture >= 0) return mat.opacity * SampleTexture(mat.diffuseTexture, uv, true).a;
     return mat.opacity;
 }
 
@@ -401,10 +415,11 @@ float3 TracePath(Ray ray)
         precise float3 hitPosition = ray.origin + ray.direction * hit.t;
         float w = 1.0 - hit.u - hit.v;
         float2 uv = HitUv(tri, hit);
+        if (mat.specularTexture >= 0) mat.specular *= SampleTexture(mat.specularTexture, uv, false).rgb;
         float3 albedo = mat.diffuse;
         float alpha = mat.opacity;
         if (mat.diffuseTexture >= 0) {
-            float4 texel = SampleTexture(mat.diffuseTexture, uv);
+            float4 texel = SampleTexture(mat.diffuseTexture, uv, true);
             albedo *= texel.rgb;
             alpha *= texel.a;
         }
@@ -425,7 +440,15 @@ float3 TracePath(Ray ray)
         float3 ng = tri.geometricNormal;
         float3 n = normalize(tri.n0 * w + tri.n1 * hit.u + tri.n2 * hit.v);
         if (dot(ng, wo) < 0.0) ng = -ng;
-        if (dot(n, ng) < 0.0) n = -n;
+        bool backFace = dot(n, ng) < 0.0;
+        float3 mapped = n;
+        if (mat.normalTexture >= 0)
+            mapped = MapNormal(mat.normalTexture, uv, n, tri.t0 * w + tri.t1 * hit.u + tri.t2 * hit.v);
+        if (backFace) {
+            n = -n;
+            mapped = -mapped;
+        }
+        if (mat.normalTexture >= 0 && dot(mapped, wo) > 0.0) n = mapped; // else keep the vertex normal
         precise float3 origin = hitPosition + ng * epsilon;
 
         bool glass = false;

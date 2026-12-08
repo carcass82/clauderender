@@ -35,6 +35,8 @@ void PtScene::Build(const Scene& inS)
 		pm.Transmission = m.Transmission;
 		pm.Ior = m.Ior;
 		pm.Tint = m.Diffuse;
+		pm.NormalTexture = m.NormalTexture;
+		pm.SpecularTexture = m.SpecularTexture;
 		HasTranslucent = HasTranslucent || m.Blend;
 		// Energy conservation: diffuse + specular reflectance must not exceed 1.
 		f32 total = PtMaxComponent(pm.Diffuse + pm.Specular);
@@ -78,6 +80,11 @@ void PtScene::Build(const Scene& inS)
 				t.N0 = cr::Normalize(normalMatrix * v[0]->Normal);
 				t.N1 = cr::Normalize(normalMatrix * v[1]->Normal);
 				t.N2 = cr::Normalize(normalMatrix * v[2]->Normal);
+				// Tangents are transformed like forward.vert does it.
+				auto tangent = [&](i32 inK) { return cr::Float4(cr::Float3x3(inst.Transform) * cr::Float3(v[inK]->Tangent), v[inK]->Tangent.w); };
+				t.T0 = tangent(0);
+				t.T1 = tangent(1);
+				t.T2 = tangent(2);
 				t.Uv0 = v[0]->Uv;
 				t.Uv1 = v[1]->Uv;
 				t.Uv2 = v[2]->Uv;

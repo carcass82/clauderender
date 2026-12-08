@@ -16,7 +16,7 @@ namespace
 
 // Structs shared with pathtrace.rgen (scalar block layout: 4-byte aligned, no padding).
 // cr::PtTriangle and cr::BvhTriangle are uploaded as they are.
-static_assert(sizeof(cr::PtTriangle) == 19 * 4 && sizeof(cr::BvhTriangle) == 10 * 4);
+static_assert(sizeof(cr::PtTriangle) == 31 * 4 && sizeof(cr::BvhTriangle) == 10 * 4);
 
 struct GpuMaterial
 {
@@ -27,6 +27,7 @@ struct GpuMaterial
 	i32 Blend;
 	f32 Transmission, Ior;
 	cr::Float3 Tint;
+	i32 NormalTexture, SpecularTexture;
 };
 struct GpuLight
 {
@@ -454,7 +455,9 @@ void VkPathTracer::SetScene(const cr::Scene& inScene)
 		                     m.Blend ? 1 : 0,
 		                     m.Transmission,
 		                     m.Ior,
-		                     m.Tint});
+		                     m.Tint,
+		                     m.NormalTexture,
+		                     m.SpecularTexture});
 	}
 
 	cr::Array<GpuTexture> textures;

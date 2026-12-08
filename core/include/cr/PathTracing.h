@@ -34,6 +34,7 @@ struct PtTriangle
 	cr::Float2 Uv0, Uv1, Uv2;
 	cr::Float3 GeometricNormal;
 	i32 Material = 0;
+	cr::Float4 T0, T1, T2; // world-space vertex tangents, w = handedness (normal maps)
 };
 
 // Material converted for path tracing (linear, energy conserving).
@@ -49,10 +50,12 @@ struct PtMaterial
 	bool Blend = false;      // partly see-through (opacity x texture alpha), else cut-out below 0.5
 	f32 Transmission = 0.0f; // chance of the glass (smooth dielectric) event
 	f32 Ior = 1.5f;
-	cr::Float3 Tint{1.0f}; // glass colour: the unscaled diffuse
+	cr::Float3 Tint{1.0f};    // glass colour: the unscaled diffuse
+	i32 NormalTexture = -1;   // tangent space, linear
+	i32 SpecularTexture = -1; // multiplies Specular, linear
 };
 
-// RGBA8 sRGB texels, rows as in cr::Image.
+// RGBA8 texels, rows as in cr::Image.
 struct PtTexture
 {
 	i32 Width = 0, Height = 0;
@@ -128,8 +131,9 @@ CR_HD inline f32 PtPointAttenuation(f32 inDist, f32 inRange)
 	return window * window / (inDist * inDist + 1.0f);
 }
 
-// Bilinear filtering with repeat wrapping, colour converted from sRGB, alpha linear.
-CR_HD inline cr::Float4 PtSampleTexture(const PtSceneView& inScene, const PtTexture& inImage, cr::Float2 inUv)
+// Bilinear filtering with repeat wrapping. inSrgb: colour converted from sRGB (colour maps), not for data maps
+// (normal, specular). Alpha is always linear.
+CR_HD inline cr::Float4 PtSampleTexture(const PtSceneView& inScene, const PtTexture& inImage, cr::Float2 inUv, bool inSrgb = true)
 {
 	f32 x = inUv.x * inImage.Width - 0.5f, y = inUv.y * inImage.Height - 0.5f;
 	f32 fx = cr::Floor(x), fy = cr::Floor(y);
@@ -139,10 +143,29 @@ CR_HD inline cr::Float4 PtSampleTexture(const PtSceneView& inScene, const PtText
 		inIx = ((inIx % inImage.Width) + inImage.Width) % inImage.Width;
 		inIy = ((inIy % inImage.Height) + inImage.Height) % inImage.Height;
 		const u8* p = &inImage.Rgba[(usize(inIy) * inImage.Width + inIx) * 4];
+		if (!inSrgb)
+		{
+			return cr::Float4(p[0] / 255.0f, p[1] / 255.0f, p[2] / 255.0f, p[3] / 255.0f);
+		}
 		return cr::Float4(inScene.SrgbToLinear[p[0]], inScene.SrgbToLinear[p[1]], inScene.SrgbToLinear[p[2]], p[3] / 255.0f);
 	};
 	i32 ix = i32(fx), iy = i32(fy);
 	return cr::Mix(cr::Mix(texel(ix, iy), texel(ix + 1, iy), tx), cr::Mix(texel(ix, iy + 1), texel(ix + 1, iy + 1), tx), ty);
+}
+
+// The normal of a normal map around the vertex normal inN, in the frame forward.frag builds.
+CR_HD inline cr::Float3 PtMapNormal(
+	const PtSceneView& inScene, const PtTexture& inMap, cr::Float2 inUv, const cr::Float3& inN, const cr::Float4& inTangent)
+{
+	cr::Float3 t = cr::Float3(inTangent) - inN * cr::Dot(inN, cr::Float3(inTangent));
+	if (cr::Dot(t, t) <= 1e-12f)
+	{
+		return inN;
+	}
+	t = cr::Normalize(t);
+	const cr::Float3 b = cr::Cross(inN, t) * inTangent.w;
+	const cr::Float3 tn = cr::Float3(PtSampleTexture(inScene, inMap, inUv, false)) * 2.0f - 1.0f;
+	return cr::Normalize(t * tn.x + b * tn.y + inN * tn.z);
 }
 
 // BRDF value: Lambert + normalized modified Phong, f = kd/pi + ks (n+2)/(2pi) cos^n(R, wi).
@@ -269,10 +292,14 @@ CR_HD inline cr::Float3 PtTracePath(const PtSceneView& inScene, Ray inRay, Pcg32
 		}
 
 		const PtTriangle& tri = inScene.Triangles[hit.Triangle];
-		const PtMaterial& mat = inScene.Materials[tri.Material];
+		PtMaterial mat = inScene.Materials[tri.Material]; // a copy: the specular map changes it
 		cr::Float3 position = inRay.Origin + inRay.Direction * hit.T;
 		f32 w = 1.0f - hit.U - hit.V;
 		cr::Float2 uv = tri.Uv0 * w + tri.Uv1 * hit.U + tri.Uv2 * hit.V;
+		if (mat.SpecularTexture >= 0)
+		{
+			mat.Specular *= cr::Float3(PtSampleTexture(inScene, inScene.Textures[mat.SpecularTexture], uv, false));
+		}
 		cr::Float3 albedo = mat.Diffuse;
 		f32 alpha = mat.Opacity;
 		if (mat.DiffuseTexture >= 0)
@@ -301,9 +328,21 @@ CR_HD inline cr::Float3 PtTracePath(const PtSceneView& inScene, Ray inRay, Pcg32
 		{
 			ng = -ng;
 		}
-		if (cr::Dot(n, ng) < 0.0f)
+		const bool backFace = cr::Dot(n, ng) < 0.0f;
+		cr::Float3 mapped = n;
+		if (mat.NormalTexture >= 0)
+		{
+			const cr::Float4 tangent = tri.T0 * w + tri.T1 * hit.U + tri.T2 * hit.V;
+			mapped = PtMapNormal(inScene, inScene.Textures[mat.NormalTexture], uv, n, tangent);
+		}
+		if (backFace)
 		{
 			n = -n;
+			mapped = -mapped;
+		}
+		if (mat.NormalTexture >= 0 && cr::Dot(mapped, wo) > 0.0f) // else keep the vertex normal: it faces the viewer
+		{
+			n = mapped;
 		}
 		cr::Float3 origin = position + ng * inScene.Epsilon;
 
