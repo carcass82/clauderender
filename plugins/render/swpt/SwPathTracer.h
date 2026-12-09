@@ -22,6 +22,7 @@ public:
 	void SetScene(const cr::Scene& inScene) override;
 	void Render(const cr::Camera& inCamera) override;
 	cr::String Status() const override;
+	bool ReadRadiance(cr::Array<f32>& outRgb, i32& outWidth, i32& outHeight) override;
 
 private:
 	static constexpr i32 kTILE_SIZE = 16;

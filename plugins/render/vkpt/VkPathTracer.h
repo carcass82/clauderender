@@ -50,6 +50,7 @@ public:
 	void SetScene(const cr::Scene& inScene) override;
 	void Render(const cr::Camera& inCamera) override;
 	cr::String Status() const override;
+	bool ReadRadiance(cr::Array<f32>& outRgb, i32& outWidth, i32& outHeight) override;
 
 private:
 	// Storage buffers, in shader binding order (binding 0 is the acceleration structure).
@@ -105,6 +106,7 @@ private:
 	cr::PtScene Scene;
 	cr::StaticArray<VkPtBuffer, kSLOT_COUNT> Buffers;
 	VkPtBuffer Readback;
+	VkPtBuffer AccumReadback; // the accumulation buffer for ReadRadiance(), created on first use
 	VkPtAccel Blas, Tlas;
 	bool SceneReady = false;
 

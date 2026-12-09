@@ -221,6 +221,21 @@ void Application::SaveScreenshot(const cr::String& inPath)
 	}
 }
 
+void Application::SaveHdrScreenshot(const cr::String& inPath)
+{
+	cr::Array<f32> rgb;
+	i32 width = 0, height = 0;
+	if (!OnReadRadiance(rgb, width, height))
+	{
+		LogError("--screenshot-hdr: this renderer has no linear radiance (path tracers only, not with a debug view)");
+		return;
+	}
+	if (SavePfm(inPath, rgb, width, height))
+	{
+		LogInfo("HDR screenshot saved to '{}'", inPath);
+	}
+}
+
 i32 Application::Run(i32 inArgc, char** inArgv)
 {
 	ParsedArgs = CommandLine(inArgc, inArgv);
@@ -246,7 +261,9 @@ i32 Application::Run(i32 inArgc, char** inArgv)
 		          "  --debug              debug graphics context / Vulkan validation\n"
 		          "  --frames <n>         quit after n frames\n"
 		          "  --screenshot <file>  with --frames: save the last frame as PNG\n"
-		          "  --list-plugins       list available window and render plugins, then exit\n"
+		          "  --screenshot-hdr <file>  with --frames: save the linear radiance (before exposure, tone map and gamma) as PFM;\n"
+		          "                       path tracers only\n"
+		          "  --list-plugins      list available window and render plugins, then exit\n"
 		          "  --help               show this help, then exit\n",
 		          inArgc > 0 ? inArgv[0] : "cr_viewer",
 		          WindowDesc{}.Width,
@@ -282,6 +299,7 @@ i32 Application::Run(i32 inArgc, char** inArgv)
 
 	const i32 maxFrames = ParsedArgs.GetInt("frames", 0);
 	const cr::String screenshot = ParsedArgs.Get("screenshot");
+	const cr::String screenshotHdr = ParsedArgs.Get("screenshot-hdr");
 	cr::Int2 size = WindowPlugin->GetFramebufferSize();
 	OnResize(size.x, size.y);
 
@@ -348,6 +366,10 @@ i32 Application::Run(i32 inArgc, char** inArgv)
 		if (lastFrame && !screenshot.empty())
 		{
 			SaveScreenshot(screenshot);
+		}
+		if (lastFrame && !screenshotHdr.empty())
+		{
+			SaveHdrScreenshot(screenshotHdr);
 		}
 		DevicePlugin->EndFrame();
 		if (lastFrame)

@@ -638,6 +638,47 @@ void Dx12PathTracer::Render(const cr::Camera& inCamera)
 	TotalMs += cr::ElapsedMs(start);
 }
 
+bool Dx12PathTracer::ReadRadiance(cr::Array<f32>& outRgb, i32& outWidth, i32& outHeight)
+{
+	if (SampleCount == 0 || View.DebugMode != 0 || !Accum) // a debug view holds a value, not a sum
+	{
+		return false;
+	}
+	const usize pixelCount = usize(View.Width) * View.Height;
+	const UINT64 bytes = pixelCount * sizeof(cr::Float3);
+	ComPtr<ID3D12Resource> staging;
+	if (!CreateBuffer(staging, bytes, Heap::eREADBACK)
+	    || !Submit(
+			[&](ID3D12GraphicsCommandList4* inCommands)
+			{
+				D3D12_RESOURCE_BARRIER toCopy = Transition(Accum.Get(), D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_COPY_SOURCE);
+				inCommands->ResourceBarrier(1, &toCopy);
+				inCommands->CopyBufferRegion(staging.Get(), 0, Accum.Get(), 0, bytes);
+				D3D12_RESOURCE_BARRIER toUav = Transition(Accum.Get(), D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+				inCommands->ResourceBarrier(1, &toUav);
+			}))
+	{
+		return false;
+	}
+	const D3D12_RANGE range{0, bytes};
+	void* mapped = nullptr;
+	if (!Check(staging->Map(0, &range, &mapped), "Map"))
+	{
+		return false;
+	}
+	outWidth = View.Width;
+	outHeight = View.Height;
+	outRgb.resize(pixelCount * 3);
+	const f32 scale = 1.0f / f32(SampleCount);
+	const auto* sums = static_cast<const f32*>(mapped);
+	for (usize i = 0; i < pixelCount * 3; ++i)
+	{
+		outRgb[i] = sums[i] * scale;
+	}
+	staging->Unmap(0, nullptr);
+	return true;
+}
+
 cr::String Dx12PathTracer::Status() const
 {
 	if (SampleCount == 0)

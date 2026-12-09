@@ -66,6 +66,8 @@ protected:
 	virtual void OnSceneChanged() {}
 	// Appended to the window title after the fps counter.
 	virtual cr::String OnStatus() { return {}; }
+	// Linear radiance of the last frame for --screenshot-hdr: see IRenderer::ReadRadiance(). Apps that own a renderer override it.
+	virtual bool OnReadRadiance(cr::Array<f32>& /*outRgb*/, i32& /*outWidth*/, i32& /*outHeight*/) { return false; }
 
 	IWindow& Window() { return *WindowPlugin; }
 	IRenderDevice& Device() { return *DevicePlugin; }
@@ -95,6 +97,7 @@ private:
 	bool Startup();
 	void Shutdown();
 	void SaveScreenshot(const cr::String& inPath);
+	void SaveHdrScreenshot(const cr::String& inPath);
 	void ScanScenes();
 	void ApplyPendingScene();
 

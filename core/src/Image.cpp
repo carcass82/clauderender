@@ -64,4 +64,32 @@ bool Image::SavePng(const cr::String& inPath) const
 	return true;
 }
 
+bool SavePfm(const cr::String& inPath, const cr::Array<f32>& inRgb, i32 inWidth, i32 inHeight)
+{
+	if (inWidth <= 0 || inHeight <= 0 || inRgb.size() != usize(inWidth) * inHeight * 3)
+	{
+		LogError("Failed to write PFM '{}': bad image size", inPath);
+		return false;
+	}
+	FILE* file = fopen(inPath.c_str(), "wb");
+	if (!file)
+	{
+		LogError("Failed to write PFM '{}'", inPath);
+		return false;
+	}
+	fprintf(file, "PF\n%d %d\n-1.0\n", inWidth, inHeight); // negative scale: little endian
+	const usize rowFloats = usize(inWidth) * 3;
+	bool ok = true;
+	for (i32 y = inHeight - 1; y >= 0 && ok; --y)
+	{
+		ok = fwrite(inRgb.data() + usize(y) * rowFloats, sizeof(f32), rowFloats, file) == rowFloats;
+	}
+	ok = (fclose(file) == 0) && ok;
+	if (!ok)
+	{
+		LogError("Failed to write PFM '{}'", inPath);
+	}
+	return ok;
+}
+
 } // namespace cr

@@ -149,6 +149,31 @@ void CudaPathTracer::Render(const cr::Camera& inCamera)
 	TotalMs += ms;
 }
 
+bool CudaPathTracer::ReadRadiance(cr::Array<f32>& outRgb, i32& outWidth, i32& outHeight)
+{
+	const usize pixelCount = Accum.Count();
+	if (SampleCount == 0 || View.DebugMode != 0 || pixelCount == 0) // a debug view holds a value, not a sum
+	{
+		return false;
+	}
+	cr::Array<cr::Float3> sums(pixelCount);
+	if (!CUDA_CHECK(cudaMemcpy(sums.data(), Accum.Data(), pixelCount * sizeof(cr::Float3), cudaMemcpyDeviceToHost)))
+	{
+		return false;
+	}
+	outWidth = View.Width;
+	outHeight = View.Height;
+	outRgb.resize(pixelCount * 3);
+	const f32 scale = 1.0f / f32(SampleCount);
+	for (usize i = 0; i < pixelCount; ++i)
+	{
+		outRgb[i * 3 + 0] = sums[i].x * scale;
+		outRgb[i * 3 + 1] = sums[i].y * scale;
+		outRgb[i * 3 + 2] = sums[i].z * scale;
+	}
+	return true;
+}
+
 cr::String CudaPathTracer::Status() const
 {
 	if (SampleCount == 0)

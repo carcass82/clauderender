@@ -125,6 +125,11 @@ protected:
 
 	cr::String OnStatus() override { return Renderer->Status(); }
 
+	bool OnReadRadiance(cr::Array<f32>& outRgb, i32& outWidth, i32& outHeight) override
+	{
+		return Renderer->ReadRadiance(outRgb, outWidth, outHeight);
+	}
+
 	void OnShutdown() override { Renderer.reset(); } // before the device goes away
 
 private:

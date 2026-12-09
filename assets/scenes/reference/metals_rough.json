@@ -1,0 +1,78 @@
+{
+    "//": "Rough GGX conductor, informative: gold spheres of roughness 0.3, 0.5, 0.8 and 1. Ours compensates the energy a single scattering GGX loses (Filament's multiple scattering term, cr/Brdf.h) and uses the height correlated Smith term; Mitsuba's roughconductor is single scattering with the separable Smith term, so it is darker, more so as roughness grows (white furnace metal sphere: 0.99 at 0.5 and 0.56 at 0.8 against 1.0 here).",
+    "camera": {
+        "position": [0, 1.2, 4.2],
+        "target": [0, 0.45, 0],
+        "fov": 40
+    },
+    "background": [0.5, 0.55, 0.65],
+    "materials": {
+        "ground": {
+            "baseColor": [0.5, 0.5, 0.5],
+            "reflectance": 0
+        },
+        "g1": {
+            "baseColor": [1, 0.71, 0.29],
+            "metallic": 1,
+            "roughness": 0.3
+        },
+        "g3": {
+            "baseColor": [1, 0.71, 0.29],
+            "metallic": 1,
+            "roughness": 0.5
+        },
+        "g5": {
+            "baseColor": [1, 0.71, 0.29],
+            "metallic": 1,
+            "roughness": 0.8
+        },
+        "g8": {
+            "baseColor": [1, 0.71, 0.29],
+            "metallic": 1,
+            "roughness": 1.0
+        },
+        "lamp": {
+            "baseColor": [0, 0, 0],
+            "reflectance": 0,
+            "emissive": [20, 20, 20]
+        }
+    },
+    "objects": [
+        {
+            "shape": "plane",
+            "size": 12,
+            "material": "ground"
+        },
+        {
+            "shape": "sphere",
+            "material": "g1",
+            "translate": [-1.5, 0.45, 0],
+            "scale": 0.9
+        },
+        {
+            "shape": "sphere",
+            "material": "g3",
+            "translate": [-0.5, 0.45, 0],
+            "scale": 0.9
+        },
+        {
+            "shape": "sphere",
+            "material": "g5",
+            "translate": [0.5, 0.45, 0],
+            "scale": 0.9
+        },
+        {
+            "shape": "sphere",
+            "material": "g8",
+            "translate": [1.5, 0.45, 0],
+            "scale": 0.9
+        },
+        {
+            "shape": "quad",
+            "size": [2, 2],
+            "material": "lamp",
+            "translate": [0, 3, 1.5],
+            "rotate": [90, 0, 0]
+        }
+    ]
+}

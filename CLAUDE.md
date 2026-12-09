@@ -19,6 +19,7 @@ ctest --test-dir build --output-on-failure
 - Configurations: `Debug`, `Development` (optimized + debug info, replaces `RelWithDebInfo`), `Release`.
 - Single test: `ctest --test-dir build -R <name>`. Tests: `spirv_interpreter` (`cr_spirv_test`, in `plugins/render/sw`), the image and `brdf` tests in `core/tests`, `hlsl_translation` (Windows) and `wrapper_containment` (`cmake/CheckWrappers.cmake`: wrappers and short number types).
 - Pass `--noui` when comparing screenshots across kernels or commits: the UI panel is captured otherwise.
+- `--screenshot-hdr out.pfm` (swpt, cudapt) writes linear radiance; `tools/reference/run.py` compares it with Mitsuba 3 (needs its own venv, see README "Reference comparison"). Run it after changing the BRDF, sampling or light code of the path tracers: `metals_rough` differs by design (energy compensation), the other scenes must stay `ok`.
 - Run: `cr_viewer --scene assets/scenes/cornell.json --render <gl|vk|sw|dx11|dx12|swpt|cudapt|vkpt|dx12pt> [--window sdl3|glfw] [--frames N --screenshot out.png]`. `--list-plugins` and `--help` list options.
 - Plugins are toggled with `CR_BUILD_*` CMake options (autodetected from installed libs); the configure step prints which are enabled. Use `-DCR_BUILD_RENDER_CUDAPT=OFF` without a CUDA toolkit.
 - Style: see "Coding style" below. `.clang-format` (layout) and `.clang-tidy` (naming) are checked in; format new code with clang-format, and check naming with `clang-tidy -p <build dir> <file>` (the build writes `compile_commands.json`).

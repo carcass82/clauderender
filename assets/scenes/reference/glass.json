@@ -1,0 +1,99 @@
+{
+    "//": "Dielectric check: glass spheres of roughness 0, 0.1 and 0.3 in front of coloured cubes, constant sky plus one emissive quad. Both renderers use single scattering GGX transmission.",
+    "camera": {
+        "position": [0, 1.2, 4.2],
+        "target": [0, 0.45, 0],
+        "fov": 40
+    },
+    "background": [0.6, 0.65, 0.75],
+    "materials": {
+        "ground": {
+            "baseColor": [0.5, 0.5, 0.5],
+            "reflectance": 0
+        },
+        "red": {
+            "baseColor": [0.8, 0.1, 0.1],
+            "reflectance": 0
+        },
+        "green": {
+            "baseColor": [0.1, 0.7, 0.2],
+            "reflectance": 0
+        },
+        "blue": {
+            "baseColor": [0.15, 0.25, 0.8],
+            "reflectance": 0
+        },
+        "g0": {
+            "baseColor": [1, 1, 1],
+            "transmission": 1,
+            "ior": 1.5
+        },
+        "g1": {
+            "baseColor": [1, 1, 1],
+            "transmission": 1,
+            "ior": 1.5,
+            "roughness": 0.1
+        },
+        "g3": {
+            "baseColor": [1, 1, 1],
+            "transmission": 1,
+            "ior": 1.5,
+            "roughness": 0.3
+        },
+        "lamp": {
+            "baseColor": [0, 0, 0],
+            "reflectance": 0,
+            "emissive": [20, 20, 20]
+        }
+    },
+    "objects": [
+        {
+            "shape": "plane",
+            "size": 12,
+            "material": "ground"
+        },
+        {
+            "shape": "cube",
+            "material": "red",
+            "translate": [-1.2, 0.4, -1.2],
+            "scale": 0.8
+        },
+        {
+            "shape": "cube",
+            "material": "green",
+            "translate": [0, 0.4, -1.2],
+            "scale": 0.8
+        },
+        {
+            "shape": "cube",
+            "material": "blue",
+            "translate": [1.2, 0.4, -1.2],
+            "scale": 0.8
+        },
+        {
+            "shape": "sphere",
+            "material": "g0",
+            "translate": [-1.2, 0.5, 0],
+            "scale": 1
+        },
+        {
+            "shape": "sphere",
+            "material": "g1",
+            "translate": [0, 0.5, 0],
+            "scale": 1
+        },
+        {
+            "shape": "sphere",
+            "material": "g3",
+            "translate": [1.2, 0.5, 0],
+            "scale": 1
+        },
+        {
+            "shape": "quad",
+            "size": [2, 2],
+            "material": "lamp",
+            "translate": [0, 3, 1.5],
+            "rotate": [90, 0, 0]
+        }
+    ]
+}

@@ -23,4 +23,7 @@ struct CR_API Image
 	bool SavePng(const cr::String& inPath) const;
 };
 
+// Writes linear float RGB (3 floats per pixel, top row first) as a PFM file (rows are stored bottom-up in the file).
+CR_API bool SavePfm(const cr::String& inPath, const cr::Array<f32>& inRgb, i32 inWidth, i32 inHeight);
+
 } // namespace cr

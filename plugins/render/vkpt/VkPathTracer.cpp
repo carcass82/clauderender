@@ -95,6 +95,7 @@ VkPathTracer::~VkPathTracer()
 		DestroyBuffer(buffer);
 	}
 	DestroyBuffer(Readback);
+	DestroyBuffer(AccumReadback);
 	DestroyBuffer(ShaderTable);
 	vkDestroyDescriptorPool(device, DescriptorPool, nullptr);
 	vkDestroyPipeline(device, Pipeline, nullptr);
@@ -658,6 +659,45 @@ void VkPathTracer::Render(const cr::Camera& inCamera)
 	++SampleCount;
 
 	TotalMs += cr::ElapsedMs(start);
+}
+
+bool VkPathTracer::ReadRadiance(cr::Array<f32>& outRgb, i32& outWidth, i32& outHeight)
+{
+	if (SampleCount == 0 || View.DebugMode != 0 || !Buffers[kACCUM].Buffer) // a debug view holds a value, not a sum
+	{
+		return false;
+	}
+	const usize pixelCount = usize(View.Width) * View.Height;
+	const VkDeviceSize bytes = pixelCount * sizeof(cr::Float3);
+	if (!AccumReadback.Buffer || AccumReadback.Size < bytes)
+	{
+		DestroyBuffer(AccumReadback);
+		if (!CreateBuffer(AccumReadback, bytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT, Memory::eREADBACK))
+		{
+			return false;
+		}
+	}
+	const bool ok = Submit(
+		[&](VkCommandBuffer inCommands)
+		{
+			const VkBufferCopy copy{0, 0, bytes};
+			vkCmdCopyBuffer(inCommands, Buffers[kACCUM].Buffer, AccumReadback.Buffer, 1, &copy);
+			FullBarrier(inCommands);
+		});
+	if (!ok || !VK_CHECK(vmaInvalidateAllocation(Context.Allocator, AccumReadback.Allocation, 0, VK_WHOLE_SIZE)))
+	{
+		return false;
+	}
+	outWidth = View.Width;
+	outHeight = View.Height;
+	outRgb.resize(pixelCount * 3);
+	const f32 scale = 1.0f / f32(SampleCount);
+	const auto* sums = static_cast<const f32*>(AccumReadback.Mapped);
+	for (usize i = 0; i < pixelCount * 3; ++i)
+	{
+		outRgb[i] = sums[i] * scale;
+	}
+	return true;
 }
 
 cr::String VkPathTracer::Status() const

@@ -1,0 +1,109 @@
+{
+    "//": "Cornell box for the reference comparison: the scene of assets/scenes/cornell.json without its point light and ambient term (the raster kernels' helpers), so only the emissive ceiling quad lights it.",
+    "camera": {
+        "position": [0, 1, 3.9],
+        "target": [0, 1, 0],
+        "fov": 40
+    },
+    "background": [0, 0, 0],
+    "ambient": [0, 0, 0],
+    "materials": {
+        "white": {
+            "baseColor": [0.73, 0.73, 0.73],
+            "reflectance": 0
+        },
+        "red": {
+            "baseColor": [0.65, 0.05, 0.05],
+            "reflectance": 0
+        },
+        "green": {
+            "baseColor": [0.12, 0.45, 0.15],
+            "reflectance": 0
+        },
+        "light": {
+            "baseColor": [0.78, 0.78, 0.78],
+            "reflectance": 0,
+            "emissive": [17, 12, 4]
+        },
+        "glass": {
+            "baseColor": [1, 1, 1],
+            "transmission": 1,
+            "ior": 1.5
+        },
+        "gold": {
+            "baseColor": [1, 0.71, 0.29],
+            "reflectance": 0,
+            "roughness": 0.1,
+            "metallic": 1
+        }
+    },
+    "objects": [
+        {
+            "shape": "quad",
+            "size": [2, 2],
+            "material": "white",
+            "translate": [0, 0, 0],
+            "rotate": [-90, 0, 0]
+        },
+        {
+            "shape": "quad",
+            "size": [2, 2],
+            "material": "white",
+            "translate": [0, 2, 0],
+            "rotate": [90, 0, 0]
+        },
+        {
+            "shape": "quad",
+            "size": [2, 2],
+            "material": "white",
+            "translate": [0, 1, -1]
+        },
+        {
+            "shape": "quad",
+            "size": [2, 2],
+            "material": "red",
+            "translate": [-1, 1, 0],
+            "rotate": [0, 90, 0]
+        },
+        {
+            "shape": "quad",
+            "size": [2, 2],
+            "material": "green",
+            "translate": [1, 1, 0],
+            "rotate": [0, -90, 0]
+        },
+        {
+            "shape": "quad",
+            "size": [0.47, 0.38],
+            "material": "light",
+            "translate": [0, 1.998, 0],
+            "rotate": [90, 0, 0]
+        },
+        {
+            "shape": "cube",
+            "material": "white",
+            "translate": [0.33, 0.3, 0.38],
+            "rotate": [0, -17, 0],
+            "scale": [0.6, 0.6, 0.6]
+        },
+        {
+            "shape": "cube",
+            "material": "white",
+            "translate": [-0.34, 0.6, -0.3],
+            "rotate": [0, 18, 0],
+            "scale": [0.6, 1.2, 0.6]
+        },
+        {
+            "shape": "sphere",
+            "material": "glass",
+            "translate": [0.33, 0.85, 0.38],
+            "scale": 0.5
+        },
+        {
+            "shape": "sphere",
+            "material": "gold",
+            "translate": [-0.34, 1.45, -0.3],
+            "scale": 0.5
+        }
+    ]
+}

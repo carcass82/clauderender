@@ -1,0 +1,36 @@
+{
+    "//": "Normal map check: the tangent space normal map bumps_normal.png (uvScale 4) on a Lambert ground, with a constant sky and one emissive quad. Checks the handedness of the tangent frame (the converter inverts the green channel for Mitsuba, whose frame comes from a differently oriented dpdv).",
+    "camera": {
+        "position": [0, 1.6, 4.2],
+        "target": [0, 0.7, 0],
+        "fov": 45
+    },
+    "background": [0.5, 0.55, 0.65],
+    "materials": {
+        "ground": {
+            "baseColor": [0.6, 0.6, 0.6],
+            "reflectance": 0,
+            "normalTexture": "../../textures/bumps_normal.png"
+        },
+        "lamp": {
+            "baseColor": [0, 0, 0],
+            "reflectance": 0,
+            "emissive": [20, 20, 20]
+        }
+    },
+    "objects": [
+        {
+            "shape": "plane",
+            "size": 10,
+            "uvScale": 4,
+            "material": "ground"
+        },
+        {
+            "shape": "quad",
+            "size": [2, 2],
+            "material": "lamp",
+            "translate": [0, 3, 1.5],
+            "rotate": [90, 0, 0]
+        }
+    ]
+}

@@ -1,0 +1,66 @@
+{
+    "//": "Convention test: asymmetric content, all surfaces pure Lambert (reflectance 0), constant sky plus one emissive quad. Any flip, mirror, offset or wrong transform order shows up against Mitsuba.",
+    "camera": {
+        "position": [2, 1.5, 4],
+        "target": [0, 0.5, 0],
+        "fov": 45
+    },
+    "background": [0.6, 0.7, 0.9],
+    "materials": {
+        "ground": {
+            "baseColor": [0.5, 0.5, 0.5],
+            "reflectance": 0
+        },
+        "red": {
+            "baseColor": [0.8, 0.1, 0.1],
+            "reflectance": 0
+        },
+        "green": {
+            "baseColor": [0.1, 0.7, 0.2],
+            "reflectance": 0
+        },
+        "blue": {
+            "baseColor": [0.15, 0.25, 0.8],
+            "reflectance": 0
+        },
+        "lamp": {
+            "baseColor": [0, 0, 0],
+            "reflectance": 0,
+            "emissive": [12, 10, 8]
+        }
+    },
+    "objects": [
+        {
+            "shape": "plane",
+            "size": 8,
+            "material": "ground"
+        },
+        {
+            "shape": "cube",
+            "material": "red",
+            "translate": [-0.8, 0.25, 0.3],
+            "rotate": [0, 20, 0],
+            "scale": 0.5
+        },
+        {
+            "shape": "cube",
+            "material": "green",
+            "translate": [0.7, 0.5, -0.4],
+            "rotate": [0, -30, 0],
+            "scale": [0.4, 1, 0.4]
+        },
+        {
+            "shape": "sphere",
+            "material": "blue",
+            "translate": [0, 0.3, 1],
+            "scale": 0.6
+        },
+        {
+            "shape": "quad",
+            "size": [1, 1],
+            "material": "lamp",
+            "translate": [-1.2, 2.2, 1],
+            "rotate": [70, 0, 0]
+        }
+    ]
+}

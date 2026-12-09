@@ -70,6 +70,25 @@ void SwPathTracer::Render(const cr::Camera& inCamera)
 	TotalMs += ms;
 }
 
+bool SwPathTracer::ReadRadiance(cr::Array<f32>& outRgb, i32& outWidth, i32& outHeight)
+{
+	if (SampleCount == 0 || View.DebugMode != 0) // a debug view holds a value, not a sum
+	{
+		return false;
+	}
+	outWidth = View.Width;
+	outHeight = View.Height;
+	outRgb.resize(Accum.size() * 3);
+	const f32 scale = 1.0f / f32(SampleCount);
+	for (usize i = 0; i < Accum.size(); ++i)
+	{
+		outRgb[i * 3 + 0] = Accum[i].x * scale;
+		outRgb[i * 3 + 1] = Accum[i].y * scale;
+		outRgb[i * 3 + 2] = Accum[i].z * scale;
+	}
+	return true;
+}
+
 cr::String SwPathTracer::Status() const
 {
 	if (SampleCount == 0)

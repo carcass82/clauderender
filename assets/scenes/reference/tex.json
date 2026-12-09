@@ -1,0 +1,53 @@
+{
+    "//": "Texture check on Lambert surfaces: the labelled uv_checker on two quads (one rotated, one stretched), a constant sky and one emissive quad. Checks texture orientation (A1 at the top left), sRGB decoding and uv layout. Sphere and cube UVs are laid out differently by the two renderers, so they are left out.",
+    "camera": {
+        "position": [0, 1.6, 4.2],
+        "target": [0, 0.7, 0],
+        "fov": 45
+    },
+    "background": [0.5, 0.55, 0.65],
+    "materials": {
+        "ground": {
+            "baseColor": [0.6, 0.6, 0.6],
+            "reflectance": 0
+        },
+        "checker": {
+            "baseColorTexture": "../../textures/uv_checker.png",
+            "reflectance": 0
+        },
+        "lamp": {
+            "baseColor": [0, 0, 0],
+            "reflectance": 0,
+            "emissive": [20, 20, 20]
+        }
+    },
+    "objects": [
+        {
+            "shape": "plane",
+            "size": 10,
+            "uvScale": 4,
+            "material": "ground"
+        },
+        {
+            "shape": "quad",
+            "size": [1.4, 1.4],
+            "material": "checker",
+            "translate": [-1.1, 0.8, 0],
+            "rotate": [0, 25, 0]
+        },
+        {
+            "shape": "quad",
+            "size": [1.8, 1.0],
+            "material": "checker",
+            "translate": [1.1, 0.6, -0.3],
+            "rotate": [0, -15, 0]
+        },
+        {
+            "shape": "quad",
+            "size": [2, 2],
+            "material": "lamp",
+            "translate": [0, 3, 1.5],
+            "rotate": [90, 0, 0]
+        }
+    ]
+}

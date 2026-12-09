@@ -28,11 +28,11 @@
         "m3r3": { "baseColor": [0.95, 0.93, 0.88], "transmission": 1, "ior": 1.5, "metallic": 0, "roughness": 0.5 },
         "m3r4": { "baseColor": [0.95, 0.93, 0.88], "transmission": 1, "ior": 1.5, "metallic": 0, "roughness": 0.65 },
 		
-        "m4r0": { "baseColor": [0.95, 0.93, 0.88], "transmission": 1, "ior": 1.0, "metallic": 0, "roughness": 0.05 },
+        "m4r0": { "baseColor": [0.95, 0.93, 0.88], "transmission": 1, "ior": 1.05, "metallic": 0, "roughness": 0.05 },
         "m4r1": { "baseColor": [0.95, 0.93, 0.88], "transmission": 1, "ior": 1.25, "metallic": 0, "roughness": 0.05 },
         "m4r2": { "baseColor": [0.95, 0.93, 0.88], "transmission": 1, "ior": 1.5, "metallic": 0, "roughness": 0.05 },
         "m4r3": { "baseColor": [0.95, 0.93, 0.88], "transmission": 1, "ior": 1.75, "metallic": 0, "roughness": 0.05 },
-        "m4r4": { "baseColor": [0.95, 0.93, 0.88], "transmission": 1, "ior": 2.0, "metallic": 0, "roughness": 0.05 }
+        "m4r4": { "baseColor": [0.95, 0.93, 0.88], "transmission": 1, "ior": 1.95, "metallic": 0, "roughness": 0.05 }
     },
     "objects": [
         { "shape": "sphere", "material": "m0r0", "translate": [-1.0, 1.5, 0], "scale": 0.4 },
