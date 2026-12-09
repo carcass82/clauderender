@@ -1,5 +1,6 @@
 {
     "//": "Scene to test materials - ported from Tracy scenes.",
+	"//": "sky HDR from http://www.smartibl.com/store/archive/Helipad_GoldenHour/",
     "camera": { "position": [0, 0.5, 3.5], "target": [0, 0.5, 0], "fov": 45 },
     "environment": "../textures/heliport.hdr",
     "materials": {
@@ -63,8 +64,5 @@
         { "shape": "sphere", "material": "m4r2", "translate": [ 0.0, -0.5, 0], "scale": 0.4 },
         { "shape": "sphere", "material": "m4r3", "translate": [ 0.5, -0.5, 0], "scale": 0.4 },
         { "shape": "sphere", "material": "m4r4", "translate": [ 1.0, -0.5, 0], "scale": 0.4 }
-    ],
-    "lights": [
-        { "type": "directional", "direction": [-0.4, -0.5, -0.75], "color": [1, 0.97, 0.9], "intensity": 2 }
     ]
 }

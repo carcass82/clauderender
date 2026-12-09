@@ -6,8 +6,5 @@
 "environment": "../textures/heliport.hdr",
 "objects": [
     { "model": "../meshes/DamagedHelmet.gltf", "rotate": [0, 180, 0] }
-],
-"lights": [
-    { "type": "point", "position": [2, 5, -1], "color": [1, 1, 1], "intensity": 10, "range": 10 }
 ]
 }
