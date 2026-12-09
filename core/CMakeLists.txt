@@ -95,6 +95,15 @@ target_compile_definitions(crcore
     PRIVATE CR_BUILDING_CORE CR_BUILD_CONFIG="$<CONFIG>")
 set_target_properties(crcore PROPERTIES CXX_VISIBILITY_PRESET hidden)
 cr_set_warnings(crcore)
+# Precompiled wrapper headers: the ones almost every file includes and that rarely change. Keep project
+# headers that are edited often out of this list, or touching one of them rebuilds everything. Only
+# crcore has enough files to pay for one.
+option(CR_PCH "Precompile the wrapper headers (cr/base) in crcore" ON)
+if(CR_PCH)
+    foreach(header Types.h base/Containers.h base/FileSystem.h base/Math.h base/MathTypes.h base/String.h base/Time.h)
+        target_precompile_headers(crcore PRIVATE "<cr/${header}$<ANGLE-R>")
+    endforeach()
+endif()
 
 # DDS / KTX decoder self-test. The decoder is not exported by crcore, so it is compiled in.
 add_executable(cr_image_test tests/ImageTest.cpp src/loaders/CompressedImage.cpp src/Ibl.cpp)

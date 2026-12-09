@@ -32,6 +32,11 @@ if(WIN32)
 endif()
 if(MSVC)
     add_compile_options("$<$<COMPILE_LANGUAGE:C,CXX>:/utf-8>")   # sources are UTF-8
+    # MSBuild compiles the files of a project one at a time without this. Ninja runs them in parallel
+    # itself, and clang-cl does not know the option.
+    if(CMAKE_GENERATOR MATCHES "Visual Studio")
+        add_compile_options("$<$<COMPILE_LANG_AND_ID:C,MSVC>:/MP>" "$<$<COMPILE_LANG_AND_ID:CXX,MSVC>:/MP>")
+    endif()
 endif()
 
 # Everything lands in build/bin, plugins in build/bin/plugins; multi-config generators (Visual Studio,

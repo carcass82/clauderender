@@ -63,6 +63,8 @@ cmake --build build
 
 `Debug` (default), `Development` (optimized with debug info; replaces CMake's `RelWithDebInfo`) and `Release`. The window title shows which one is running.
 
+**Build time.** Ninja compiles files in parallel by itself. With a Visual Studio generator pass `--parallel` to `cmake --build`, so that projects build side by side (the files within a project already do, through `/MP`). `crcore` uses a precompiled header of the wrapper headers (`cr/base`); `-DCR_PCH=OFF` turns it off.
+
 With a single-config generator pick one with `-DCMAKE_BUILD_TYPE=Development`. Multi-config generators (Ninja Multi-Config, Visual Studio) pick it at build time and put the programs in `build/<dir>/bin/<config>/`:
 
 ```sh

@@ -14,7 +14,7 @@ cmake --build build
 ctest --test-dir build --output-on-failure
 ```
 
-- **Correctness check: every change must also compile with clang, on Windows too**, then pass `ctest`. Use a separate directory: `cmake -S . -B build/clang -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++` (Windows: `clang-cl` for both, plus the vcpkg flags). Clang does not replace GCC here: it accepts a member named like its type (`Viewport Viewport;`), which GCC rejects.
+- **Correctness check: every change must also compile with clang, on Windows too**, then pass `ctest`. Use a separate directory: `cmake -S . -B build/clang -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++` (Windows: `clang-cl` for both, plus the vcpkg flags). Add `-DCR_PCH=OFF` there: the precompiled header would hide a missing include. Clang does not replace GCC here: it accepts a member named like its type (`Viewport Viewport;`), which GCC rejects.
 - Outputs go to `build/bin/` (executables) and `build/bin/plugins/` (plugins); multi-config generators use `build/bin/<config>/`. An existing `build/` dir may use such a generator (Ninja Multi-Config, VS solution): then pass `--config` to the build and `-C` to ctest.
 - Configurations: `Debug`, `Development` (optimized + debug info, replaces `RelWithDebInfo`), `Release`.
 - Single test: `ctest --test-dir build -R <name>`. Tests: `spirv_interpreter` (`cr_spirv_test`, in `plugins/render/sw`), the image and `brdf` tests in `core/tests`, `hlsl_translation` (Windows) and `wrapper_containment` (`cmake/CheckWrappers.cmake`: wrappers and short number types).
