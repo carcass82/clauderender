@@ -4,6 +4,7 @@
 #include "cr/Log.h"
 #include "cr/Primitives.h"
 #include "cr/Types.h"
+#include "cr/base/Algorithm.h"
 #include "cr/base/FileSystem.h"
 #include "cr/base/Math.h"
 #include "cr/base/MathTypes.h"
@@ -22,6 +23,95 @@ Application::Application(cr::String inTitle)
 
 Application::~Application() = default;
 
+namespace
+{
+
+cr::String Lower(cr::String inText)
+{
+	for (char& c : inText)
+	{
+		c = char(cr::ToLower(c));
+	}
+	return inText;
+}
+
+// A comparable form of a path: absolute, forward slashes, lower case (Windows file names are case-insensitive).
+cr::String NormalizedPath(const cr::String& inPath)
+{
+	cr::String text = Lower(cr::AbsolutePathString(inPath));
+	for (char& c : text)
+	{
+		c = c == '\\' ? '/' : c;
+	}
+	return text;
+}
+
+} // namespace
+
+// Lists assets/scenes once; CurrentScenePath (empty: demo scene) is selected when it is one of the files.
+void Application::ScanScenes()
+{
+	cr::Array<cr::Path> files;
+	for (const cr::Path& entry : cr::ListDirectory(cr::Path(CR_ASSET_DIR) / "scenes"))
+	{
+		if (Lower(entry.extension().string()) == ".json")
+		{
+			files.push_back(entry);
+		}
+	}
+	cr::Sort(files.begin(), files.end());
+
+	const cr::String current = CurrentScenePath.empty() ? cr::String() : NormalizedPath(CurrentScenePath);
+	SelectedEntry = -1;
+	for (const cr::Path& file : files)
+	{
+		if (!current.empty() && NormalizedPath(file.string()) == current)
+		{
+			SelectedEntry = i32(EntryNames.size());
+		}
+		EntryNames.push_back(file.stem().string());
+		EntryPaths.push_back(file.string());
+	}
+	if (SelectedEntry < 0)
+	{
+		// Not in assets/scenes: a virtual first entry stands for it.
+		EntryNames.insert(EntryNames.begin(), CurrentScenePath.empty() ? "(Built-in Demo)" : "(External Scene)");
+		EntryPaths.insert(EntryPaths.begin(), cr::String());
+		SelectedEntry = 0;
+	}
+}
+
+// Replaces the scene with the entry asked for by RequestScene(); the old one stays if the new one does not load.
+void Application::ApplyPendingScene()
+{
+	const i32 entry = PendingEntry;
+	PendingEntry = -1;
+	if (entry < 0 || entry >= i32(EntryPaths.size()) || entry == SelectedEntry || EntryPaths[usize(entry)].empty())
+	{
+		return;
+	}
+	const cr::String path = EntryPaths[usize(entry)]; // a copy: the list may shrink below
+	LogInfo("Loading scene '{}'", path);
+	Scene fresh; // LoadScene() appends: never load into the current scene
+	if (!LoadScene(path, fresh))
+	{
+		LogError("Scene '{}' not loaded, keeping the current one", path);
+		return;
+	}
+	SceneData = cr::Move(fresh);
+	SelectedEntry = entry;
+	// The virtual entry (always first, no path) stands for a scene that can no longer be reloaded: drop it.
+	if (EntryPaths.front().empty())
+	{
+		EntryNames.erase(EntryNames.begin());
+		EntryPaths.erase(EntryPaths.begin());
+		--SelectedEntry;
+	}
+	CurrentScenePath = path;
+	CurrentSceneName = cr::Path(path).filename().string();
+	OnSceneChanged();
+}
+
 bool Application::Startup()
 {
 	const cr::String renderName = ParsedArgs.Get("render", "gl");
@@ -37,12 +127,16 @@ bool Application::Startup()
 		{
 			return false;
 		}
+		CurrentScenePath = path;
+		CurrentSceneName = cr::Path(path).filename().string();
 	}
 	else
 	{
 		LogInfo("Loading scene: built-in demo scene");
 		SceneData = MakeDemoScene();
+		CurrentSceneName = "demo (built-in)";
 	}
+	ScanScenes();
 
 	// --exposure wins over the scene file.
 	SceneData.Exposure = cr::Max(1e-4f, ParsedArgs.GetFloat("exposure", SceneData.Exposure)); // NaN: 1e-4
@@ -124,7 +218,8 @@ i32 Application::Run(i32 inArgc, char** inArgv)
 		          "  --window <name>      window plugin (default: sdl3)\n"
 		          "  --render <name>      render kernel plugin (default: gl)\n"
 		          "  --scene <file>       .json scene, .obj or .gltf/.glb (default: built-in "
-		          "demo scene)\n"
+		          "demo scene);\n"
+		          "                       wins over the scene selector of the UI\n"
 		          "  --width <n>          window width (default: %d)\n"
 		          "  --height <n>         window height (default: %d)\n"
 		          "  --exposure <f>       radiance multiplier before tone mapping (default: "
@@ -212,6 +307,7 @@ i32 Application::Run(i32 inArgc, char** inArgv)
 			break;
 		}
 
+		ApplyPendingScene(); // outside BeginFrame/EndFrame: the kernels may release the old scene's resources
 		const auto updateStart = cr::Now();
 		OnUpdate(dt);
 		updateSum += cr::ElapsedMs(updateStart);

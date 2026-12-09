@@ -30,8 +30,22 @@ public:
 protected:
 	bool OnInit() override
 	{
+		Renderer = cr::CreateRenderer(Device());
+		if (!Renderer->Init())
+		{
+			return false;
+		}
+		ApplyScene();
+		return true;
+	}
+
+	void OnSceneChanged() override { ApplyScene(); } // SetScene() releases the old scene's resources and restarts accumulation
+
+	// Everything that depends on the scene: also run when the scene is switched at runtime.
+	void ApplyScene()
+	{
 		cr::Scene& scene = GetScene();
-		SceneLabel = "Scene: " + (Args().Has("scene") ? cr::Path(Args().Get("scene")).filename().string() : cr::String("demo (built-in)"));
+		SceneLabel = "Scene: " + SceneName();
 		TriangleLabel = "Triangles: " + GroupDigits(CountTriangles(scene));
 		// Bare model files often carry no lights: add a sun so there is something to see.
 		// Scenes that define a background (an environment light) are left as they are.
@@ -42,11 +56,6 @@ protected:
 		{
 			cr::LogInfo("Scene has no lights: adding a default sun");
 			scene.Lights.push_back(cr::Light{.Intensity = cr::kPI}); // pi: a white surface facing it reads 1
-		}
-		Renderer = cr::CreateRenderer(Device());
-		if (!Renderer->Init())
-		{
-			return false;
 		}
 		Renderer->SetScene(scene);
 
@@ -64,9 +73,9 @@ protected:
 		else if (bounds.IsValid())
 		{
 			Camera.Position = bounds.Center() + cr::Float3(0.0f, radius * 0.3f, radius * 1.2f);
+			Camera.FovY = cr::Camera().FovY; // not the previous scene's
 			Camera.LookAt(bounds.Center());
 		}
-		return true;
 	}
 
 	void OnResize(i32 inWidth, i32 inHeight) override
@@ -94,6 +103,11 @@ protected:
 	{
 		cr::ui::BeginPanel("Controls");
 		DrawStats();
+		i32 entry = SelectedSceneEntry();
+		if (cr::ui::Combo("Scene", entry, SceneEntries()))
+		{
+			RequestScene(entry);
+		}
 		// Every renderer reads these two each frame.
 		cr::ui::SpinBox("Exposure", GetScene().Exposure, 0.1f, 1e-4f);
 		cr::ui::SpinBox("Gamma", GetScene().Gamma, 0.1f, 0.1f);

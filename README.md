@@ -115,7 +115,9 @@ Controls: WASD/QE move, hold right mouse button to look, Shift moves faster, F1 
 
 ## On-screen UI
 
-A panel shows a **Stats** box and spinboxes for exposure and gamma. It works on every kernel and window plugin, and it is part of `--screenshot` images; pass `--noui` for clean renders (e.g. to compare kernels). While the mouse is over the panel, or a field is being typed into, the camera does not react and Esc does not quit.
+A panel shows a **Stats** box, a **Scene** drop-down and spinboxes for exposure and gamma. It works on every kernel and window plugin, and it is part of `--screenshot` images; pass `--noui` for clean renders (e.g. to compare kernels). While the mouse is over the panel, a field is being typed into, or a drop-down is open, the camera does not react and Esc does not quit.
+
+The **Scene** drop-down, just above the exposure and gamma controls, lists every `.json` file of `assets/scenes` (found once, at startup, sorted by name). Picking one unloads the current scene and loads the new one without restarting, on every kernel: raster kernels release and rebuild their meshes, textures, IBL and sky, path tracers rebuild their BVH and acceleration structures and restart accumulation, and the camera goes to the new scene's viewpoint. If the file does not load, the current scene stays. `--scene` decides the first scene (without it, the built-in demo). When `--scene` is a `.json` inside `assets/scenes`, its entry is selected; for any other scene (a `.json` elsewhere, an `.obj`, a `.gltf`) the drop-down shows an extra first entry, `(External Scene)` (`(Built-in Demo)` without `--scene`), and the listed scenes stay selectable; that extra entry disappears as soon as another scene is picked and loaded (it could not be reloaded). The drop-down is part of the UI, so it is absent with `--noui`. Apps add one with `cr::ui::Combo` plus `Application::SceneEntries()`, `SelectedSceneEntry()` and `RequestScene()`, and rebuild what depends on the scene in `OnSceneChanged()`; the switch happens at the start of the next frame, never while rendering.
 
 The Stats box has the scene name, the window and render plugins (name and file), the triangle count (summed over instances) and these timings, averaged over the last half second:
 
@@ -266,7 +268,7 @@ The GL, Vulkan and software raster kernels can't use emissive surfaces as lights
 - **Orientation:** rows are taken as top first, unless a KTX file's `KTXorientation` says otherwise.
 - **glTF:** plain image references work; the `MSFT_texture_dds` and `KHR_texture_basisu` extensions do not.
 
-`--scene` takes a `.json` scene file, an `.obj`, or a `.gltf` / `.glb`. JSON scenes can also include models with `"model": "path"`, which keep their own materials (the `.mtl` of an OBJ, the materials of a glTF) unless the object has a `"material"`. Without `--scene`, a built-in demo scene is used. `Application` loads the scene before `OnInit()`; get it with `GetScene()`.
+`--scene` takes a `.json` scene file, an `.obj`, or a `.gltf` / `.glb`. JSON scenes can also include models with `"model": "path"`, which keep their own materials (the `.mtl` of an OBJ, the materials of a glTF) unless the object has a `"material"`. Without `--scene`, a built-in demo scene is used. `Application` loads the scene before `OnInit()`; get it with `GetScene()`. The UI can replace it at runtime (see On-screen UI): `GetScene()` then returns the new scene and `OnSceneChanged()` is called, so anything built from the scene (renderer scene, camera) must be redone there.
 
 ```json
 {

@@ -168,7 +168,8 @@ InputState UiLayer::AppInput(const InputState& inInput) const
 		input.MouseDelta = cr::Float2(0.0f);
 		input.WheelDelta = 0.0f;
 	}
-	if (io.WantTextInput)
+	// A text field or an open popup (combo box) owns the keyboard: Esc closes the popup instead of quitting.
+	if (io.WantTextInput || ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel))
 	{
 		input.KeyDown.fill(false);
 		input.KeyPressed.fill(false);
@@ -233,6 +234,34 @@ bool SpinBox(const char* inLabel, f32& inoutValue, f32 inStep, f32 inMin)
 	}
 	inoutValue = cr::Max(inMin, value); // NaN: inMin
 	return true;
+}
+
+bool Combo(const char* inLabel, i32& inoutIndex, const cr::Array<cr::String>& inItems)
+{
+	const i32 count = i32(inItems.size());
+	const char* preview = inoutIndex >= 0 && inoutIndex < count ? inItems[usize(inoutIndex)].c_str() : "";
+	bool changed = false;
+	ImGui::SetNextItemWidth(220.0f);
+	if (ImGui::BeginCombo(inLabel, preview))
+	{
+		for (i32 i = 0; i < count; ++i)
+		{
+			ImGui::PushID(i);
+			const bool selected = i == inoutIndex;
+			if (ImGui::Selectable(inItems[usize(i)].c_str(), selected) && !selected)
+			{
+				inoutIndex = i;
+				changed = true;
+			}
+			if (selected)
+			{
+				ImGui::SetItemDefaultFocus();
+			}
+			ImGui::PopID();
+		}
+		ImGui::EndCombo();
+	}
+	return changed;
 }
 
 } // namespace cr::ui

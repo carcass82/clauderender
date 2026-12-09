@@ -7,6 +7,7 @@
 #include "cr/Scene.h"
 #include "cr/Types.h"
 #include "cr/Window.h"
+#include "cr/base/Containers.h"
 #include "cr/base/Memory.h"
 #include "cr/base/String.h"
 
@@ -30,7 +31,8 @@ struct FrameStats
 // Command line handled here:
 //   --window <name>       window plugin (default: sdl3)
 //   --render <name>       render kernel plugin (default: gl)
-//   --scene <file>        scene to load (.json scene file, .obj, .gltf); default: built-in demo scene
+//   --scene <file>        scene to load (.json scene file, .obj, .gltf); default: built-in demo scene;
+//                         wins over the scene selector of the UI, which lists assets/scenes/*.json)
 //   --width/--height <n>  window size
 //   --exposure <f>        radiance multiplier before tone mapping (default: scene file, else 1)
 //   --gamma <g>           display gamma (default: scene file, else 2.2)
@@ -58,6 +60,8 @@ protected:
 	virtual void OnUi() {}
 	virtual void OnResize(i32 /*width*/, i32 /*height*/) {}
 	virtual void OnShutdown() {}
+	// After the scene was replaced at runtime (RequestScene()): GetScene() is the new one, the app rebuilds what depends on it.
+	virtual void OnSceneChanged() {}
 	// Appended to the window title after the fps counter.
 	virtual cr::String OnStatus() { return {}; }
 
@@ -67,7 +71,18 @@ protected:
 	const InputState& Input() const { return AppInput; }
 	const CommandLine& Args() const { return ParsedArgs; }
 	// The scene from --scene (or the demo scene). Loaded before OnInit(), shared by every render kernel.
+	// It is replaced as a whole when the scene is switched at runtime (see OnSceneChanged()).
 	Scene& GetScene() { return SceneData; }
+	// Short name of the current scene: the file name, or "demo (built-in)".
+	const cr::String& SceneName() const { return CurrentSceneName; }
+	// Entries of a scene selector: every .json in assets/scenes (scanned once at startup, sorted by name), preceded by a virtual
+	// "(External Scene)" / "(Built-in Demo)" entry when the current scene is not one of them;
+	// that entry disappears once another scene was loaded (indices then shift down by one).
+	const cr::Array<cr::String>& SceneEntries() const { return EntryNames; }
+	i32 SelectedSceneEntry() const { return SelectedEntry; }
+	// Switches to an entry of SceneEntries() at the start of the next frame (not while rendering). Virtual entries and the current
+	// one are ignored. If the file fails to load, the current scene stays.
+	void RequestScene(i32 inEntry) { PendingEntry = inEntry; }
 	u64 FrameIndex() const { return CurrentFrame; }
 	const FrameStats& Stats() const { return CurrentStats; }
 	const PluginDescription& WindowDescription() const { return WindowPlugin.Description(); }
@@ -78,8 +93,16 @@ private:
 	bool Startup();
 	void Shutdown();
 	void SaveScreenshot(const cr::String& inPath);
+	void ScanScenes();
+	void ApplyPendingScene();
 
 	cr::String Title;
+	cr::String CurrentSceneName;
+	cr::String CurrentScenePath; // empty for the built-in demo scene
+	cr::Array<cr::String> EntryNames;
+	cr::Array<cr::String> EntryPaths; // empty for the virtual entry
+	i32 SelectedEntry = 0;
+	i32 PendingEntry = -1;
 	CommandLine ParsedArgs;
 	InputState InputData; // as the window reports it
 	InputState AppInput;
