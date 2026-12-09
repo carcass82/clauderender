@@ -1,6 +1,10 @@
 # ClaudeRender
 
-A small C++20 graphic framework for implementing and trying out rendering techniques. Builds and runs on Linux and Windows.
+A small C++20 graphics framework for implementing and trying out rendering techniques. Builds and runs on Linux and Windows.
+This project is based on [Tracy](https://github.com/carcass82/Tracy) and extends it with features and backends I wanted to add but never had the time to implement.
+As the name *may suggest*, this project was also a great test bench for learning to work with AI coding assistants.
+
+## Project Overview
 
 - **core** (`libcrcore`): scene data (meshes, materials, images, lights), camera, scene loaders
   (JSON scene files, OBJ, glTF), a small render-device interface (RHI), the scene-level `IRenderer`
