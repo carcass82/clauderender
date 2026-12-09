@@ -19,26 +19,34 @@ vec3 ToneMap(vec3 c, int mapper)
     return c / (1.0 + c);
 }
 
-// One channel of the inverse: the radiance whose tone mapped value is `y`, by bisection (the curves are monotone).
-float InverseToneMapChannel(float y, int mapper)
-{
-    y = min(y, 1.0 - 1.0 / 255.0);
-    float lo = 0.0;
-    float hi = 64.0;
-    for (int i = 0; i < 14; ++i)
-    {
-        float mid = 0.5 * (lo + hi);
-        if (ToneMap(vec3(mid), mapper).x < y)
-            lo = mid;
-        else
-            hi = mid;
-    }
-    return 0.5 * (lo + hi);
-}
-
+// Inverse of ToneMap(), closed form (the opaque image of the raster kernels is read back tone mapped: glass refraction).
+// Reinhard: x = y / (1 - y), kept exactly as before. Linear: x = y. ACES and Uncharted2 are ratios of two quadratics, so y = f(x) is a quadratic in x.
+// `y` stays below 1 - 1/255: a saturated pixel has no recoverable radiance.
 vec3 InverseToneMap(vec3 y, int mapper)
 {
     if (mapper == 0)
-        return y / max(1.0 - y, vec3(1.0 / 255.0));   // closed form of Reinhard
-    return vec3(InverseToneMapChannel(y.r, mapper), InverseToneMapChannel(y.g, mapper), InverseToneMapChannel(y.b, mapper));
+        return y / max(1.0 - y, vec3(1.0 / 255.0));   // Reinhard
+    y = clamp(y, vec3(0.0), vec3(1.0 - 1.0 / 255.0));
+    if (mapper == 1)
+        return y;
+    if (mapper == 2)
+    {
+        // y = P(2x) / P(11.2) with P(t) = (t(At+CB)+DE)/(t(At+B)+DF) - E/F: with p = y P(11.2) + E/F,
+        // A(p-1) t^2 + B(p-C) t + D(pF-E) = 0, t = 2x; a < 0 and c >= 0, the positive root is the one with -sqrt.
+        const float A = 0.15, B = 0.50, C = 0.10, D = 0.20, E = 0.02, F = 0.30;
+        vec3 p = y * Uncharted2Partial(vec3(11.2)).x + E / F;
+        vec3 a = A * (p - 1.0);
+        vec3 b = B * (p - C);
+        vec3 c = D * (p * F - E);
+        vec3 t = (-b - sqrt(max(b * b - 4.0 * a * c, vec3(0.0)))) / (2.0 * a);
+        return 0.5 * t;
+    }
+    if (mapper == 3)
+    {
+        // y (2.43x^2 + 0.59x + 0.14) = 2.51x^2 + 0.03x: a x^2 + b x - 0.14 y = 0 with a > 0, the positive root.
+        vec3 a = 2.51 - 2.43 * y;
+        vec3 b = 0.03 - 0.59 * y;
+        return (-b + sqrt(b * b + 0.56 * y * a)) / (2.0 * a);
+    }
+    return y / (1.0 - y);   // unknown operator: Reinhard
 }

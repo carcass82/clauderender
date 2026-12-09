@@ -30,4 +30,25 @@ struct CR_API PtScene
 	PtSceneView HostView() const; // pointers into the vectors above (CPU tracing)
 };
 
+// GPU time one frame of an automatic Scene::SamplesPerFrame aims for (ms), and the most samples it asks for.
+constexpr f32 kPT_FRAME_BUDGET_MS = 10.0f;
+constexpr u32 kPT_MAX_SAMPLES_PER_FRAME = 64;
+
+// Samples per pixel for the next dispatch of a GPU path tracer. inSetting is Scene::SamplesPerFrame: > 0 is used as it is.
+// Automatic (0): one sample on the first frame after a restart (camera move, resize: the view stays responsive while it changes),
+// then as many as fit in the budget, from the GPU time of the last dispatch (inLastMs for inLastSamples samples).
+inline u32 PtChooseSamples(i32 inSetting, bool inRestart, f32 inLastMs, u32 inLastSamples)
+{
+	if (inSetting > 0)
+	{
+		return u32(inSetting);
+	}
+	if (inRestart || inLastMs <= 0.0f || inLastSamples == 0)
+	{
+		return 1;
+	}
+	const f32 perSample = inLastMs / f32(inLastSamples);
+	return cr::Clamp(u32(kPT_FRAME_BUDGET_MS / perSample), 1u, kPT_MAX_SAMPLES_PER_FRAME);
+}
+
 } // namespace cr

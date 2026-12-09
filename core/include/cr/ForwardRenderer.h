@@ -130,6 +130,11 @@ protected:
 	TextureHandle ShadowMap;
 	FramebufferHandle ShadowFramebuffer;
 	i32 ShadowMapSizeInUse = 0;
+	// The shadow map is redrawn only when its inputs change (sun matrix, instance transforms, map size): keys are hashes of them.
+	u64 ShadowKey = 0, ShadowKeyNow = 0;
+	bool ShadowValid = false;
+	u64 ObjectsKey = 0; // hash of the instance transforms last uploaded to ObjectBuffer
+	bool ObjectsValid = false;
 
 	ShaderHandle ShadowShader;
 	ShaderHandle ForwardShader;

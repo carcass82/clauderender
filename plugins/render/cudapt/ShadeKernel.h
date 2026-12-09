@@ -6,6 +6,8 @@
 
 #include <cuda_runtime.h>
 
-// Adds one sample per pixel to `accum` and writes tone-mapped RGBA8 to `pixels` (both device memory).
-// `scene` must point to device memory. One thread per pixel, 16x16 blocks.
-cudaError_t LaunchShadeKernel(const cr::PtSceneView& inScene, const cr::PtView& inView, u32 inSampleIndex, cr::Float3* inoutAccum, u32* outPixels);
+// Adds `inSamples` samples per pixel (numbered from inSampleIndex) to `accum` and writes the tone-mapped RGBA8 of the average to `pixels`
+// (both device memory). With inSampleIndex 0 the old content of `accum` is ignored. `scene` must point to device memory.
+// One thread per pixel, 16x16 blocks.
+cudaError_t LaunchShadeKernel(
+	const cr::PtSceneView& inScene, const cr::PtView& inView, u32 inSampleIndex, u32 inSamples, cr::Float3* inoutAccum, u32* outPixels);

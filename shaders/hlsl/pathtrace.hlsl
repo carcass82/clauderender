@@ -42,6 +42,7 @@ cbuffer Push : register(b0)
     int hasTranslucent; int environmentSize; float exposure; int environmentRes;
     float invGamma; int debugView;   // cr::DebugView, 0 = lit
     int toneMapper;                  // cr::ToneMapper
+    uint samples;                    // samples per pixel in this dispatch, >= 1
 };
 
 struct Payload { int hitTriangle; };
@@ -800,18 +801,21 @@ void RayGen()
         pixels[pixel] = ToRawPixel(value);
         return;
     }
-    SeedRng(uint64_t(pixel), uint64_t(sampleIndex));
-    float2 jitter = NextFloat2();
-    precise float2 ndc = float2((float(x) + jitter.x) / float(width) * 2.0 - 1.0,
-                                1.0 - (float(y) + jitter.y) / float(height) * 2.0);
-    precise float3 direction = normalize(forward + ndc.x * right + ndc.y * up);
-
-    float3 l = TracePath(MakeRay(position, direction, kInfinity));
+    // `samples` samples per dispatch, numbered from sampleIndex: the same streams and the same sums as one sample per dispatch.
     // The first sample starts from zero: no buffer clear is needed on restart.
     float3 sum = sampleIndex == 0u ? float3(0.0, 0.0, 0.0) : accum[pixel];
-    if (!any(isnan(l)) && !any(isinf(l))) sum += l;
+    for (uint s = 0u; s < samples; ++s) {
+        SeedRng(uint64_t(pixel), uint64_t(sampleIndex + s));
+        float2 jitter = NextFloat2();
+        precise float2 ndc = float2((float(x) + jitter.x) / float(width) * 2.0 - 1.0,
+                                    1.0 - (float(y) + jitter.y) / float(height) * 2.0);
+        precise float3 direction = normalize(forward + ndc.x * right + ndc.y * up);
+
+        float3 l = TracePath(MakeRay(position, direction, kInfinity));
+        if (!any(isnan(l)) && !any(isinf(l))) sum += l;
+    }
     accum[pixel] = sum;
-    pixels[pixel] = ToPixel(sum * (1.0 / float(sampleIndex + 1u)));
+    pixels[pixel] = ToPixel(sum * (1.0 / float(sampleIndex + samples)));
 }
 
 [shader("miss")]

@@ -48,6 +48,7 @@ layout(push_constant, scalar) uniform Push {
     float invGamma;
     int debugView;   // cr::DebugView, 0 = lit
     int toneMapper;  // cr::ToneMapper
+    uint samples;    // samples per pixel in this dispatch, >= 1
 } pc;
 
 layout(location = 0) rayPayloadEXT int hitTriangle;
@@ -674,13 +675,19 @@ void main()
         pixels[pixel] = ToRawPixel(value);
         return;
     }
-    SeedRng(uint64_t(pixel), uint64_t(pc.sampleIndex));
-    vec2 jitter = NextFloat2();
-    precise vec2 ndc = vec2((float(x) + jitter.x) / float(pc.width) * 2.0 - 1.0,
-                            1.0 - (float(y) + jitter.y) / float(pc.height) * 2.0);
-    precise vec3 direction = normalize(pc.forward + ndc.x * pc.right + ndc.y * pc.up);
+    // pc.samples samples per dispatch, numbered from pc.sampleIndex: the same streams and the same sums as one sample per dispatch.
+    // The first sample starts from zero: no buffer clear is needed on restart.
+    vec3 sum = pc.sampleIndex == 0u ? vec3(0.0) : accum[pixel];
+    for (uint s = 0u; s < pc.samples; ++s) {
+        SeedRng(uint64_t(pixel), uint64_t(pc.sampleIndex + s));
+        vec2 jitter = NextFloat2();
+        precise vec2 ndc = vec2((float(x) + jitter.x) / float(pc.width) * 2.0 - 1.0,
+                                1.0 - (float(y) + jitter.y) / float(pc.height) * 2.0);
+        precise vec3 direction = normalize(pc.forward + ndc.x * pc.right + ndc.y * pc.up);
 
-    vec3 l = TracePath(Ray(pc.position, direction, kInfinity));
-    if (!any(isnan(l)) && !any(isinf(l))) accum[pixel] += l;
-    pixels[pixel] = ToPixel(accum[pixel] * (1.0 / float(pc.sampleIndex + 1u)));
+        vec3 l = TracePath(Ray(pc.position, direction, kInfinity));
+        if (!any(isnan(l)) && !any(isinf(l))) sum += l;
+    }
+    accum[pixel] = sum;
+    pixels[pixel] = ToPixel(sum * (1.0 / float(pc.sampleIndex + pc.samples)));
 }

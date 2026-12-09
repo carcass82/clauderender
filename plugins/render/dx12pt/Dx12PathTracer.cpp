@@ -66,8 +66,9 @@ struct PushConstants
 	f32 InvGamma;
 	i32 DebugMode;  // cr::DebugView, 0 = lit
 	i32 ToneMapper; // cr::ToneMapper
+	u32 Samples;    // samples per pixel in this dispatch
 };
-static_assert(sizeof(PushConstants) == 108);
+static_assert(sizeof(PushConstants) == 112);
 
 constexpr UINT kROOT_CONSTANTS = sizeof(PushConstants) / 4;
 constexpr UINT kFIRST_SRV_PARAM = 2;                 // 0: constants, 1: acceleration structure
@@ -511,30 +512,37 @@ void Dx12PathTracer::Render(const cr::Camera& inCamera)
 	view.Height = size.y;
 	view.DebugMode = i32(Scene.Source->DebugMode);
 	const usize pixelCount = usize(size.x) * size.y;
-	const bool restart = !(view == View); // camera moved or window resized
+	const bool restart = !(view == View); // camera moved, window resized or debug view changed
 	if (restart)
 	{
+		// The buffers depend on the size only: a camera move just starts counting samples again (the first sample ignores the old sums).
+		const bool resized = !Accum || View.Width != view.Width || View.Height != view.Height;
 		View = {};
-		const D3D12_RESOURCE_FLAGS uav = D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
-		if (!CreateBuffer(Accum, pixelCount * sizeof(cr::Float3), Heap::eDEFAULT, uav)
-		    || !CreateBuffer(Pixels, pixelCount * sizeof(u32), Heap::eDEFAULT, uav)
-		    || !CreateBuffer(Readback, pixelCount * sizeof(u32), Heap::eREADBACK)
-		    || !Submit(
-				[&](ID3D12GraphicsCommandList4* inCommands)
-				{
-					const D3D12_RESOURCE_BARRIER to[] = {Transition(Accum.Get(), D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_UNORDERED_ACCESS),
-					                                     Transition(Pixels.Get(), D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_UNORDERED_ACCESS)};
-					inCommands->ResourceBarrier(2, to);
-				}))
+		if (resized)
 		{
-			return;
+			const D3D12_RESOURCE_FLAGS uav = D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
+			if (!CreateBuffer(Accum, pixelCount * sizeof(cr::Float3), Heap::eDEFAULT, uav)
+			    || !CreateBuffer(Pixels, pixelCount * sizeof(u32), Heap::eDEFAULT, uav)
+			    || !CreateBuffer(Readback, pixelCount * sizeof(u32), Heap::eREADBACK)
+			    || !Submit(
+					[&](ID3D12GraphicsCommandList4* inCommands)
+					{
+						const D3D12_RESOURCE_BARRIER to[]
+				            = {Transition(Accum.Get(), D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_UNORDERED_ACCESS),
+				               Transition(Pixels.Get(), D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_UNORDERED_ACCESS)};
+						inCommands->ResourceBarrier(2, to);
+					}))
+			{
+				return;
+			}
+			Framebuffer.Width = size.x;
+			Framebuffer.Height = size.y;
+			Framebuffer.Pixels.assign(pixelCount, 0xff000000u);
 		}
 		View = view;
-		Framebuffer.Width = size.x;
-		Framebuffer.Height = size.y;
-		Framebuffer.Pixels.assign(pixelCount, 0xff000000u);
 		SampleCount = 0;
 		TotalMs = 0.0;
+		LastSamples = 0;
 	}
 
 	auto start = cr::Now();
@@ -565,6 +573,8 @@ void Dx12PathTracer::Render(const cr::Camera& inCamera)
 		lightBuffer->Unmap(0, nullptr);
 	}
 
+	// Debug views hold one value, not a sum: one "sample".
+	const u32 samples = View.DebugMode != 0 ? 1 : cr::PtChooseSamples(Scene.Source->SamplesPerFrame, SampleCount == 0, LastGpuMs, LastSamples);
 	const PushConstants push{View.Position,
 	                         View.Width,
 	                         View.Forward,
@@ -581,7 +591,8 @@ void Dx12PathTracer::Render(const cr::Camera& inCamera)
 	                         Scene.HostView().EnvironmentRes,
 	                         1.0f / Scene.Source->Gamma,
 	                         View.DebugMode,
-	                         i32(Scene.Source->ToneMapping)};
+	                         i32(Scene.Source->ToneMapping),
+	                         samples};
 	const bool ok = Submit(
 		[&](ID3D12GraphicsCommandList4* inCommands)
 		{
@@ -635,7 +646,9 @@ void Dx12PathTracer::Render(const cr::Camera& inCamera)
 	cr::MemCopy(Framebuffer.Pixels.data(), mapped, pixelCount * sizeof(u32));
 	Readback->Unmap(0, nullptr);
 	ReadTimer(); // Submit() waited for the commands
-	++SampleCount;
+	SampleCount += samples;
+	LastSamples = samples;
+	LastGpuMs = Framebuffer.GpuMs > 0.0f ? Framebuffer.GpuMs : f32(cr::ElapsedMs(start)); // no GPU timer: the CPU time of the frame
 
 	TotalMs += cr::ElapsedMs(start);
 }

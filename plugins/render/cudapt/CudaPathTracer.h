@@ -84,7 +84,8 @@ private:
 	DeviceArray<cr::BvhTriangle> BvhTriangles;
 	DeviceArray<cr::PtTriangle> Triangles;
 	DeviceArray<cr::PtMaterial> Materials;
-	DeviceArray<cr::Light> Lights; // re-uploaded every frame: lights may change
+	DeviceArray<cr::Light> Lights; // re-uploaded when the scene's lights differ from LightsHost
+	cr::Array<cr::Light> LightsHost;
 	cr::Array<DeviceArray<u8>> Texels;
 	DeviceArray<cr::PtTexture> Textures;
 	DeviceArray<f32> SrgbToLinear;
@@ -99,6 +100,8 @@ private:
 	DeviceArray<u32> Pixels;
 	u32 SampleCount = 0;
 	f64 TotalMs = 0.0;
+	u32 LastSamples = 0; // samples of the last launch and its GPU time: the next one is sized from them (cr::PtChooseSamples)
+	f32 LastGpuMs = 0.0f;
 	cudaEvent_t TimerBegin = nullptr; // around the shading kernel
 	cudaEvent_t TimerEnd = nullptr;
 };

@@ -100,25 +100,37 @@ void CudaPathTracer::Render(const cr::Camera& inCamera)
 	view.DebugMode = i32(Scene.Source->DebugMode);
 	const usize pixelCount = usize(size.x) * size.y;
 	if (!(view == View))
-	{ // camera moved or window resized: restart accumulation
+	{ // camera moved, window resized or debug view changed: restart accumulation
+		// The buffers depend on the size only (cudaFree synchronises the device): a camera move just starts counting samples again,
+		// the kernel ignores the old sums with sample index 0.
+		const bool resized = Accum.Count() != pixelCount || View.Width != view.Width || View.Height != view.Height;
 		View = view;
-		if (!Accum.Allocate(pixelCount) || !Pixels.Allocate(pixelCount) || !CUDA_CHECK(cudaMemset(Accum.Data(), 0, pixelCount * sizeof(cr::Float3))))
+		if (resized)
 		{
-			View = {};
-			return;
+			if (!Accum.Allocate(pixelCount) || !Pixels.Allocate(pixelCount))
+			{
+				View = {};
+				return;
+			}
+			Framebuffer.Width = size.x;
+			Framebuffer.Height = size.y;
+			Framebuffer.Pixels.assign(pixelCount, 0xff000000u);
 		}
-		Framebuffer.Width = size.x;
-		Framebuffer.Height = size.y;
-		Framebuffer.Pixels.assign(pixelCount, 0xff000000u);
 		SampleCount = 0;
 		TotalMs = 0.0;
+		LastSamples = 0;
 	}
 
 	auto start = cr::Now();
 	const cr::Array<cr::Light>& lights = Scene.Source->Lights;
-	if (!Lights.Upload(lights))
+	if (lights.size() != LightsHost.size()
+	    || (!lights.empty() && cr::MemCompare(lights.data(), LightsHost.data(), lights.size() * sizeof(cr::Light)) != 0))
 	{
-		return;
+		if (!Lights.Upload(lights))
+		{
+			return;
+		}
+		LightsHost = lights;
 	}
 	DeviceView.Lights = Lights.Data();
 	DeviceView.Exposure = Scene.Source->Exposure;
@@ -130,7 +142,9 @@ void CudaPathTracer::Render(const cr::Camera& inCamera)
 	{
 		cudaEventRecord(TimerBegin);
 	}
-	const bool launched = CUDA_CHECK(LaunchShadeKernel(DeviceView, View, SampleCount, Accum.Data(), Pixels.Data()));
+	// Debug views hold one value, not a sum: one "sample".
+	const u32 samples = View.DebugMode != 0 ? 1 : cr::PtChooseSamples(Scene.Source->SamplesPerFrame, SampleCount == 0, LastGpuMs, LastSamples);
+	const bool launched = CUDA_CHECK(LaunchShadeKernel(DeviceView, View, SampleCount, samples, Accum.Data(), Pixels.Data()));
 	if (TimerBegin && TimerEnd)
 	{
 		cudaEventRecord(TimerEnd);
@@ -144,7 +158,9 @@ void CudaPathTracer::Render(const cr::Camera& inCamera)
 	{
 		Framebuffer.GpuMs = gpuMs;
 	}
-	++SampleCount;
+	SampleCount += samples;
+	LastSamples = samples;
+	LastGpuMs = Framebuffer.GpuMs > 0.0f ? Framebuffer.GpuMs : f32(cr::ElapsedMs(start)); // no GPU timer: the CPU time of the frame
 
 	f64 ms = cr::ElapsedMs(start);
 	TotalMs += ms;

@@ -113,4 +113,6 @@ private:
 	cr::PtView View;
 	u32 SampleCount = 0;
 	f64 TotalMs = 0.0;
+	u32 LastSamples = 0; // samples of the last dispatch and its GPU time: the next one is sized from them (cr::PtChooseSamples)
+	f32 LastGpuMs = 0.0f;
 };

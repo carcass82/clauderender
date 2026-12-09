@@ -4,3 +4,4 @@ build/
 
 /tools/reference/.venv/
 /tools/reference/out/
+/tools/perf/out/

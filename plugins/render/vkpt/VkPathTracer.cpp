@@ -56,6 +56,7 @@ struct PushConstants
 	f32 InvGamma;
 	i32 DebugMode;  // cr::DebugView, 0 = lit
 	i32 ToneMapper; // cr::ToneMapper
+	u32 Samples;    // samples per pixel in this dispatch
 };
 static_assert(sizeof(PushConstants) <= 128); // guaranteed push constant size
 
@@ -563,30 +564,36 @@ void VkPathTracer::Render(const cr::Camera& inCamera)
 	view.Height = size.y;
 	view.DebugMode = i32(Scene.Source->DebugMode);
 	const usize pixelCount = usize(size.x) * size.y;
-	const bool restart = !(view == View); // camera moved or window resized
+	const bool restart = !(view == View); // camera moved, window resized or debug view changed
 	if (restart)
 	{
+		// The buffers depend on the size only: a camera move just starts counting samples again (the first sample ignores the old sums).
+		const bool resized = !Buffers[kACCUM].Buffer || View.Width != view.Width || View.Height != view.Height;
 		View = {};
-		if (!CreateBuffer(Buffers[kACCUM],
-		                  pixelCount * sizeof(cr::Float3),
-		                  VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
-		                  Memory::eDEVICE)
-		    || !CreateBuffer(Buffers[kPIXELS],
-		                     pixelCount * sizeof(u32),
-		                     VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
-		                     Memory::eDEVICE)
-		    || !CreateBuffer(Readback, pixelCount * sizeof(u32), VK_BUFFER_USAGE_TRANSFER_DST_BIT, Memory::eREADBACK))
+		if (resized)
 		{
-			return;
+			if (!CreateBuffer(Buffers[kACCUM],
+			                  pixelCount * sizeof(cr::Float3),
+			                  VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
+			                  Memory::eDEVICE)
+			    || !CreateBuffer(Buffers[kPIXELS],
+			                     pixelCount * sizeof(u32),
+			                     VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
+			                     Memory::eDEVICE)
+			    || !CreateBuffer(Readback, pixelCount * sizeof(u32), VK_BUFFER_USAGE_TRANSFER_DST_BIT, Memory::eREADBACK))
+			{
+				return;
+			}
+			WriteBufferDescriptor(kACCUM);
+			WriteBufferDescriptor(kPIXELS);
+			Framebuffer.Width = size.x;
+			Framebuffer.Height = size.y;
+			Framebuffer.Pixels.assign(pixelCount, 0xff000000u);
 		}
-		WriteBufferDescriptor(kACCUM);
-		WriteBufferDescriptor(kPIXELS);
 		View = view;
-		Framebuffer.Width = size.x;
-		Framebuffer.Height = size.y;
-		Framebuffer.Pixels.assign(pixelCount, 0xff000000u);
 		SampleCount = 0;
 		TotalMs = 0.0;
+		LastSamples = 0;
 	}
 
 	auto start = cr::Now();
@@ -615,6 +622,8 @@ void VkPathTracer::Render(const cr::Camera& inCamera)
 		return;
 	}
 
+	// Debug views hold one value, not a sum: one "sample".
+	const u32 samples = View.DebugMode != 0 ? 1 : cr::PtChooseSamples(Scene.Source->SamplesPerFrame, SampleCount == 0, LastGpuMs, LastSamples);
 	const PushConstants push{View.Position,
 	                         View.Forward,
 	                         View.Right,
@@ -631,15 +640,11 @@ void VkPathTracer::Render(const cr::Camera& inCamera)
 	                         Scene.HostView().EnvironmentRes,
 	                         1.0f / Scene.Source->Gamma,
 	                         View.DebugMode,
-	                         i32(Scene.Source->ToneMapping)};
+	                         i32(Scene.Source->ToneMapping),
+	                         samples};
 	const bool ok = Submit(
 		[&](VkCommandBuffer inCommands)
 		{
-			if (SampleCount == 0)
-			{
-				vkCmdFillBuffer(inCommands, Buffers[kACCUM].Buffer, 0, VK_WHOLE_SIZE, 0);
-				FullBarrier(inCommands);
-			}
 			vkCmdBindPipeline(inCommands, VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR, Pipeline);
 			vkCmdBindDescriptorSets(inCommands, VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR, PipelineLayout, 0, 1, &Set, 0, nullptr);
 			vkCmdPushConstants(inCommands, PipelineLayout, VK_SHADER_STAGE_RAYGEN_BIT_KHR, 0, sizeof(push), &push);
@@ -658,7 +663,9 @@ void VkPathTracer::Render(const cr::Camera& inCamera)
 	}
 	cr::MemCopy(Framebuffer.Pixels.data(), Readback.Mapped, pixelCount * sizeof(u32));
 	Framebuffer.GpuMs = Timer.Read(Context.Device, 0); // Submit() waited for the commands
-	++SampleCount;
+	SampleCount += samples;
+	LastSamples = samples;
+	LastGpuMs = Framebuffer.GpuMs > 0.0f ? Framebuffer.GpuMs : f32(cr::ElapsedMs(start)); // no GPU timer: the CPU time of the frame
 
 	TotalMs += cr::ElapsedMs(start);
 }

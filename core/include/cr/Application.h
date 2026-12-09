@@ -44,6 +44,10 @@ struct FrameStats
 //   --gpu <n>             GPU index for kernels that can choose (vk, vkpt, cudapt); default: chosen by the kernel
 //   --debug               debug graphics context + validation
 //   --frames <n>          quit after n frames (automation)
+//   --spp-per-frame <n>   cudapt, vkpt, dx12pt: samples per pixel per frame (Scene::SamplesPerFrame); 0 = automatic (the default),
+//                         1 with --frames so that n frames are n samples
+//   --stats             at exit, print one "STATS ..." line: scene load, startup and first frame time, average and p95 frame time,
+//                         average render/GPU time and peak memory (for tools/perf/bench.ps1)
 //   --screenshot <file>   save the last frame as PNG before quitting
 //   --list-plugins        print available plugins and exit
 //   --help                print the options and exit
@@ -118,6 +122,7 @@ private:
 	cr::UniquePtr<UiLayer> Ui; // null with --noui
 	FrameStats CurrentStats;
 	u64 CurrentFrame = 0;
+	f64 SceneLoadMs = 0.0; // --stats: time spent reading the startup scene
 	bool Quit = false;
 };
 

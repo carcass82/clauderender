@@ -24,6 +24,18 @@ namespace
 // required by common GPUs (GL_UNIFORM_BUFFER_OFFSET_ALIGNMENT / Vulkan minUniformBufferOffsetAlignment).
 constexpr usize kUNIFORM_ALIGN = 256;
 
+// FNV-1a over raw bytes: change detection for the shadow map and the object uniforms.
+constexpr u64 kHASH_SEED = 14695981039346656037ull;
+u64 HashBytes(u64 inHash, const void* inData, usize inSize)
+{
+	const auto* bytes = static_cast<const u8*>(inData);
+	for (usize i = 0; i < inSize; ++i)
+	{
+		inHash = (inHash ^ bytes[i]) * 1099511628211ull;
+	}
+	return inHash;
+}
+
 // RGBA16F texels (alpha 1) for UpdateTexture.
 void PackHalf(const cr::Float3* inColors, usize inCount, cr::Array<u16>& outHalves)
 {
@@ -260,6 +272,7 @@ void ForwardRenderer::SetScene(const Scene& inScene)
 	ReleaseScene();
 	SceneRef = &inScene;
 	HasTranslucent = HasGlass = HasCutOut = false;
+	ShadowValid = ObjectsValid = false;
 
 	for (const MeshData& mesh : inScene.Meshes)
 	{
@@ -523,7 +536,10 @@ void ForwardRenderer::UpdateFrameData(const Camera& inCamera)
 	frame.SunViewProj = SunViewProj;
 	frame.CameraPosition = cr::Float4(inCamera.Position, 1.0f);
 	frame.Ambient = cr::Float4(SceneRef->Ambient, SceneRef->Exposure);
-	frame.Display = cr::Float4(SceneRef->Gamma, 1.0f / SceneRef->Gamma, f32(SceneRef->DebugMode), f32(SceneRef->ToneMapping)); // z: DebugView, 0 = lit; w: ToneMapper
+	frame.Display = cr::Float4(SceneRef->Gamma,
+	                           1.0f / SceneRef->Gamma,
+	                           f32(SceneRef->DebugMode),
+	                           f32(SceneRef->ToneMapping)); // z: DebugView, 0 = lit; w: ToneMapper
 	frame.Ibl = cr::Float4(Prefiltered ? 1.0f : 0.0f, f32(kIBL_ROUGH_LEVELS - 1), f32(kDFG_SIZE), f32(kIBL_ROUGH_LEVELS));
 	if (sun)
 	{
@@ -534,14 +550,27 @@ void ForwardRenderer::UpdateFrameData(const Camera& inCamera)
 	frame.ShadowParams = cr::Float4(1.0f / f32(Settings.ShadowMapSize), f32(pointCount), 0.0f, shadows ? 1.0f : 0.0f);
 	Device.UpdateBuffer(FrameBuffer, &frame, sizeof(frame));
 
-	// Per-instance transforms, one aligned slot each.
+	// Per-instance transforms, one aligned slot each. Uploaded only when they changed (a still scene costs nothing).
 	usize count = cr::Max<usize>(SceneRef->Instances.size(), 1);
+	u64 objectsKey = kHASH_SEED;
+	for (const MeshInstance& instance : SceneRef->Instances)
+	{
+		objectsKey = HashBytes(objectsKey, &instance.Transform, sizeof(instance.Transform));
+		objectsKey = HashBytes(objectsKey, &instance.MeshIndex, sizeof(instance.MeshIndex));
+	}
+	ShadowKeyNow = HashBytes(HashBytes(objectsKey, &SunViewProj, sizeof(SunViewProj)), &Settings.ShadowMapSize, sizeof(Settings.ShadowMapSize));
+	if (count <= ObjectCapacity && ObjectsValid && objectsKey == ObjectsKey)
+	{
+		return;
+	}
 	if (count > ObjectCapacity)
 	{
 		Device.DestroyBuffer(ObjectBuffer);
 		ObjectBuffer = Device.CreateBuffer({BufferType::eUNIFORM, count * kUNIFORM_ALIGN, nullptr, true, "ObjectData"});
 		ObjectCapacity = count;
 	}
+	ObjectsKey = objectsKey;
+	ObjectsValid = true;
 	cr::Array<u8> bytes(count * kUNIFORM_ALIGN, 0);
 	for (usize i = 0; i < SceneRef->Instances.size(); ++i)
 	{
@@ -767,7 +796,12 @@ void ForwardRenderer::Render(const Camera& inCamera)
 	const bool debugView = SceneRef->DebugMode != DebugView::eNONE;
 	if (!ShadowMap || (!debugView && Settings.Shadows && FindSun() && FindSun()->CastShadows))
 	{
-		RenderShadowPass();
+		if (!ShadowMap || !ShadowValid || ShadowKey != ShadowKeyNow)
+		{
+			RenderShadowPass();
+			ShadowKey = ShadowKeyNow;
+			ShadowValid = true;
+		}
 	}
 	if (HasTranslucent && !debugView)
 	{

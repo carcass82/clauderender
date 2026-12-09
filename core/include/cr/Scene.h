@@ -80,10 +80,13 @@ struct Scene
 	cr::Float3 Ambient{0.08f};
 	cr::Optional<cr::Float3> Background; // sky / environment radiance; unset = renderer default
 	cr::Optional<SceneCamera> Camera;
-	Environment Sky;     // sky cube map; when valid it replaces `background`
-	f32 Exposure = 1.0f; // radiance multiplier before tone mapping, > 0
-	f32 Gamma = 2.2f;    // display encoding after tone mapping: colour^(1 / gamma), > 0
+	Environment Sky;                                // sky cube map; when valid it replaces `background`
+	f32 Exposure = 1.0f;                            // radiance multiplier before tone mapping, > 0
+	f32 Gamma = 2.2f;                               // display encoding after tone mapping: colour^(1 / gamma), > 0
 	ToneMapper ToneMapping = ToneMapper::eREINHARD; // exposed radiance -> [0, 1], before gamma (cr/ToneMap.h)
+	// Samples per pixel traced per frame by the GPU path tracers (cudapt, vkpt, dx12pt): > 0 is exact, 0 chooses so that a frame takes about
+	// kPT_FRAME_BUDGET_MS of GPU time (see PtChooseSamples() in cr/PtScene.h). A viewing mode like DebugMode: kept when the scene is switched.
+	i32 SamplesPerFrame = 0;
 	DebugView DebugMode = DebugView::eNONE; // a viewing mode, not scene data: kept when the scene is switched (cr/DebugView.h)
 
 	CR_API Bounds ComputeBounds() const;

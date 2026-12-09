@@ -11,6 +11,7 @@
 #include "cr/base/Math.h"
 #include "cr/base/MathTypes.h"
 #include "cr/base/Memory.h"
+#include "cr/base/Process.h"
 #include "cr/base/String.h"
 #include "cr/base/Time.h"
 #include "ui/UiLayer.h"
@@ -101,6 +102,7 @@ void Application::ApplyPendingScene()
 		return;
 	}
 	fresh.DebugMode = SceneData.DebugMode; // a viewing mode: survives the switch
+	fresh.SamplesPerFrame = SceneData.SamplesPerFrame;
 	SceneData = cr::Move(fresh);
 	SelectedEntry = entry;
 	// The virtual entry (always first, no path) stands for a scene that can no longer be reloaded: drop it.
@@ -126,10 +128,12 @@ bool Application::Startup()
 	{
 		const cr::String path = ParsedArgs.Get("scene");
 		LogInfo("Loading scene '{}'", cr::AbsolutePathString(path));
+		const auto loadStart = cr::Now();
 		if (!LoadScene(path, SceneData))
 		{
 			return false;
 		}
+		SceneLoadMs = cr::ElapsedMs(loadStart);
 		CurrentScenePath = path;
 		CurrentSceneName = cr::Path(path).filename().string();
 	}
@@ -145,6 +149,9 @@ bool Application::Startup()
 	SceneData.Exposure = cr::Max(1e-4f, ParsedArgs.GetFloat("exposure", SceneData.Exposure)); // NaN: 1e-4
 	SceneData.Gamma = cr::Max(0.1f, ParsedArgs.GetFloat("gamma", SceneData.Gamma));
 
+	// A run with --frames N is an automated one: N frames are N samples unless --spp-per-frame says otherwise (0: automatic).
+	SceneData.SamplesPerFrame = cr::Max(0, ParsedArgs.GetInt("spp-per-frame", ParsedArgs.Has("frames") ? 1 : 0));
+
 	if (ParsedArgs.Has("tonemap") && !ParseToneMapper(ParsedArgs.Get("tonemap"), SceneData.ToneMapping))
 	{
 		cr::String valid;
@@ -156,7 +163,7 @@ bool Application::Startup()
 		return false;
 	}
 
-	if (ParsedArgs.Has("debug-view") &&!ParseDebugView(ParsedArgs.Get("debug-view"), SceneData.DebugMode))
+	if (ParsedArgs.Has("debug-view") && !ParseDebugView(ParsedArgs.Get("debug-view"), SceneData.DebugMode))
 	{
 		cr::String valid;
 		for (const cr::String& name : DebugViewNames())
@@ -250,6 +257,7 @@ void Application::SaveHdrScreenshot(const cr::String& inPath)
 
 i32 Application::Run(i32 inArgc, char** inArgv)
 {
+	const auto runStart = cr::Now();
 	ParsedArgs = CommandLine(inArgc, inArgv);
 
 	if (ParsedArgs.Has("help"))
@@ -273,6 +281,9 @@ i32 Application::Run(i32 inArgc, char** inArgv)
 		          "  --gpu <n>            GPU index (vk, vkpt, cudapt, dx11, dx12, dx12pt)\n"
 		          "  --debug              debug graphics context / Vulkan validation\n"
 		          "  --frames <n>         quit after n frames\n"
+		          "  --spp-per-frame <n>  cudapt, vkpt, dx12pt: samples per pixel per frame; 0 = automatic (about 10 ms of GPU work), the default;\n"
+		          "                       1 with --frames, so that n frames are n samples\n"
+		          "  --stats            at exit print one STATS line: load/startup/first frame, average and p95 frame time, peak memory\n"
 		          "  --screenshot <file>  with --frames: save the last frame as PNG\n"
 		          "  --screenshot-hdr <file>  with --frames: save the linear radiance (before exposure, tone map and gamma) as PFM;\n"
 		          "                       path tracers only\n"
@@ -316,6 +327,11 @@ i32 Application::Run(i32 inArgc, char** inArgv)
 	cr::Int2 size = WindowPlugin->GetFramebufferSize();
 	OnResize(size.x, size.y);
 
+	const bool wantStats = ParsedArgs.Has("stats");
+	const f64 startupMs = cr::ElapsedMs(runStart);
+	cr::Array<f64> frameTimes; // --stats: whole frame, ms, the first one separate (warm-up: shaders, BVH, first upload)
+	f64 statsRenderSum = 0.0, statsGpuSum = 0.0;
+	i32 statsGpuFrames = 0;
 	auto last = cr::Now();
 	auto fpsStart = last;
 	i32 fpsFrames = 0;
@@ -362,11 +378,22 @@ i32 Application::Run(i32 inArgc, char** inArgv)
 		DevicePlugin->BeginGpuTimer();
 		OnRender();
 		DevicePlugin->EndGpuTimer();
-		renderSum += cr::ElapsedMs(renderStart);
-		if (const f32 gpuMs = DevicePlugin->GpuTimeMs(); gpuMs >= 0.0f)
+		const f64 renderMs = cr::ElapsedMs(renderStart);
+		renderSum += renderMs;
+		const f32 gpuMs = DevicePlugin->GpuTimeMs();
+		if (gpuMs >= 0.0f)
 		{
 			gpuSum += gpuMs;
 			++gpuFrames;
+		}
+		if (wantStats && !frameTimes.empty()) // the first frame is warm-up
+		{
+			statsRenderSum += renderMs;
+			if (gpuMs >= 0.0f)
+			{
+				statsGpuSum += gpuMs;
+				++statsGpuFrames;
+			}
 		}
 		if (Ui)
 		{
@@ -385,13 +412,17 @@ i32 Application::Run(i32 inArgc, char** inArgv)
 			SaveHdrScreenshot(screenshotHdr);
 		}
 		DevicePlugin->EndFrame();
+		const auto presented = cr::Now();
+		if (wantStats)
+		{
+			frameTimes.push_back(cr::SecondsBetween(now, presented) * 1000.0);
+		}
 		if (lastFrame)
 		{
 			break;
 		}
 
 		++fpsFrames;
-		const auto presented = cr::Now();
 		const f64 elapsed = cr::SecondsBetween(fpsStart, presented);
 		if (elapsed >= 0.5)
 		{
@@ -411,6 +442,33 @@ i32 Application::Run(i32 inArgc, char** inArgv)
 			fpsStart = presented;
 			fpsFrames = 0;
 		}
+	}
+
+	if (wantStats && !frameTimes.empty())
+	{
+		const f64 first = frameTimes.front();
+		cr::Array<f64> rest(frameTimes.begin() + (frameTimes.size() > 1 ? 1 : 0), frameTimes.end());
+		cr::Sort(rest.begin(), rest.end());
+		f64 sum = 0.0;
+		for (const f64 ms : rest)
+		{
+			sum += ms;
+		}
+		const f64 avg = sum / f64(rest.size());
+		const f64 p95 = rest[usize(f64(rest.size() - 1) * 0.95)];
+		const f64 renderAvg = statsRenderSum / f64(rest.size());
+		const f64 gpuAvg = statsGpuFrames > 0 ? statsGpuSum / statsGpuFrames : -1.0;
+		cr::Print("STATS scene_load_ms=%.1f startup_ms=%.1f first_frame_ms=%.2f avg_ms=%.3f p95_ms=%.3f render_ms=%.3f gpu_ms=%.3f frames=%d "
+		          "peak_mb=%.1f\n",
+		          SceneLoadMs,
+		          startupMs,
+		          first,
+		          avg,
+		          p95,
+		          renderAvg,
+		          gpuAvg,
+		          i32(frameTimes.size()),
+		          f64(cr::PeakMemoryBytes()) / (1024.0 * 1024.0));
 	}
 
 	OnShutdown();

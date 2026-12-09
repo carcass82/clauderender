@@ -209,7 +209,7 @@ Apps call `cr::CreateRenderer(Device())`. It returns the kernel's own renderer i
 - Lights are unitless. A light of intensity π makes a white surface facing it read 1 before exposure and tone mapping.
 
 The path tracer. Its integrator is `core/include/cr/PathTracing.h`: header-only code that compiles for both CPU and GPU (`CR_HD`). Scene preparation is in `cr::PtScene`. `swpt` (`plugins/render/swpt`) and `cudapt` (`plugins/render/cudapt`) only drive it, so they trace the same paths with the same random numbers:
-- **Progressive:** each frame adds 1 sample per pixel. Accumulation restarts when the camera moves or the window is resized. `--frames N` therefore gives N spp. The window title shows fps (all kernels), plus spp and ms/spp for the path tracers.
+- **Progressive:** each frame adds samples per pixel and accumulation restarts when the camera moves or the window is resized. `swpt` adds 1 sample per frame. `cudapt`, `vkpt` and `dx12pt` add as many as fit in about 10 ms of GPU time (1 on the first frame after a restart, so the view stays responsive while the camera moves): they converge several times faster than one sample per frame, which mostly paid for the CPU readback and synchronisation. `--spp-per-frame <n>` fixes the number (`0` = automatic); it defaults to 1 with `--frames N`, so that N frames give N spp. The sums are the same whatever the split (20 frames x 8 spp = 160 frames x 1 spp). The window title shows fps (all kernels), plus spp and ms/spp for the path tracers.
 - **Tiled:** `swpt` splits the image into 16x16 tiles, spread over `cr::ThreadPool`. `cudapt` uses 16x16 thread blocks.
 - **Scene:** triangles go into a `cr::TriangleBvh` (binned SAH).
 - **Light transport:**

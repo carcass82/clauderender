@@ -7,6 +7,7 @@ set(CORE_HEADERS
     include/cr/base/MathTypes.h
     include/cr/base/Memory.h
     include/cr/base/String.h
+    include/cr/base/Process.h
     include/cr/base/Thread.h
     include/cr/base/Time.h
     include/cr/Application.h
@@ -52,6 +53,7 @@ set(CORE_HEADERS
 
 set(CORE_SOURCES
     src/Log.cpp
+    src/Process.cpp
     src/CommandLine.cpp
     src/Input.cpp
     src/Plugin.cpp
