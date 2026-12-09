@@ -13,7 +13,7 @@ layout(std140, binding = 0) uniform FrameBlock {
     vec4 shadowParams;   // x = 1/size, y = point light count, w = shadows enabled
     mat4 invViewProj;    // clip -> world (glass: background position from the opaque depth)
     vec4 ibl;            // x = 1 when lit by the environment, y = last roughness mip, z = DFG table size, w = diffuse mip
-    vec4 display;        // x = gamma, y = 1 / gamma
+    vec4 display;        // x = gamma, y = 1 / gamma, z = debug view (cr::DebugView, 0 = lit)
 } frame;
 
 layout(std140, binding = 1) uniform ObjectBlock {

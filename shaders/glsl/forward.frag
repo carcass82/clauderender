@@ -126,6 +126,28 @@ void main()
     if (!gl_FrontFacing)
         N = -N;
 
+    // Debug views (cr/DebugView.h): one kind of data, unlit, raw (no exposure, tone map or gamma), opaque.
+    int debugView = int(frame.display.z + 0.5);
+    if (debugView != 0) {
+        vec3 value = vec3(0.0);
+        if (debugView == 1)
+            value = baseColor;
+        else if (debugView == 2)
+            value = N * 0.5 + 0.5;
+        else if (debugView == 3)
+            value = vec3(roughness);
+        else if (debugView == 4)
+            value = vec3(metallic);
+        else if (debugView == 5)
+            value = vec3(material.emissive.a * texture(occlusionTex, vUV).r);
+        else if (debugView == 6)
+            value = material.emissive.rgb * texture(emissiveTex, vUV).rgb;
+        else
+            value = vec3(alpha);
+        outColor = vec4(value, 1.0);
+        return;
+    }
+
     vec3 V = normalize(frame.cameraPosition.xyz - vWorldPos);
     float NoV = clamp(dot(N, V), 1e-4, 1.0);
     Brdf brdf = MakeBrdf(baseColor, metallic, roughness, material.surface.z, Dfg(NoV, roughness));

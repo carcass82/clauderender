@@ -31,6 +31,7 @@ void PtScene::Build(const Scene& inS)
 		pm.Metallic = m.Metallic;
 		pm.Roughness = m.Roughness;
 		pm.Reflectance = m.Reflectance;
+		pm.AmbientOcclusion = m.AmbientOcclusion;
 		pm.Opacity = m.Opacity;
 		pm.Blend = m.Blend;
 		pm.Transmission = m.Transmission;
@@ -38,6 +39,7 @@ void PtScene::Build(const Scene& inS)
 		pm.BaseColorTexture = m.BaseColorTexture;
 		pm.MetallicRoughnessTexture = m.MetallicRoughnessTexture;
 		pm.EmissiveTexture = m.EmissiveTexture;
+		pm.OcclusionTexture = m.OcclusionTexture;
 		pm.NormalTexture = m.NormalTexture;
 		HasTranslucent = HasTranslucent || m.Blend || inS.IsCutOut(m);
 		Materials.push_back(pm);

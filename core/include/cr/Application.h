@@ -36,6 +36,8 @@ struct FrameStats
 //   --width/--height <n>  window size
 //   --exposure <f>        radiance multiplier before tone mapping (default: scene file, else 1)
 //   --gamma <g>           display gamma (default: scene file, else 2.2)
+//   --debug-view <name>   show one kind of surface data, unlit, instead of the lit image: None (default), BaseColor, Normal, Roughness,
+//                         Metallic, AmbientOcclusion, Emissive, Opacity (see cr/DebugView.h; Scene::DebugMode)
 //   --novsync             disable vsync
 //   --noui                no on-screen UI (clean screenshots)
 //   --gpu <n>             GPU index for kernels that can choose (vk, vkpt, cudapt); default: chosen by the kernel

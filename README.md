@@ -108,14 +108,14 @@ On Windows, replace `./build/bin/cr_viewer` with `.\build\bin\cr_viewer.exe`.
 ./build/bin/cr_viewer --frames 60 --screenshot out.png
 ```
 
-Other options: `--width`, `--height`, `--novsync`, `--noui`, `--gpu <n>` (Vulkan kernels and CUDA: GPU index as listed in the log; Vulkan defaults to the first discrete GPU, CUDA to device 0).
+Other options: `--width`, `--height`, `--novsync`, `--noui`, `--debug-view <name>` (see [Debug views](#debug-views)), `--gpu <n>` (Vulkan kernels and CUDA: GPU index as listed in the log; Vulkan defaults to the first discrete GPU, CUDA to device 0).
 On Windows machines with two GPUs, the `gl` kernel runs on the one Windows assigns to the program (often the integrated one; change it in Settings > System > Display > Graphics). The log shows which.
 
 Controls: WASD/QE move, hold right mouse button to look, Shift moves faster, F1 toggles shadows, Esc quits.
 
 ## On-screen UI
 
-A panel shows a **Stats** box, a **Scene** drop-down and spinboxes for exposure and gamma. It works on every kernel and window plugin, and it is part of `--screenshot` images; pass `--noui` for clean renders (e.g. to compare kernels). While the mouse is over the panel, a field is being typed into, or a drop-down is open, the camera does not react and Esc does not quit.
+A panel shows a **Stats** box, a **Scene** drop-down, spinboxes for exposure and gamma and a **Debug View** drop-down (below). It works on every kernel and window plugin, and it is part of `--screenshot` images; pass `--noui` for clean renders (e.g. to compare kernels). While the mouse is over the panel, a field is being typed into, or a drop-down is open, the camera does not react and Esc does not quit.
 
 The **Scene** drop-down, just above the exposure and gamma controls, lists every `.json` file of `assets/scenes` (found once, at startup, sorted by name). Picking one unloads the current scene and loads the new one without restarting, on every kernel: raster kernels release and rebuild their meshes, textures, IBL and sky, path tracers rebuild their BVH and acceleration structures and restart accumulation, and the camera goes to the new scene's viewpoint. If the file does not load, the current scene stays. `--scene` decides the first scene (without it, the built-in demo). When `--scene` is a `.json` inside `assets/scenes`, its entry is selected; for any other scene (a `.json` elsewhere, an `.obj`, a `.gltf`) the drop-down shows an extra first entry, `(External Scene)` (`(Built-in Demo)` without `--scene`), and the listed scenes stay selectable; that extra entry disappears as soon as another scene is picked and loaded (it could not be reloaded). The drop-down is part of the UI, so it is absent with `--noui`. Apps add one with `cr::ui::Combo` plus `Application::SceneEntries()`, `SelectedSceneEntry()` and `RequestScene()`, and rebuild what depends on the scene in `OnSceneChanged()`; the switch happens at the start of the next frame, never while rendering.
 
@@ -324,6 +324,16 @@ Sample scenes are in `assets/scenes/`: `cornell.json`, `demo.json`, `furnace.jso
 `assets/textures/uv_checker.png` (8x8 labelled cells, "A1" at the top left) is used on the demo spheres. Apply it to a model to check UV layout and texture filtering.
 
 `cr_viewer` adds a default sun (intensity π) when a scene has no lights, no emissive materials and no background, which is typical for bare model files.
+
+## Debug views
+
+The **Debug View** drop-down (last widget of the panel, after the spinboxes) or `--debug-view <name>` (`None`, `BaseColor`, `Normal`, `Roughness`, `Metallic`, `AmbientOcclusion` or `AO`, `Emissive`, `Opacity`; case and `-`/`_` ignored; `--debug` is already the graphics debug context) replaces the image by one kind of surface data, unlit. `None` (default) is the normal rendering, unchanged. It is `Scene::DebugMode` (`cr/DebugView.h`), read every frame by every kernel like exposure and gamma, kept when another scene is picked, and changing it restarts the path tracers' accumulation. It works on all kernels (`gl`, `vk`, `sw`, `dx11`, `dx12`, `swpt`, `cudapt`, `vkpt`, `dx12pt`), so screenshots (use `--noui`) are comparable.
+
+- No lights, shadows, environment, tone map, exposure or gamma: the **raw value** goes to the 8-bit back buffer, so a linear 0.8 reads as 204. The background (sky included) is **black**.
+- Values are those the shading code uses, textures included: `BaseColor` = colour x texture (linear; glass: its tint); `Normal` = world-space shading normal after normal mapping, back faces flipped, mapped to 0..1 (`n * 0.5 + 0.5`); `Roughness` = roughness x texture G, at least `kMIN_ROUGHNESS`, grey; `Metallic` = metallic x texture B, grey; `AmbientOcclusion` = occlusion factor x occlusion texture R, grey; `Emissive` = emissive x texture; `Opacity` = opacity x base colour texture alpha, grey.
+- The first visible surface shows its data. Cut-out surfaces (not blended, alpha below 0.5) and fully transparent blended ones are looked through; other blended surfaces and glass count as opaque and show their own values (no blending, no refraction).
+- The path tracers shoot one primary ray through the pixel centre (no jitter, bounces or random numbers), so the result is noise free. Raster kernels draw everything in one opaque pass with the same `forward.frag`; the two families differ slightly at silhouettes and where textures are minified (raster kernels use mipmaps, the path tracers filter the top level only).
+- Port rule: `forward.frag`, `PathTracing.h` (`PtDebugColor`), `pathtrace.rgen` and `pathtrace.hlsl` implement it; change them together.
 
 ## Adding a technique
 

@@ -3,10 +3,13 @@
 //
 //   cr_viewer [--window sdl3|glfw] [--render gl|vk|sw|swpt|cudapt] [--scene assets/scenes/cornell.json]
 //
+// The panel has a Debug View drop-down (or --debug-view <name>): one kind of material data, unlit (cr/DebugView.h).
+//
 // Controls: WASD/QE move, right mouse button look, Shift faster, F1 toggle shadows (raster), Esc quit.
 
 #include <cr/Application.h>
 #include <cr/Camera.h>
+#include <cr/DebugView.h>
 #include <cr/ForwardRenderer.h>
 #include <cr/Log.h>
 #include <cr/Renderer.h>
@@ -111,6 +114,12 @@ protected:
 		// Every renderer reads these two each frame.
 		cr::ui::SpinBox("Exposure", GetScene().Exposure, 0.1f, 1e-4f);
 		cr::ui::SpinBox("Gamma", GetScene().Gamma, 0.1f, 0.1f);
+		// One kind of surface data, unlit, instead of the lit image (cr/DebugView.h).
+		i32 debugView = i32(GetScene().DebugMode);
+		if (cr::ui::Combo("Debug View", debugView, cr::DebugViewNames()))
+		{
+			GetScene().DebugMode = cr::DebugView(debugView);
+		}
 		cr::ui::EndPanel();
 	}
 

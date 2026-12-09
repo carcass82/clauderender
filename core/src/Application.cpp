@@ -1,5 +1,6 @@
 #include "cr/Application.h"
 
+#include "cr/DebugView.h"
 #include "cr/Image.h"
 #include "cr/Log.h"
 #include "cr/Primitives.h"
@@ -98,6 +99,7 @@ void Application::ApplyPendingScene()
 		LogError("Scene '{}' not loaded, keeping the current one", path);
 		return;
 	}
+	fresh.DebugMode = SceneData.DebugMode; // a viewing mode: survives the switch
 	SceneData = cr::Move(fresh);
 	SelectedEntry = entry;
 	// The virtual entry (always first, no path) stands for a scene that can no longer be reloaded: drop it.
@@ -141,6 +143,17 @@ bool Application::Startup()
 	// --exposure wins over the scene file.
 	SceneData.Exposure = cr::Max(1e-4f, ParsedArgs.GetFloat("exposure", SceneData.Exposure)); // NaN: 1e-4
 	SceneData.Gamma = cr::Max(0.1f, ParsedArgs.GetFloat("gamma", SceneData.Gamma));
+
+	if (ParsedArgs.Has("debug-view") && !ParseDebugView(ParsedArgs.Get("debug-view"), SceneData.DebugMode))
+	{
+		cr::String valid;
+		for (const cr::String& name : DebugViewNames())
+		{
+			valid += (valid.empty() ? "" : ", ") + name;
+		}
+		LogError("Unknown --debug-view '{}' (one of: {})", ParsedArgs.Get("debug-view"), valid);
+		return false;
+	}
 
 	// The render kernel decides what the window has to create (GL context, Vulkan surface, ...).
 	DevicePlugin = PluginLoader::LoadRenderDevice(renderName);
@@ -225,6 +238,8 @@ i32 Application::Run(i32 inArgc, char** inArgv)
 		          "  --exposure <f>       radiance multiplier before tone mapping (default: "
 		          "scene, else 1)\n"
 		          "  --gamma <g>          display gamma (default: scene, else 2.2)\n"
+		          "  --debug-view <name>  show one kind of surface data, unlit: None (default), BaseColor, Normal,\n"
+		          "                       Roughness, Metallic, AmbientOcclusion, Emissive, Opacity\n"
 		          "  --novsync            disable vsync\n"
 		          "  --noui               no on-screen UI\n"
 		          "  --gpu <n>            GPU index (vk, vkpt, cudapt, dx11, dx12, dx12pt)\n"

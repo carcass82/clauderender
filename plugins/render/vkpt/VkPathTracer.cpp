@@ -25,6 +25,8 @@ struct GpuMaterial
 	i32 Blend;
 	f32 Transmission, Ior;
 	i32 BaseColorTexture, MetallicRoughnessTexture, EmissiveTexture, NormalTexture;
+	f32 AmbientOcclusion;
+	i32 OcclusionTexture;
 };
 struct GpuLight
 {
@@ -52,6 +54,7 @@ struct PushConstants
 	f32 Exposure;
 	i32 EnvironmentRes; // 0 = no importance sampling
 	f32 InvGamma;
+	i32 DebugMode; // cr::DebugView, 0 = lit
 };
 static_assert(sizeof(PushConstants) <= 128); // guaranteed push constant size
 
@@ -454,7 +457,9 @@ void VkPathTracer::SetScene(const cr::Scene& inScene)
 		                     m.BaseColorTexture,
 		                     m.MetallicRoughnessTexture,
 		                     m.EmissiveTexture,
-		                     m.NormalTexture});
+		                     m.NormalTexture,
+		                     m.AmbientOcclusion,
+		                     m.OcclusionTexture});
 	}
 
 	cr::Array<GpuTexture> textures;
@@ -554,6 +559,7 @@ void VkPathTracer::Render(const cr::Camera& inCamera)
 	inCamera.RayBasis(view.Forward, view.Right, view.Up);
 	view.Width = size.x;
 	view.Height = size.y;
+	view.DebugMode = i32(Scene.Source->DebugMode);
 	const usize pixelCount = usize(size.x) * size.y;
 	const bool restart = !(view == View); // camera moved or window resized
 	if (restart)
@@ -621,7 +627,8 @@ void VkPathTracer::Render(const cr::Camera& inCamera)
 	                         Scene.Source->Sky.IsValid() ? Scene.Source->Sky.Size : 0,
 	                         Scene.Source->Exposure,
 	                         Scene.HostView().EnvironmentRes,
-	                         1.0f / Scene.Source->Gamma};
+	                         1.0f / Scene.Source->Gamma,
+	                         View.DebugMode};
 	const bool ok = Submit(
 		[&](VkCommandBuffer inCommands)
 		{

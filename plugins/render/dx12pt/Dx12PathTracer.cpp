@@ -29,6 +29,8 @@ struct GpuMaterial
 	i32 Blend;
 	f32 Transmission, Ior;
 	i32 BaseColorTexture, MetallicRoughnessTexture, EmissiveTexture, NormalTexture;
+	f32 AmbientOcclusion;
+	i32 OcclusionTexture;
 };
 struct GpuLight
 {
@@ -62,8 +64,9 @@ struct PushConstants
 	f32 Exposure;
 	i32 EnvironmentRes; // 0 = no importance sampling
 	f32 InvGamma;
+	i32 DebugMode; // cr::DebugView, 0 = lit
 };
-static_assert(sizeof(PushConstants) == 100);
+static_assert(sizeof(PushConstants) == 104);
 
 constexpr UINT kROOT_CONSTANTS = sizeof(PushConstants) / 4;
 constexpr UINT kFIRST_SRV_PARAM = 2;                 // 0: constants, 1: acceleration structure
@@ -425,7 +428,9 @@ void Dx12PathTracer::SetScene(const cr::Scene& inScene)
 		                     m.BaseColorTexture,
 		                     m.MetallicRoughnessTexture,
 		                     m.EmissiveTexture,
-		                     m.NormalTexture});
+		                     m.NormalTexture,
+		                     m.AmbientOcclusion,
+		                     m.OcclusionTexture});
 	}
 
 	cr::Array<GpuImage> images;
@@ -503,6 +508,7 @@ void Dx12PathTracer::Render(const cr::Camera& inCamera)
 	inCamera.RayBasis(view.Forward, view.Right, view.Up);
 	view.Width = size.x;
 	view.Height = size.y;
+	view.DebugMode = i32(Scene.Source->DebugMode);
 	const usize pixelCount = usize(size.x) * size.y;
 	const bool restart = !(view == View); // camera moved or window resized
 	if (restart)
@@ -572,7 +578,8 @@ void Dx12PathTracer::Render(const cr::Camera& inCamera)
 	                         Scene.Source->Sky.IsValid() ? Scene.Source->Sky.Size : 0,
 	                         Scene.Source->Exposure,
 	                         Scene.HostView().EnvironmentRes,
-	                         1.0f / Scene.Source->Gamma};
+	                         1.0f / Scene.Source->Gamma,
+	                         View.DebugMode};
 	const bool ok = Submit(
 		[&](ID3D12GraphicsCommandList4* inCommands)
 		{

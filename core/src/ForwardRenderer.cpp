@@ -522,7 +522,7 @@ void ForwardRenderer::UpdateFrameData(const Camera& inCamera)
 	frame.SunViewProj = SunViewProj;
 	frame.CameraPosition = cr::Float4(inCamera.Position, 1.0f);
 	frame.Ambient = cr::Float4(SceneRef->Ambient, SceneRef->Exposure);
-	frame.Display = cr::Float4(SceneRef->Gamma, 1.0f / SceneRef->Gamma, 0.0f, 0.0f);
+	frame.Display = cr::Float4(SceneRef->Gamma, 1.0f / SceneRef->Gamma, f32(SceneRef->DebugMode), 0.0f); // z: DebugView, 0 = lit
 	frame.Ibl = cr::Float4(Prefiltered ? 1.0f : 0.0f, f32(kIBL_ROUGH_LEVELS - 1), f32(kDFG_SIZE), f32(kIBL_ROUGH_LEVELS));
 	if (sun)
 	{
@@ -719,6 +719,10 @@ void ForwardRenderer::RenderShadowPass()
 
 cr::Float4 ForwardRenderer::ClearColor() const
 {
+	if (SceneRef && SceneRef->DebugMode != DebugView::eNONE)
+	{
+		return cr::Float4(0.0f, 0.0f, 0.0f, 1.0f); // debug views have a black background
+	}
 	if (SceneRef && SceneRef->Background)
 	{
 		// Same tone map + gamma as forward.frag, so the sky matches the path tracer's.
@@ -732,7 +736,10 @@ cr::Float4 ForwardRenderer::ClearColor() const
 void ForwardRenderer::RenderMainPass(const Camera& /*camera*/)
 {
 	Device.BeginPass({.Color = ClearColor(), .DebugName = "Forward"});
-	DrawSky();
+	if (SceneRef->DebugMode == DebugView::eNONE)
+	{
+		DrawSky();
+	}
 	Device.SetPipeline(ForwardPipeline);
 	Device.BindUniformBuffer(kFRAME_SLOT, FrameBuffer);
 	Device.BindUniformBuffer(kLIGHTS_SLOT, LightsBuffer);
@@ -755,11 +762,13 @@ void ForwardRenderer::Render(const Camera& inCamera)
 	}
 	UpdateFrameData(inCamera);
 	// The shadow map always exists, so the main pass can bind it even with shadows off.
-	if (!ShadowMap || (Settings.Shadows && FindSun() && FindSun()->CastShadows))
+	// Debug views are unlit and opaque: no shadows, and one pass whatever the materials (the first surface shows its own data).
+	const bool debugView = SceneRef->DebugMode != DebugView::eNONE;
+	if (!ShadowMap || (!debugView && Settings.Shadows && FindSun() && FindSun()->CastShadows))
 	{
 		RenderShadowPass();
 	}
-	if (HasTranslucent)
+	if (HasTranslucent && !debugView)
 	{
 		RenderTranslucentPasses(inCamera);
 	}

@@ -12,6 +12,8 @@ struct Material
     int blend;
     float transmission, ior;
     int baseColorTexture, metallicRoughnessTexture, emissiveTexture, normalTexture;
+    float ambientOcclusion;
+    int occlusionTexture;
 };
 struct Light { int type; float3 color; float intensity; float3 position; float3 direction; float range; int castShadows; };
 struct Image { int width, height; uint offset; };
@@ -38,7 +40,7 @@ cbuffer Push : register(b0)
     float3 up; uint lightCount;
     float3 background; float epsilon;
     int hasTranslucent; int environmentSize; float exposure; int environmentRes;
-    float invGamma;
+    float invGamma; int debugView;   // cr::DebugView, 0 = lit
 };
 
 struct Payload { int hitTriangle; };
@@ -689,11 +691,95 @@ uint ToPixel(float3 c)
     return bytes.r | (bytes.g << 8) | (bytes.b << 16) | 0xff000000u;
 }
 
+// Debug views (cr::DebugView, PtDebugColor in PathTracing.h): the data of the first visible surface, raw, unlit.
+float3 DebugColor(Ray ray)
+{
+    for (int step = 0; step < kMaxBounces; ++step) {
+        Hit hit;
+        if (!Trace(ray, hit)) break;
+        Triangle tri = triangles[hit.primitive];
+        Material mat = materials[tri.material];
+        precise float3 hitPosition = ray.origin + ray.direction * hit.t;
+        float w = 1.0 - hit.u - hit.v;
+        float2 uv = HitUv(tri, hit);
+        float3 baseColor = mat.baseColor;
+        float alpha = mat.opacity;
+        if (mat.baseColorTexture >= 0) {
+            float4 texel = SampleTexture(mat.baseColorTexture, uv, true);
+            baseColor *= texel.rgb;
+            alpha *= texel.a;
+        }
+        bool seeThrough = mat.blend != 0 ? alpha <= 0.0 : alpha < 0.5;
+        if (seeThrough) {
+            ray.origin = hitPosition + ray.direction * epsilon;
+            ray.tMax = kInfinity;
+            continue;
+        }
+
+        if (debugView == 1) return baseColor;
+        if (debugView == 2) {
+            float3 wo = -ray.direction;
+            float3 ng = tri.geometricNormal;
+            float3 n = normalize(tri.n0 * w + tri.n1 * hit.u + tri.n2 * hit.v);
+            if (dot(ng, wo) < 0.0) ng = -ng;
+            bool backFace = dot(n, ng) < 0.0;
+            float3 mapped = n;
+            if (mat.normalTexture >= 0)
+                mapped = MapNormal(mat.normalTexture, uv, n, tri.t0 * w + tri.t1 * hit.u + tri.t2 * hit.v);
+            if (backFace) {
+                n = -n;
+                mapped = -mapped;
+            }
+            if (mat.normalTexture >= 0 && dot(mapped, wo) > 0.0) n = mapped;
+            if (dot(n, wo) <= 0.0) n = ng;
+            return n * 0.5 + 0.5;
+        }
+        if (debugView == 3 || debugView == 4) {
+            float metallic = mat.metallic;
+            float roughness = mat.roughness;
+            if (mat.metallicRoughnessTexture >= 0) {
+                float4 texel = SampleTexture(mat.metallicRoughnessTexture, uv, false);
+                roughness *= texel.g;
+                metallic *= texel.b;
+            }
+            float value = debugView == 3 ? clamp(roughness, kMIN_ROUGHNESS, 1.0) : metallic;
+            return float3(value, value, value);
+        }
+        if (debugView == 5) {
+            float occlusion = mat.ambientOcclusion;
+            if (mat.occlusionTexture >= 0) occlusion *= SampleTexture(mat.occlusionTexture, uv, false).r;
+            return float3(occlusion, occlusion, occlusion);
+        }
+        if (debugView == 6) {
+            float3 emissive = mat.emissive;
+            if (mat.emissiveTexture >= 0) emissive *= SampleTexture(mat.emissiveTexture, uv, true).rgb;
+            return emissive;
+        }
+        return float3(alpha, alpha, alpha);
+    }
+    return float3(0.0, 0.0, 0.0);
+}
+
+uint ToRawPixel(float3 c)
+{
+    uint3 bytes = (uint3)(clamp(c, 0.0, 1.0) * 255.0 + 0.5);
+    return bytes.r | (bytes.g << 8) | (bytes.b << 16) | 0xff000000u;
+}
+
 [shader("raygeneration")]
 void RayGen()
 {
     int x = int(DispatchRaysIndex().x), y = int(DispatchRaysIndex().y);
     uint pixel = uint(y * width + x);
+    if (debugView != 0) {
+        precise float2 dndc = float2((float(x) + 0.5) / float(width) * 2.0 - 1.0,
+                                     1.0 - (float(y) + 0.5) / float(height) * 2.0);
+        precise float3 ddirection = normalize(forward + dndc.x * right + dndc.y * up);
+        float3 value = DebugColor(MakeRay(position, ddirection, kInfinity));
+        accum[pixel] = value;
+        pixels[pixel] = ToRawPixel(value);
+        return;
+    }
     SeedRng(uint64_t(pixel), uint64_t(sampleIndex));
     float2 jitter = NextFloat2();
     precise float2 ndc = float2((float(x) + jitter.x) / float(width) * 2.0 - 1.0,

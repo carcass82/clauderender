@@ -16,6 +16,7 @@ set(CORE_HEADERS
     include/cr/Camera.h
     include/cr/CommandLine.h
     include/cr/CubeMap.h
+    include/cr/DebugView.h
     include/cr/Environment.h
     include/cr/EnvironmentSampling.h
     include/cr/ForwardRenderer.h
@@ -63,6 +64,7 @@ set(CORE_SOURCES
     src/ShaderLibrary.cpp
     src/ForwardRenderer.cpp
     src/Application.cpp
+    src/DebugView.cpp
     src/Renderer.cpp
     src/ThreadPool.cpp
     src/Bvh.cpp

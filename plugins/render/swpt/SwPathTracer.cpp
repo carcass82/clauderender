@@ -47,6 +47,7 @@ void SwPathTracer::Render(const cr::Camera& inCamera)
 	inCamera.RayBasis(view.Forward, view.Right, view.Up);
 	view.Width = size.x;
 	view.Height = size.y;
+	view.DebugMode = i32(Scene.Source->DebugMode);
 	if (!(view == View))
 	{ // camera moved or window resized: restart accumulation
 		View = view;

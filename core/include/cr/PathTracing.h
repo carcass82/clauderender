@@ -46,6 +46,7 @@ struct PtMaterial
 	f32 Metallic = 0.0f;
 	f32 Roughness = 0.5f;
 	f32 Reflectance = 0.5f;
+	f32 AmbientOcclusion = 1.0f; // only shown by the debug views (the integrator lights by what it sees)
 	f32 Opacity = 1.0f;
 	bool Blend = false;      // partly see-through (opacity x texture alpha), else cut-out below 0.5
 	f32 Transmission = 0.0f; // chance of the glass (smooth dielectric) event
@@ -53,7 +54,8 @@ struct PtMaterial
 	i32 BaseColorTexture = -1;
 	i32 MetallicRoughnessTexture = -1; // G roughness, B metallic, linear
 	i32 EmissiveTexture = -1;
-	i32 NormalTexture = -1; // tangent space, linear
+	i32 OcclusionTexture = -1; // R, linear
+	i32 NormalTexture = -1;    // tangent space, linear
 };
 
 // RGBA8 texels, rows as in cr::Image.
@@ -90,6 +92,7 @@ struct PtView
 {
 	cr::Float3 Position{0.0f}, Forward{0.0f}, Right{0.0f}, Up{0.0f};
 	i32 Width = 0, Height = 0;
+	i32 DebugMode = 0; // cr::DebugView: a change restarts the accumulation like a camera move
 	bool operator==(const PtView&) const = default;
 };
 
@@ -572,9 +575,128 @@ CR_HD inline cr::Float3 PtTracePath(const PtSceneView& inScene, Ray inRay, Pcg32
 	return radiance;
 }
 
+// A debug view (cr/DebugView.h): the data of the first visible surface along one camera ray, raw. Cut-out surfaces and fully
+// transparent blended ones are looked through (as forward.frag discards them); a miss is black. No random numbers, no bounces.
+CR_HD inline cr::Float3 PtDebugColor(const PtSceneView& inScene, Ray inRay, i32 inMode)
+{
+	for (i32 step = 0; step < kPT_MAX_BOUNCES; ++step)
+	{
+		Hit hit;
+		if (!TraverseBvh<false>(inScene.Bvh, inRay, hit))
+		{
+			break;
+		}
+		const PtTriangle& tri = inScene.Triangles[hit.Triangle];
+		const PtMaterial& mat = inScene.Materials[tri.Material];
+		const cr::Float3 position = inRay.Origin + inRay.Direction * hit.T;
+		const f32 w = 1.0f - hit.U - hit.V;
+		const cr::Float2 uv = tri.Uv0 * w + tri.Uv1 * hit.U + tri.Uv2 * hit.V;
+		cr::Float3 baseColor = mat.BaseColor;
+		f32 alpha = mat.Opacity;
+		if (mat.BaseColorTexture >= 0)
+		{
+			const cr::Float4 texel = PtSampleTexture(inScene, inScene.Textures[mat.BaseColorTexture], uv);
+			baseColor *= cr::Float3(texel);
+			alpha *= texel.a;
+		}
+		if (mat.Blend ? alpha <= 0.0f : alpha < 0.5f)
+		{
+			inRay.Origin = position + inRay.Direction * inScene.Epsilon;
+			continue;
+		}
+
+		switch (DebugView(inMode))
+		{
+		case DebugView::eBASE_COLOR:
+			return baseColor;
+		case DebugView::eNORMAL:
+		{
+			// The shading normal as the integrator derives it.
+			const cr::Float3 wo = -inRay.Direction;
+			cr::Float3 ng = tri.GeometricNormal;
+			cr::Float3 n = cr::Normalize(tri.N0 * w + tri.N1 * hit.U + tri.N2 * hit.V);
+			if (cr::Dot(ng, wo) < 0.0f)
+			{
+				ng = -ng;
+			}
+			const bool backFace = cr::Dot(n, ng) < 0.0f;
+			cr::Float3 mapped = n;
+			if (mat.NormalTexture >= 0)
+			{
+				mapped = PtMapNormal(inScene, inScene.Textures[mat.NormalTexture], uv, n, tri.T0 * w + tri.T1 * hit.U + tri.T2 * hit.V);
+			}
+			if (backFace)
+			{
+				n = -n;
+				mapped = -mapped;
+			}
+			if (mat.NormalTexture >= 0 && cr::Dot(mapped, wo) > 0.0f)
+			{
+				n = mapped;
+			}
+			if (cr::Dot(n, wo) <= 0.0f)
+			{
+				n = ng;
+			}
+			return n * 0.5f + 0.5f;
+		}
+		case DebugView::eROUGHNESS:
+		case DebugView::eMETALLIC:
+		{
+			f32 roughness = mat.Roughness;
+			f32 metallic = mat.Metallic;
+			if (mat.MetallicRoughnessTexture >= 0)
+			{
+				const cr::Float4 texel = PtSampleTexture(inScene, inScene.Textures[mat.MetallicRoughnessTexture], uv, false);
+				roughness *= texel.g;
+				metallic *= texel.b;
+			}
+			const f32 value = DebugView(inMode) == DebugView::eROUGHNESS ? cr::Clamp(roughness, f32(kMIN_ROUGHNESS), 1.0f) : metallic;
+			return cr::Float3(value);
+		}
+		case DebugView::eAMBIENT_OCCLUSION:
+		{
+			f32 occlusion = mat.AmbientOcclusion;
+			if (mat.OcclusionTexture >= 0)
+			{
+				occlusion *= PtSampleTexture(inScene, inScene.Textures[mat.OcclusionTexture], uv, false).r;
+			}
+			return cr::Float3(occlusion);
+		}
+		case DebugView::eEMISSIVE:
+		{
+			cr::Float3 emissive = mat.Emissive;
+			if (mat.EmissiveTexture >= 0)
+			{
+				emissive *= cr::Float3(PtSampleTexture(inScene, inScene.Textures[mat.EmissiveTexture], uv));
+			}
+			return emissive;
+		}
+		default:
+			return cr::Float3(alpha);
+		}
+	}
+	return cr::Float3(0.0f);
+}
+
+// A debug value as RGBA8: no exposure, tone map or gamma.
+CR_HD inline u32 PtRawToPixel(cr::Float3 inC)
+{
+	auto byte = [](f32 inV) { return u32(cr::Clamp(inV, 0.0f, 1.0f) * 255.0f + 0.5f); };
+	return byte(inC.r) | (byte(inC.g) << 8) | (byte(inC.b) << 16) | 0xff000000u;
+}
+
 // Adds sample number `sampleIndex` of pixel (x, y) to `accum` and returns the tone-mapped average.
 CR_HD inline u32 PtShadePixel(const PtSceneView& inScene, const PtView& inView, i32 inX, i32 inY, u32 inSampleIndex, cr::Float3& inoutAccum)
 {
+	if (inView.DebugMode != 0)
+	{
+		// The pixel centre, always the same value: nothing to accumulate (the buffer holds the value of the last call).
+		const cr::Float2 ndc((inX + 0.5f) / inView.Width * 2.0f - 1.0f, 1.0f - (inY + 0.5f) / inView.Height * 2.0f);
+		const Ray ray{inView.Position, cr::Normalize(inView.Forward + ndc.x * inView.Right + ndc.y * inView.Up)};
+		inoutAccum = PtDebugColor(inScene, ray, inView.DebugMode);
+		return PtRawToPixel(inoutAccum);
+	}
 	const auto pixel = u32(inY * inView.Width + inX);
 	Pcg32 rng(pixel, inSampleIndex); // one stream per (pixel, sample): deterministic
 	cr::Float2 jitter = rng.NextFloat2();
