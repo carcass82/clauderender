@@ -1,0 +1,13 @@
+{
+"//": "DamageHelmet - ported from Tracy scenes.",
+"//": "model from https://github.com/KhronosGroup/glTF-Sample-Assets/blob/main/Models/DamagedHelmet/glTF-Embedded/DamagedHelmet.gltf",
+"//": "sky HDR from http://www.smartibl.com/store/archive/Helipad_GoldenHour/",
+"camera": { "position": [0, 0.2, -3], "target": [0.0, -0.2, 0.0], "fov": 45 },
+"environment": "../textures/heliport.hdr",
+"objects": [
+    { "model": "../meshes/DamagedHelmet.gltf", "rotate": [0, 180, 0] }
+],
+"lights": [
+    { "type": "point", "position": [2, 5, -1], "color": [1, 1, 1], "intensity": 10, "range": 10 }
+]
+}

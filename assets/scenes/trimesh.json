@@ -1,0 +1,24 @@
+{
+"//": "Scene to test triangular mesh mixed with builtin shapes - ported from Tracy scenes.",
+"//": "model from https://users.cs.utah.edu/~natevm/newell_teaset/",
+"camera": { "position": [0.5, 0.5, 1.5], "target": [0, 0, 0], "fov": 60 },
+"background": [0, 0, 0],
+"ambient": [0, 0, 0],
+"materials": {
+    "light":  { "baseColor": 0.85, "reflectance": 0, "emissive": 5 },
+    "grey":   { "baseColor": 0.2, "reflectance": 0, "roughness": 1, "metallic": 0 },
+    "copper": { "baseColor": [0.95, 0.64, 0.54], "reflectance": 0, "roughness": 0.2, "metallic": 1 },
+    "gold":   { "baseColor": [1, 0.71, 0.29], "reflectance": 0, "roughness": 0.1, "metallic": 1 },
+    "glass":  { "baseColor": 1, "transmission": 1, "ior": 1.5 }
+},
+"objects": [
+    { "shape": "sphere", "material": "light", "translate": [2, 5, -1], "scale": 2 },
+    { "shape": "sphere", "material": "gold", "translate": [-1, 0, -1], "scale": 1 },
+    { "shape": "sphere", "material": "glass", "translate": [0.5, -0.25, -1], "scale": 0.5 },
+    { "shape": "plane", "material": "grey", "translate": [0, -0.5, 0],  "scale": [10, 1, 10] },
+    { "model": "../meshes/teapot.obj", "material": "copper", "translate": [0, -0.5, 0], "rotate": [0, -90, 0], "scale": 0.15 }
+],
+"lights": [
+    { "type": "point", "position": [2, 5, -1], "color": [1, 1, 1], "intensity": 10, "range": 10 }
+]
+}
