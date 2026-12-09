@@ -162,10 +162,10 @@ add_subdirectory(core)
 
 set(CMAKE_FOLDER Common)
 if(CR_BUILD_RENDER_VK OR CR_BUILD_RENDER_VKPT OR CR_BUILD_RENDER_SW OR CR_BUILD_RENDER_DX11 OR CR_BUILD_RENDER_DX12)
-    add_subdirectory(plugins/common)
+    add_subdirectory(plugins/common/glsl)
 endif()
 if(CR_BUILD_RENDER_DX11 OR CR_BUILD_RENDER_DX12)
-    add_subdirectory(plugins/common_d3d)
+    add_subdirectory(plugins/common/d3d)
 endif()
 
 set(CMAKE_FOLDER Window)

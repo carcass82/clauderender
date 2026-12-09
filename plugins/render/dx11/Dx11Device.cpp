@@ -1,7 +1,7 @@
 // Direct3D 11 render kernel ("--render dx11").
 //
 // Runs the same GLSL shaders as the GL, Vulkan and software kernels: glslang compiles them to SPIR-V,
-// SPIRV-Cross (plugins/common_d3d) turns that into HLSL and FXC compiles it to shader model 5.0.
+// SPIRV-Cross (plugins/common/d3d) turns that into HLSL and FXC compiles it to shader model 5.0.
 // Keeps the framework's OpenGL conventions so images match the GL kernel:
 //   - clip depth -1..1 is remapped to 0..1 in the vertex shader;
 //   - offscreen render targets store rows bottom-up: their vertex shaders negate clip y (a second

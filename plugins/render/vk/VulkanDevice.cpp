@@ -4,7 +4,7 @@
 // - Pipelines: VkPipelines are created lazily at the first draw, one per (pipeline, attachment formats),
 //   because PipelineDesc does not know the render target formats. Rendering uses dynamic rendering.
 // - Bindings: one fixed pipeline layout with a push-descriptor set. Slots are pushed at draw time.
-//   Binding ranges per resource kind are in plugins/common/GlslCompiler.h.
+//   Binding ranges per resource kind are in plugins/common/glsl/GlslCompiler.h.
 // - Conventions match the GL kernel: clip-space depth is [-1, 1] (VK_EXT_depth_clip_control) and the
 //   back buffer viewport is flipped, so the same matrices and shaders give the same image. Offscreen
 //   targets are *not* flipped: their rows are stored bottom-up as in GL, so sampling them with

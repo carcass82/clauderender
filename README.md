@@ -237,7 +237,7 @@ The Direct3D 12 path tracer (`plugins/render/dx12pt`, `--render dx12pt`, Windows
 - **Output vs `vkpt`** (RTX 2060, 1280x720, 32 spp): the furnace is identical, `demo` and `sky` differ by at most 3/255, `cornell` on 16 pixels (at most 28/255), `materials.json` on about 1% of pixels (at most 28/255). Normal maps add scattered pixels that differ more (`maps.json`: up to 33/255 at 64 spp, 16/255 at 512 spp).
 
 The Vulkan kernel (`plugins/render/vk`) runs the GLSL files in `shaders/glsl/` unchanged:
-- **Shaders:** glslang compiles them to SPIR-V at startup. GL binding numbers are per resource kind, Vulkan's are shared, so bindings are moved into ranges (uniform buffers 0+, textures 16+, storage buffers 32+, images 48+; `plugins/common/GlslCompiler.h`).
+- **Shaders:** glslang compiles them to SPIR-V at startup. GL binding numbers are per resource kind, Vulkan's are shared, so bindings are moved into ranges (uniform buffers 0+, textures 16+, storage buffers 32+, images 48+; `plugins/common/glsl/GlslCompiler.h`).
 - **Binding:** one push-descriptor set (`VK_KHR_push_descriptor`); slots work as in GL. The slot counts are in `cr/RenderDevice.h`: 8 uniform buffers and 16 textures on every raster kernel, and at most 4 storage buffers and 4 storage images where a kernel supports them (the Direct3D kernels support neither, `sw` no storage images). That is 32 in all, the number of push descriptors Vulkan guarantees.
 - **Pipelines:** created at the first draw for each set of attachment formats (dynamic rendering).
 - **GL conventions:** clip-space depth is -1..1 (`VK_EXT_depth_clip_control`). The back buffer viewport is flipped, offscreen targets are not, so render targets have GL's row order and shadow-map lookups stay the same.
@@ -246,7 +246,7 @@ The Vulkan kernel (`plugins/render/vk`) runs the GLSL files in `shaders/glsl/` u
 - Screenshots match the GL kernel: on the same GPU the difference is at most a few 1/255 steps; across GPUs, texture filtering differs slightly.
 
 The Direct3D kernels (`plugins/render/dx11`, `plugins/render/dx12`, Windows only) run the same GLSL files too:
-- **Shaders:** `plugins/common_d3d` (`cr_hlsl`) turns the SPIR-V of the Vulkan kernel's compiler into HLSL with SPIRV-Cross, and FXC compiles it (shader model 5.0 for `dx11`, 5.1 for `dx12`). Resources keep their GL slots: uniform buffers b0.., textures t0.. with samplers s0.., vertex inputs and varyings are `TEXCOORD<location>`. `cr_hlsl_test` (run by `ctest`) translates and compiles every raster shader.
+- **Shaders:** `plugins/common/d3d` (`cr_hlsl`) turns the SPIR-V of the Vulkan kernel's compiler into HLSL with SPIRV-Cross, and FXC compiles it (shader model 5.0 for `dx11`, 5.1 for `dx12`). Resources keep their GL slots: uniform buffers b0.., textures t0.. with samplers s0.., vertex inputs and varyings are `TEXCOORD<location>`. `cr_hlsl_test` (run by `ctest`) translates and compiles every raster shader.
 - **GL conventions:** the vertex shader remaps clip depth -1..1 to 0..1. Offscreen targets keep GL's bottom-up rows through a second variant of the vertex shader with clip y negated (compiled on first use) and a flipped front face; the back buffer needs neither. The back buffer is a linear `R8G8B8A8_UNORM` flip-model swap chain.
 - **`dx11`:** feature level 11.1 (constant buffers are bound with offset and size). Resources are released at once; the runtime defers the destruction.
 - **`dx12`:** one command list per frame in flight (2). Buffer and texture updates are copies from an upload ring recorded in order with the draws, so `UpdateBuffer` followed by a draw behaves as in GL. Resource states are tracked per resource and transitions are recorded where a resource is used. One root signature: root CBVs b0-b7, one table of 16 SRVs and one of 16 samplers. SRVs are copied into a per-frame ring when the bound set changes; sampler sets are cached. Pipeline states are created at the first draw for each set of target formats. `GenerateMips` renders the mips with a small pass.
@@ -255,7 +255,7 @@ The Direct3D kernels (`plugins/render/dx11`, `plugins/render/dx12`, Windows only
 - **Output vs `gl`** on the same GPU (1280x720, `cornell`, `demo`, `sky`): at most 2/255.
 
 The software rasterizer (`plugins/render/sw`) also runs `shaders/glsl/` unchanged, so one shader edit shows up in `gl`, `vk` and `sw`:
-- **Shaders:** the Vulkan kernel's compiler (`plugins/common/GlslCompiler`) turns them into SPIR-V, then SPIRV-Tools inlines every function and turns local variables into SSA values. `Spirv.cpp` interprets the result.
+- **Shaders:** the Vulkan kernel's compiler (`plugins/common/glsl/GlslCompiler`) turns them into SPIR-V, then SPIRV-Tools inlines every function and turns local variables into SSA values. `Spirv.cpp` interprets the result.
 - **Interpreter:** 4 lanes at a time: one 2x2 pixel quad (which gives the derivatives for mip selection), or 4 vertices. Lanes run together while control flow is uniform and meet again at merge blocks when it is not. `discard` makes a lane a helper: it keeps running so its neighbours' derivatives stay valid.
 - **Unsupported SPIR-V** is reported when the shader is created, not rendered wrong. Not supported: compute shaders, storage images, separate samplers, cube maps, line and point primitives, 64/16-bit types.
 - **Pipeline:**
