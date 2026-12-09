@@ -265,7 +265,7 @@ The GL, Vulkan and software raster kernels can't use emissive surfaces as lights
 - **Orientation:** rows are taken as top first, unless a KTX file's `KTXorientation` says otherwise.
 - **glTF:** plain image references work; the `MSFT_texture_dds` and `KHR_texture_basisu` extensions do not.
 
-`--scene` takes a `.json` scene file, an `.obj`, or a `.gltf` / `.glb`. JSON scenes can also include models with `"model": "path"`. Without `--scene`, a built-in demo scene is used. `Application` loads the scene before `OnInit()`; get it with `GetScene()`.
+`--scene` takes a `.json` scene file, an `.obj`, or a `.gltf` / `.glb`. JSON scenes can also include models with `"model": "path"`, which keep their own materials (the `.mtl` of an OBJ, the materials of a glTF) unless the object has a `"material"`. Without `--scene`, a built-in demo scene is used. `Application` loads the scene before `OnInit()`; get it with `GetScene()`.
 
 ```json
 {
@@ -280,7 +280,8 @@ The GL, Vulkan and software raster kernels can't use emissive surfaces as lights
   "objects": [
     { "shape": "quad",   "size": [2, 2], "material": "white", "rotate": [-90, 0, 0] },
     { "shape": "sphere", "material": "metal", "translate": [0, 0.5, 0], "scale": 0.5 },
-    { "model": "models/bunny.obj", "scale": 2 }
+    { "model": "models/bunny.obj", "scale": 2 },
+    { "model": "models/teapot.obj", "material": "metal", "translate": [1, 0, 0] }
   ],
   "lights": [
     { "type": "directional", "direction": [-0.5, -1, -0.3], "color": [1, 1, 1], "intensity": 3 },
@@ -290,6 +291,7 @@ The GL, Vulkan and software raster kernels can't use emissive surfaces as lights
 ```
 
 - **Shapes:** `cube` (1 m), `sphere` (diameter 1), `plane` (`size`, `uvScale`) and `quad` (`size: [w, h]`, faces +Z).
+- **Models:** `"material": "<name>"` on a `"model"` object replaces all the materials of the model with that scene material (a name from `"materials"`, or `default`); without it the model keeps its own. There is no per-part override.
 - **Transforms:** `translate`, then `rotate` (degrees, applied X then Y then Z), then `scale` (a number or `[x, y, z]`).
 - **Materials:** every field is optional. A material named `default` always exists. A texture is multiplied by its factor; when a texture is given without the factor, the factor is 1.
 

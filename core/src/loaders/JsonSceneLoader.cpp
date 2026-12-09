@@ -214,11 +214,29 @@ void Parse(const json& inRoot, Context& inoutCtx)
 		if (obj.contains("model"))
 		{
 			// Load the model into the same scene, then move its new instances into place.
-			usize firstInstance = scene.Instances.size();
+			const i32 overrideMaterial = obj.contains("material") ? inoutCtx.MaterialIndex(obj) : -1;
+			const usize firstInstance = scene.Instances.size();
+			const usize firstMesh = scene.Meshes.size();
+			const usize firstMaterial = scene.Materials.size();
+			const usize firstImage = scene.Images.size();
 			cr::String path = (inoutCtx.Dir / obj["model"].get<cr::String>()).string();
 			if (!LoadScene(path, scene))
 			{
 				throw SceneError("cannot load model '" + path + "'");
+			}
+			if (overrideMaterial >= 0)
+			{
+				// "material" replaces every material of the model. Those it brought are dropped, or the renderers would
+				// still load their textures and enable their translucency passes. Loaders only append to these arrays.
+				for (usize i = firstMesh; i < scene.Meshes.size(); ++i)
+				{
+					for (SubMesh& sub : scene.Meshes[i].SubMeshes)
+					{
+						sub.MaterialIndex = overrideMaterial;
+					}
+				}
+				scene.Materials.erase(scene.Materials.begin() + isize(firstMaterial), scene.Materials.end());
+				scene.Images.erase(scene.Images.begin() + isize(firstImage), scene.Images.end());
 			}
 			for (usize i = firstInstance; i < scene.Instances.size(); ++i)
 			{

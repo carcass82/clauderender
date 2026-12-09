@@ -1,0 +1,7 @@
+{
+  "materials": { "copper": { "metallic": 1, "baseColor": [0.95, 0.64, 0.54] } },
+  "objects": [
+    { "model": "two.obj" },
+    { "model": "two.obj", "material": "copper", "translate": [2, 0, 0] }
+  ]
+}

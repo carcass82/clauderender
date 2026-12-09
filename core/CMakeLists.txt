@@ -104,3 +104,11 @@ target_link_libraries(cr_brdf_test PRIVATE crcore)
 set_target_properties(cr_brdf_test PROPERTIES BUILD_RPATH "$ORIGIN" FOLDER Tests)
 cr_set_warnings(cr_brdf_test)
 add_test(NAME brdf COMMAND cr_brdf_test)
+
+# Scene loading self-test (fixtures in tests/data).
+add_executable(cr_scene_test tests/SceneTest.cpp)
+target_link_libraries(cr_scene_test PRIVATE crcore)
+target_compile_definitions(cr_scene_test PRIVATE CR_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/data")
+set_target_properties(cr_scene_test PROPERTIES BUILD_RPATH "$ORIGIN" FOLDER Tests)
+cr_set_warnings(cr_scene_test)
+add_test(NAME scene_loader COMMAND cr_scene_test)

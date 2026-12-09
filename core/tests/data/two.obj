@@ -1,0 +1,9 @@
+mtllib two.mtl
+v 0 0 0
+v 1 0 0
+v 0 1 0
+v 1 1 0
+usemtl red
+f 1 2 3
+usemtl blue
+f 2 4 3
