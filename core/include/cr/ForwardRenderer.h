@@ -144,7 +144,7 @@ protected:
 	ShaderHandle CompositeShader;
 	PipelineHandle BlendPipeline, GlassPipeline, CompositePipeline;
 	BufferHandle FullscreenTriangle;
-	SamplerHandle ScreenSampler; // linear, clamped: refraction lookups
+	SamplerHandle ScreenSampler; // trilinear, clamped: refraction lookups (rough glass reads blurrier mips)
 	SamplerHandle PointSampler;  // nearest: composite copy (depth textures)
 	TextureHandle OpaqueColor, OpaqueDepth;
 	FramebufferHandle OpaqueFramebuffer;

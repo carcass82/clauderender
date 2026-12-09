@@ -59,6 +59,6 @@ Applies to all new and edited code. `.clang-tidy` enforces the naming rules (`re
 - `shaders/glsl/pathtrace.rgen` and `shaders/hlsl/pathtrace.hlsl` are ports of `PathTracing.h` and `Random.h` samplers: **change all of them together**.
 - CPU/CUDA parity depends on no fast-math: no `/fp:fast`, `-ffast-math`, `-march=native` in core, no `--use_fast_math` for CUDA (built with `--fmad=false`).
 - The material model is written three times: `core/include/cr/Brdf.h`, `shaders/glsl/brdf.glsl` (raster kernels and `vkpt`) and `shaders/hlsl/pathtrace.hlsl`: **change them together**.
-- `assets/scenes/furnace.json` (white furnace: Lambert and white metal spheres) must render uniform at 186/255 in the path tracers (judge at 1024 spp: the metal sphere is noisy).
+- `assets/scenes/furnace.json` (white furnace: Lambert, white metal and rough glass spheres) must render uniform at 186/255 in the path tracers (judge at 1024 spp: the metal sphere is noisy).
 - Conventions on every kernel: OpenGL clip space (depth -1..1), render targets stored bottom-up, 256-byte aligned uniform buffer offsets. `gl_FragCoord.y` on the back buffer is not portable between GL and Vulkan.
 - `external/` holds vendored deps (tinyobjloader, tinygltf, volk, VMA, bcdec); versions in `external/README.md`. `.hdr` files are marked binary in `.gitattributes`.

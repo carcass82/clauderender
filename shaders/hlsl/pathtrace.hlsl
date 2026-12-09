@@ -337,6 +337,12 @@ float SmithGgxVisibility(float NoV, float NoL, float alpha)
     return 0.5 / (lambdaV + lambdaL);
 }
 
+float SmithGgxG1(float NoV, float alpha)
+{
+    float a2 = alpha * alpha;
+    return 2.0 * NoV / (NoV + sqrt(a2 + (1.0 - a2) * NoV * NoV));
+}
+
 float SchlickWeight(float cosTheta)
 {
     float m = clamp(1.0 - cosTheta, 0.0, 1.0);
@@ -477,6 +483,23 @@ bool SampleDielectric(Material mat, bool entering, float3 n, float3 ng, float3 w
     return refracted ? side < 0.0 : side > 0.0;
 }
 
+// Rough dielectric: SampleDielectric on a visible GGX normal (see PtSampleRoughDielectric in PathTracing.h).
+bool SampleRoughDielectric(Material mat, bool entering, float3 n, float3 ng, float3 wo, float alpha, float u, float2 u2,
+                           out float3 wi, out bool refracted, out float weight)
+{
+    float3 t, b;
+    BuildOrthonormalBasis(n, t, b);
+    float3 v = float3(dot(wo, t), dot(wo, b), dot(wo, n));
+    float3 h = SampleGgxVisibleNormal(v, alpha, u2);
+    float3 m = normalize(t * h.x + b * h.y + n * h.z);
+    weight = 0.0;
+    wi = float3(0.0, 0.0, 0.0);
+    refracted = false;
+    if (dot(m, wo) <= 0.0 || !SampleDielectric(mat, entering, m, ng, wo, u, wi, refracted)) return false;
+    weight = SmithGgxG1(abs(dot(n, wi)), alpha);
+    return weight > 0.0;
+}
+
 // --- Integrator ---
 float3 TracePath(Ray ray)
 {
@@ -535,13 +558,27 @@ float3 TracePath(Ray ray)
         if (mat.normalTexture >= 0 && dot(mapped, wo) > 0.0) n = mapped; // else keep the vertex normal
         precise float3 origin = hitPosition + ng * epsilon;
 
+        float metallic = mat.metallic;
+        float roughness = mat.roughness;
+        if (mat.metallicRoughnessTexture >= 0) {
+            float4 texel = SampleTexture(mat.metallicRoughnessTexture, uv, false);
+            roughness *= texel.g;
+            metallic *= texel.b;
+        }
+
         bool glass = false;
         if (mat.transmission > 0.0) glass = mat.transmission >= 1.0 || NextFloat() < mat.transmission;
         if (glass) {
             bool entering = dot(tri.geometricNormal, ray.direction) < 0.0;
             float3 wi;
             bool refracted = false;
-            if (!SampleDielectric(mat, entering, n, ng, wo, NextFloat(), wi, refracted)) break;
+            float choice = NextFloat();
+            if (roughness > kMIN_ROUGHNESS) {
+                float2 microfacet = NextFloat2();
+                float weight = 0.0;
+                if (!SampleRoughDielectric(mat, entering, n, ng, wo, RoughnessToAlpha(roughness), choice, microfacet, wi, refracted, weight)) break;
+                throughput *= weight;
+            } else if (!SampleDielectric(mat, entering, n, ng, wo, choice, wi, refracted)) break;
             if (refracted) {
                 throughput *= mat.baseColor;
                 origin = hitPosition - ng * epsilon;
@@ -560,13 +597,6 @@ float3 TracePath(Ray ray)
         // Smooth shading can turn the normal away from the viewer at silhouettes, where the BRDF would
         // be black: use the geometric normal there.
         if (dot(n, wo) <= 0.0) n = ng;
-        float metallic = mat.metallic;
-        float roughness = mat.roughness;
-        if (mat.metallicRoughnessTexture >= 0) {
-            float4 texel = SampleTexture(mat.metallicRoughnessTexture, uv, false);
-            roughness *= texel.g;
-            metallic *= texel.b;
-        }
         float NoV = clamp(dot(n, wo), 0.0, 1.0);
         Brdf brdf = MakeBrdf(baseColor, metallic, roughness, mat.reflectance, NoV);
         float specularProbability = SpecularProbability(brdf);

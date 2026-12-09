@@ -272,6 +272,36 @@ CR_HD inline bool PtSampleDielectric(const PtMaterial& inMat,
 	return outRefracted ? side < 0.0f : side > 0.0f;
 }
 
+// Rough dielectric (Walter et al., "Microfacet Models for Refraction through Rough Surfaces", 2007): the
+// smooth case above, applied to a visible GGX normal instead of the surface normal. Sampling those
+// normals and choosing reflection by the Fresnel term leaves the weight G2 / G1(wo); with a separable
+// Smith G2 that is the masking of the new direction. Single scattering: energy is lost at high
+// roughness. `outWeight` multiplies the throughput.
+CR_HD inline bool PtSampleRoughDielectric(const PtMaterial& inMat,
+                                          bool inEntering,
+                                          const cr::Float3& inN,
+                                          const cr::Float3& inNg,
+                                          const cr::Float3& inWo,
+                                          f32 inAlpha,
+                                          f32 inU,
+                                          const cr::Float2& inU2,
+                                          cr::Float3& outWi,
+                                          bool& outRefracted,
+                                          f32& outWeight)
+{
+	cr::Float3 t, b;
+	BuildOrthonormalBasis(inN, t, b);
+	const cr::Float3 v(cr::Dot(inWo, t), cr::Dot(inWo, b), cr::Dot(inWo, inN));
+	const cr::Float3 h = SampleGgxVisibleNormal(v, inAlpha, inU2);
+	const cr::Float3 m = cr::Normalize(t * h.x + b * h.y + inN * h.z);
+	if (cr::Dot(m, inWo) <= 0.0f || !PtSampleDielectric(inMat, inEntering, m, inNg, inWo, inU, outWi, outRefracted))
+	{
+		return false;
+	}
+	outWeight = SmithGgxG1(cr::Abs(cr::Dot(inN, outWi)), inAlpha);
+	return outWeight > 0.0f;
+}
+
 // Radiance along one camera ray.
 CR_HD inline cr::Float3 PtTracePath(const PtSceneView& inScene, Ray inRay, Pcg32& inoutRng)
 {
@@ -351,13 +381,34 @@ CR_HD inline cr::Float3 PtTracePath(const PtSceneView& inScene, Ray inRay, Pcg32
 		}
 		cr::Float3 origin = position + ng * inScene.Epsilon;
 
-		// Glass: a delta lobe taken with probability `transmission` (no light sampling for it).
+		f32 metallic = mat.Metallic;
+		f32 roughness = mat.Roughness;
+		if (mat.MetallicRoughnessTexture >= 0)
+		{
+			const cr::Float4 texel = PtSampleTexture(inScene, inScene.Textures[mat.MetallicRoughnessTexture], uv, false);
+			roughness *= texel.g;
+			metallic *= texel.b;
+		}
+
+		// Glass, taken with probability `transmission` (no light sampling for it): a delta lobe when smooth,
+		// a rough dielectric otherwise.
 		if (mat.Transmission > 0.0f && (mat.Transmission >= 1.0f || inoutRng.NextFloat() < mat.Transmission))
 		{
 			const bool entering = cr::Dot(tri.GeometricNormal, inRay.Direction) < 0.0f;
 			cr::Float3 wi;
 			bool refracted = false;
-			if (!PtSampleDielectric(mat, entering, n, ng, wo, inoutRng.NextFloat(), wi, refracted))
+			const f32 choice = inoutRng.NextFloat();
+			if (roughness > kMIN_ROUGHNESS)
+			{
+				const cr::Float2 microfacet = inoutRng.NextFloat2();
+				f32 weight = 0.0f;
+				if (!PtSampleRoughDielectric(mat, entering, n, ng, wo, RoughnessToAlpha(roughness), choice, microfacet, wi, refracted, weight))
+				{
+					break;
+				}
+				throughput *= weight;
+			}
+			else if (!PtSampleDielectric(mat, entering, n, ng, wo, choice, wi, refracted))
 			{
 				break;
 			}
@@ -389,14 +440,6 @@ CR_HD inline cr::Float3 PtTracePath(const PtSceneView& inScene, Ray inRay, Pcg32
 		if (cr::Dot(n, wo) <= 0.0f)
 		{
 			n = ng;
-		}
-		f32 metallic = mat.Metallic;
-		f32 roughness = mat.Roughness;
-		if (mat.MetallicRoughnessTexture >= 0)
-		{
-			const cr::Float4 texel = PtSampleTexture(inScene, inScene.Textures[mat.MetallicRoughnessTexture], uv, false);
-			roughness *= texel.g;
-			metallic *= texel.b;
 		}
 		const Brdf brdf = MakeBrdf(baseColor, metallic, roughness, mat.Reflectance, inScene.Dfg, cr::Clamp(cr::Dot(n, wo), 0.0f, 1.0f));
 		const f32 specularProbability = PtSpecularProbability(brdf);

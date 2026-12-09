@@ -334,7 +334,7 @@ void ForwardRenderer::SetScene(const Scene& inScene)
 	{
 		CompositeShader = LoadShader(Device, "composite");
 		EnsureFullscreenTriangle();
-		ScreenSampler = Device.CreateSampler({.Mipmaps = false, .Address = AddressMode::eCLAMP_TO_EDGE});
+		ScreenSampler = Device.CreateSampler({.Mipmaps = true, .Address = AddressMode::eCLAMP_TO_EDGE});
 		PointSampler = Device.CreateSampler(
 			{.MinFilter = Filter::eNEAREST, .MagFilter = Filter::eNEAREST, .Mipmaps = false, .Address = AddressMode::eCLAMP_TO_EDGE});
 		PipelineDesc composite;
@@ -638,7 +638,7 @@ bool ForwardRenderer::EnsureOpaqueTarget()
 	Device.DestroyTexture(OpaqueDepth);
 	const TextureUsage usage = TextureUsage::eSAMPLED | TextureUsage::eRENDER_TARGET;
 	OpaqueColor = Device.CreateTexture(
-		{.Format = PixelFormat::eRGB_A8, .Width = size.x, .Height = size.y, .Usage = usage, .DebugName = "OpaqueColor"});
+		{.Format = PixelFormat::eRGB_A8, .Width = size.x, .Height = size.y, .MipLevels = 0, .Usage = usage, .DebugName = "OpaqueColor"});
 	OpaqueDepth = Device.CreateTexture(
 		{.Format = PixelFormat::eDEPTH32_F, .Width = size.x, .Height = size.y, .Usage = usage, .DebugName = "OpaqueDepth"});
 	OpaqueFramebuffer = Device.CreateFramebuffer({.Colors = {OpaqueColor}, .Depth = OpaqueDepth, .DebugName = "Opaque"});
@@ -666,6 +666,7 @@ void ForwardRenderer::RenderTranslucentPasses(const Camera& inCamera)
 		bindFrame();
 		DrawScene(true, DrawFilter::eOPAQUE);
 		Device.EndPass();
+		Device.GenerateMips(OpaqueColor);
 
 		Device.BeginPass({.Color = ClearColor(), .DebugName = "Translucent"});
 		Device.SetPipeline(CompositePipeline);

@@ -91,8 +91,9 @@ vec2 ScreenUV(vec3 worldPos)
 }
 
 // Linear radiance of the opaque scene seen from `origin` along `dir`. The distance to it is taken
-// from the opaque depth at `uv` (the surface straight behind); the ray end is then looked up.
-vec3 SceneRadiance(vec3 origin, vec3 dir, vec2 uv)
+// from the opaque depth at `uv` (the surface straight behind); the ray end is then looked up, in mip
+// level `lod` of the image: rough glass blurs what is seen through it.
+vec3 SceneRadiance(vec3 origin, vec3 dir, vec2 uv, float lod)
 {
     float depth = texture(sceneDepth, clamp(uv, 0.0, 1.0)).r;
     vec4 p = frame.invViewProj * vec4(uv * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0);
@@ -100,7 +101,7 @@ vec3 SceneRadiance(vec3 origin, vec3 dir, vec2 uv)
     vec4 clip = frame.viewProj * vec4(origin + dir * dist, 1.0);
     if (clip.w <= 0.0)   // behind the camera: nothing on screen
         return frame.ibl.x > 0.0 ? Environment(dir, 0.0) : frame.ambient.rgb;
-    vec3 c = pow(texture(sceneColor, clip.xy / clip.w * 0.5 + 0.5).rgb, vec3(frame.display.x));
+    vec3 c = pow(textureLod(sceneColor, clip.xy / clip.w * 0.5 + 0.5, lod).rgb, vec3(frame.display.x));
     return c / max(1.0 - c, vec3(1.0 / 255.0)) / frame.ambient.w;   // undo exposure and tone map of main()
 }
 
@@ -165,14 +166,22 @@ void main()
             vec3 out_ = refract(dir, -normalize(exitPos - center), ior);
             if (dot(out_, out_) > 0.0) dir = out_;   // else total internal reflection: keep going straight
         }
-        vec3 behind = SceneRadiance(exitPos, dir, ScreenUV(exitPos));
+
+        // Roughness blurs the lookups: the mip level grows with it (Filament's rule, scaled down for low
+        // IORs, which bend little). Smooth glass reads level 0, as before.
+        float glassRoughness = clamp(material.surface.y * metallicRoughness.g, kMIN_ROUGHNESS, 1.0);
+        ivec2 sceneSize = textureSize(sceneColor, 0);
+        float maxLod = log2(float(max(sceneSize.x, sceneSize.y)));
+        float lod = (glassRoughness - kMIN_ROUGHNESS) / (1.0 - kMIN_ROUGHNESS) * clamp(ior * 2.0 - 2.0, 0.0, 1.0) * maxLod;
+
+        vec3 behind = SceneRadiance(exitPos, dir, ScreenUV(exitPos), lod);
 
         vec3 R = reflect(-V, N);
-        vec3 reflected = SceneRadiance(vWorldPos, R, ScreenUV(vWorldPos));
+        vec3 reflected = SceneRadiance(vWorldPos, R, ScreenUV(vWorldPos), lod);
 
         vec3 glass = (1.0 - fresnel) * behind * material.baseColor.rgb + fresnel * reflected;
-        // Highlights: the lights' mirror images. Glass is smooth, whatever its roughness.
-        Brdf coat = Brdf(vec3(0.0), vec3(f0), 1.0, kMIN_ROUGHNESS * kMIN_ROUGHNESS, vec3(1.0), vec3(0.0));
+        // Highlights: the lights' mirror images, widened by the roughness.
+        Brdf coat = Brdf(vec3(0.0), vec3(f0), 1.0, RoughnessToAlpha(glassRoughness), vec3(1.0), vec3(0.0));
         if (frame.sunColor.w > 0.0)
             glass += DirectLight(coat, N, V, -normalize(frame.sunDirection.xyz), frame.sunColor.rgb);
         for (int i = 0; i < pointCount; ++i) {

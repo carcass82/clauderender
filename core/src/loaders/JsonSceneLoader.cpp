@@ -196,13 +196,14 @@ void Parse(const json& inRoot, Context& inoutCtx)
 		}
 		mat.BaseColor = Vec3(m, "baseColor", mat.BaseColor);
 		mat.Metallic = cr::Clamp(Float(m, "metallic", mat.Metallic), 0.0f, 1.0f);
-		mat.Roughness = cr::Clamp(Float(m, "roughness", mat.Roughness), 0.0f, 1.0f);
+		mat.Transmission = cr::Clamp(Float(m, "transmission", mat.Transmission), 0.0f, 1.0f);
+		// Glass is clear unless it says otherwise: roughness frosts it.
+		mat.Roughness = cr::Clamp(Float(m, "roughness", mat.Transmission > 0.0f ? 0.0f : mat.Roughness), 0.0f, 1.0f);
 		mat.Reflectance = cr::Clamp(Float(m, "reflectance", mat.Reflectance), 0.0f, 1.0f);
 		mat.AmbientOcclusion = cr::Clamp(Float(m, "ambientOcclusion", mat.AmbientOcclusion), 0.0f, 1.0f);
 		mat.Emissive = Vec3(m, "emissive", mat.Emissive);
 		mat.Opacity = Float(m, "opacity", mat.Opacity);
 		mat.Blend = mat.Opacity < 1.0f;
-		mat.Transmission = cr::Clamp(Float(m, "transmission", mat.Transmission), 0.0f, 1.0f);
 		mat.Ior = cr::Max(Float(m, "ior", mat.Ior), 1.0f);
 		inoutCtx.Materials[name] = i32(scene.Materials.size());
 		scene.Materials.push_back(mat);

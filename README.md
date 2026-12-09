@@ -150,7 +150,8 @@ Translucent objects in `ForwardRenderer` (`gl`, `vk`, `sw`) are drawn after the 
   - Refraction is traced through the object's bounding sphere: in through the surface and out through the far side, so a glass ball inverts the image like a lens.
   - The opaque depth gives the distance to the background.
   - Reflections are looked up in the same image.
-  - Limits: glass does not see other translucent objects or anything off screen. The refraction is exact only for spheres.
+  - `roughness` blurs both lookups: the target has a mip chain (built after the opaque pass) and the shader reads level `roughness × maxLevel`, scaled down for IORs near 1, which bend little. Smooth glass reads level 0. The mips are a 2x2 box filter of the tone-mapped 8-bit image, so strong blur is blocky and highlights are not HDR. The lights' highlights widen with the roughness.
+  - Limits: glass does not see other translucent objects or anything off screen. The refraction is exact only for spheres. A blurred lookup can pick up objects in front of the glass.
 - Scenes without translucent materials run the same single pass as before.
 
 Shaders are read from `shaders/<language>/` in the source tree at startup. You can edit them and restart without rebuilding.
@@ -188,10 +189,10 @@ The path tracer. Its integrator is `core/include/cr/PathTracing.h`: header-only 
   - The background acts as a constant environment light.
 - **Materials:** the model above, sampled as a mixture of a cosine lobe and the GGX visible normals, weighted by what each reflects. Where smooth shading turns a normal away from the viewer (silhouettes), the face normal is used.
 - **Maps:** base colour, metallic-roughness, emissive and normal textures, read as in the raster shader, but without mipmaps. Occlusion maps are ignored: the occlusion is traced. Where a mapped normal faces away from the viewer, the vertex normal is used instead, so the far side of a strong bump looks flatter than in the raster kernels.
-- **Glass** (`transmission > 0`): smooth dielectric. Exact Fresnel picks reflection or refraction (total internal reflection included), and refraction is tinted by `baseColor`. `roughness` is ignored. It is a delta lobe, so glass blocks shadow rays and light reaches through it only as caustics found by BSDF sampling. These caustics are noisy, as in the Cornell box. In a furnace with glass spheres the mean stays at 186/255, but about 0.2% of the pixels, at the silhouettes, are darker (down to 175).
+- **Glass** (`transmission > 0`): a dielectric. Exact Fresnel picks reflection or refraction (total internal reflection included), and refraction is tinted by `baseColor`. With `roughness` at its minimum (0.045) it is a delta lobe; above it, a rough dielectric (Walter et al. 2007): a visible GGX normal is sampled (the sampler of the opaque BRDF) and the same Fresnel choice is made about it, with the masking of the new direction as weight (`PtSampleRoughDielectric`). Single scattering only, so a rough glass loses a little energy (a furnace sphere at roughness 0.3 is within 2/255 of the background). Glass blocks shadow rays and light reaches through it only as caustics found by BSDF sampling. These caustics are noisy, as in the Cornell box. In a furnace with glass spheres the mean stays at 186/255, but about 0.2% of the pixels, at the silhouettes, are darker (down to 175).
 - **See-through surfaces:** a surface with `opacity` < 1 lets (1 - opacity × texture alpha) of the paths and shadow rays through. A cut-out one (not blended, opacity × texture alpha below 0.5) lets them all through. A shadow ray crossing more than 16 surfaces counts as blocked.
 - **Path termination:** Russian roulette from bounce 3.
-- **Unbiasedness check:** `assets/scenes/furnace.json` (white furnace test: a white Lambert sphere and a white metal one) must render as a uniform image, value 186/255. At 1024 spp the mean is 186.000 and single pixels are within 2/255 (noise of the metal sphere).
+- **Unbiasedness check:** `assets/scenes/furnace.json` (white furnace test: a white Lambert sphere, a white metal one and a rough glass one) must render as a uniform image, value 186/255. At 1024 spp the mean is 186.000 and single pixels are within 2/255 (noise of the metal sphere).
 - **`cudapt` vs `swpt`:** screenshots are identical except for a handful of pixels off by 1/255 (about 1 in 200,000). pow/sin/cos differ by an ulp between glibc and CUDA. The CUDA code is built with `--fmad=false`, and the CPU build has no FMA contraction, so all other float math matches exactly. On Windows (MSVC) the match is similar: at 640x360 and 256 spp, at most a dozen pixels per sample scene differ, by 1/255 (`maps.json`: up to 6/255). Keep it that way: no `/fp:fast` or `-ffast-math`/`-march=native` on the core, no `--use_fast_math` on the plugin.
 - On an RTX 2060 (Windows), `cudapt` runs about 9x faster than `swpt` on 12 CPU threads at 640x360 (cornell, 1024 spp: 5 s vs 46 s, startup and window presentation included).
 
@@ -299,7 +300,7 @@ The GL, Vulkan and software raster kernels can't use emissive surfaces as lights
   |---|---|---|
   | `baseColor` | `[0.8, 0.8, 0.8]` | `baseColorTexture` (sRGB, with alpha) |
   | `metallic` | 0 | `metallicRoughnessTexture`: blue channel (glTF layout) |
-  | `roughness` | 0.5, at least 0.045 in shading | `metallicRoughnessTexture`: green channel |
+  | `roughness` | 0.5 (0 for glass), at least 0.045 in shading | `metallicRoughnessTexture`: green channel |
   | `reflectance` | 0.5: non-metals reflect 4% head on (`0.16 reflectance²`) | |
   | `ambientOcclusion` | 1; raster ambient and environment light only | `occlusionTexture` (red) |
   | `emissive` | black | `emissiveTexture` (sRGB) |
@@ -310,7 +311,7 @@ The GL, Vulkan and software raster kernels can't use emissive surfaces as lights
   The older Phong names (`diffuse`, `specular`, `shininess`, `diffuseTexture`, `specularTexture`) are rejected with an error naming the replacement. Without an environment, `ambient` lights every material as a uniform environment would.
 - **Translucency:**
   - `opacity` < 1 makes the material see-through. Raster kernels alpha-blend it; path tracers let that fraction of rays through. With `opacity` 1, texture alpha below 0.5 is cut out. The holes let light through in shadows too. Blended surfaces are different: they cast solid shadows in the raster kernels.
-  - `transmission` (0..1) makes it glass: smooth, refracting with index `ior` and tinted by `baseColor`.
+  - `transmission` (0..1) makes it glass: refracting with index `ior` and tinted by `baseColor`. `roughness` frosts it (blurred refraction and reflection); a JSON glass material without `"roughness"` is clear, not 0.5. glTF and OBJ materials keep their own roughness.
 - **glTF:** factors and textures map one to one, including `alphaMode`, `KHR_materials_transmission`, `KHR_materials_emissive_strength` and `KHR_materials_ior` (which also sets `reflectance`). Not read: texture transforms, occlusion strength, normal scale, clear coat, sheen, `KHR_materials_specular`.
 - **OBJ:** `Kd` is the base colour, `Ke` emission, `d` opacity, `Ni` the index of refraction, with `map_Kd`, `map_Ke` and `norm`/`map_Bump`. Metallic and roughness come from `Pm`/`Pr` and `map_Pm`/`map_Pr` (two maps of the same size); without `Pr`, roughness is derived from `Ns`. `Ks` and `map_Ks` are ignored, with a warning.
 - **Light fields:** `type`, `color`, `intensity`, `position`, `direction`, `range`, `castShadows`.

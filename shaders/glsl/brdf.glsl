@@ -27,6 +27,13 @@ float SmithGgxVisibility(float NoV, float NoL, float alpha)
     return 0.5 / (lambdaV + lambdaL);
 }
 
+// Smith masking of one direction.
+float SmithGgxG1(float NoV, float alpha)
+{
+    float a2 = alpha * alpha;
+    return 2.0 * NoV / (NoV + sqrt(a2 + (1.0 - a2) * NoV * NoV));
+}
+
 float SchlickWeight(float cosTheta)
 {
     float m = clamp(1.0 - cosTheta, 0.0, 1.0);

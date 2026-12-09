@@ -2,6 +2,7 @@
 #include "Ibl.h"
 
 #include "cr/Brdf.h"
+#include "cr/PathTracing.h"
 #include "cr/Types.h"
 #include "cr/base/Containers.h"
 #include "cr/base/Math.h"
@@ -174,6 +175,48 @@ void TestParameters(const cr::Array<cr::Float2>& inDfg)
 	}
 }
 
+// Rough glass: the weights of the sampled reflections and refractions average to the interface's albedo.
+// That is below 1 (single scattering loses the paths that need a second microfacet bounce) but close for
+// smooth surfaces, and never above it.
+void TestRoughDielectric()
+{
+	cr::PtMaterial glass;
+	glass.Ior = 1.5f;
+	constexpr i32 kSIDE = 128;
+	for (const bool entering : {true, false})
+	{
+		for (const f32 roughness : {0.1f, 0.3f, 0.6f})
+		{
+			for (const f32 noV : {0.2f, 0.6f, 1.0f})
+			{
+				const f32 alpha = cr::RoughnessToAlpha(roughness);
+				const cr::Float3 v = ViewDirection(noV);
+				f64 sum = 0.0, refractedShare = 0.0;
+				for (i32 y = 0; y < kSIDE; ++y)
+				{
+					for (i32 x = 0; x < kSIDE; ++x)
+					{
+						const cr::Float2 u2((f32(x) + 0.5f) / kSIDE, (f32(y) + 0.5f) / kSIDE);
+						const f32 golden = f32(y * kSIDE + x) * 0.61803398875f;
+						const f32 choice = golden - cr::Floor(golden);
+						cr::Float3 wi;
+						bool refracted = false;
+						f32 weight = 0.0f;
+						if (cr::PtSampleRoughDielectric(glass, entering, kNORMAL, kNORMAL, v, alpha, choice, u2, wi, refracted, weight))
+						{
+							sum += weight;
+							refractedShare += refracted ? 1.0 : 0.0;
+						}
+					}
+				}
+				const f64 albedo = sum / f64(kSIDE * kSIDE);
+				Check(albedo <= 1.001 && albedo > (roughness < 0.2f ? 0.93 : 0.65), entering ? "glass albedo (entering)" : "glass albedo (leaving)", roughness, noV, albedo, 1.0);
+				Check(refractedShare > 0.0 || !entering, "glass refracts", roughness, noV, refractedShare, 1.0);
+			}
+		}
+	}
+}
+
 } // namespace
 
 int main()
@@ -183,6 +226,7 @@ int main()
 	TestSampling();
 	TestWhiteMetal(dfg);
 	TestParameters(dfg);
+	TestRoughDielectric();
 	cr::Print("%s\n", Failures == 0 ? "OK" : "FAILED");
 	return Failures == 0 ? 0 : 1;
 }
