@@ -2,7 +2,27 @@
 
 A small C++20 graphics framework for implementing and trying out rendering techniques. Builds and runs on Linux and Windows.
 This project is based on [Tracy](https://github.com/carcass82/Tracy) and extends it with features and backends I wanted to add but never had the time to implement.
+
 As the name *may suggest*, this project was also a great test bench for learning to work with AI coding assistants.
+
+## Screenshots
+
+|![teapot](doc/img/teapotscene.jpg)|
+|:---:|
+|a simple scene mixing built-in and [OBJ](https://en.wikipedia.org/wiki/Wavefront_.obj_file) meshes with dielectric, metal and emissive materials|
+
+|![cornell](doc/img/cornell.jpg)|
+|:--:|
+|the [Cornell Box](https://en.wikipedia.org/wiki/Cornell_box) scene *with a twist*|
+
+|![spheres](doc/img/spheres.jpg)|
+|:---|
+| - 1st row: metal spheres with roughness going from 0 to 1<br/> - 2nd row: smooth spheres with their metalness going from 1 to 0<br/> - 3rd row: a dielectric material with its roughness growing from 0 to 1<br/> - 4th row: glass spheres with a [*IOR*](https://en.wikipedia.org/wiki/List_of_refractive_indices) of 1.5 and roughness going from 0 to 1<br/> - 5th row: translucent spheres with IOR from 1 to 2 |
+
+Finally *ClaudeRender* tries to achieve the same rendering results for both raytracing and raster render paths. Here's an example with DX12 backends, with a [glTF](https://en.wikipedia.org/wiki/GlTF) mesh and an HDR background used for [IBL](https://en.wikipedia.org/wiki/Image-based_lighting)
+|*DX12 Raytracing with DXR*        | *DX12*                          |
+|:--------------------------------:|:--------------------------------:
+|![dx12dxr](doc/img/helmet-pt.jpg) | ![dx12](doc/img/helmet.jpg)     |
 
 ## Project Overview
 
