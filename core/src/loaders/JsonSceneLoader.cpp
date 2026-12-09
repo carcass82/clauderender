@@ -3,6 +3,7 @@
 #include "cr/Log.h"
 #include "cr/Primitives.h"
 #include "cr/Scene.h"
+#include "cr/ToneMapNames.h"
 #include "cr/Types.h"
 #include "cr/base/Containers.h"
 #include "cr/base/FileSystem.h"
@@ -143,6 +144,10 @@ void Parse(const json& inRoot, Context& inoutCtx)
 	}
 	scene.Exposure = cr::Max(Float(inRoot, "exposure", scene.Exposure), 1e-4f);
 	scene.Gamma = cr::Max(Float(inRoot, "gamma", scene.Gamma), 0.1f);
+	if (inRoot.contains("tonemap") && !ParseToneMapper(inRoot["tonemap"].get<cr::String>(), scene.ToneMapping))
+	{
+		throw SceneError("unknown tonemap '" + inRoot["tonemap"].get<cr::String>() + "' (Reinhard, Linear, Uncharted2, ACES)");
+	}
 
 	if (inRoot.contains("camera"))
 	{

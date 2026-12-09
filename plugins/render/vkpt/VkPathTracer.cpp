@@ -54,7 +54,8 @@ struct PushConstants
 	f32 Exposure;
 	i32 EnvironmentRes; // 0 = no importance sampling
 	f32 InvGamma;
-	i32 DebugMode; // cr::DebugView, 0 = lit
+	i32 DebugMode;  // cr::DebugView, 0 = lit
+	i32 ToneMapper; // cr::ToneMapper
 };
 static_assert(sizeof(PushConstants) <= 128); // guaranteed push constant size
 
@@ -629,7 +630,8 @@ void VkPathTracer::Render(const cr::Camera& inCamera)
 	                         Scene.Source->Exposure,
 	                         Scene.HostView().EnvironmentRes,
 	                         1.0f / Scene.Source->Gamma,
-	                         View.DebugMode};
+	                         View.DebugMode,
+	                         i32(Scene.Source->ToneMapping)};
 	const bool ok = Submit(
 		[&](VkCommandBuffer inCommands)
 		{

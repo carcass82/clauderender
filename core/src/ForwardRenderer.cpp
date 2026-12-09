@@ -12,6 +12,7 @@
 #include "cr/Brdf.h"
 #include "cr/Log.h"
 #include "cr/ShaderLibrary.h"
+#include "cr/ToneMap.h"
 
 namespace cr
 {
@@ -522,7 +523,7 @@ void ForwardRenderer::UpdateFrameData(const Camera& inCamera)
 	frame.SunViewProj = SunViewProj;
 	frame.CameraPosition = cr::Float4(inCamera.Position, 1.0f);
 	frame.Ambient = cr::Float4(SceneRef->Ambient, SceneRef->Exposure);
-	frame.Display = cr::Float4(SceneRef->Gamma, 1.0f / SceneRef->Gamma, f32(SceneRef->DebugMode), 0.0f); // z: DebugView, 0 = lit
+	frame.Display = cr::Float4(SceneRef->Gamma, 1.0f / SceneRef->Gamma, f32(SceneRef->DebugMode), f32(SceneRef->ToneMapping)); // z: DebugView, 0 = lit; w: ToneMapper
 	frame.Ibl = cr::Float4(Prefiltered ? 1.0f : 0.0f, f32(kIBL_ROUGH_LEVELS - 1), f32(kDFG_SIZE), f32(kIBL_ROUGH_LEVELS));
 	if (sun)
 	{
@@ -727,7 +728,7 @@ cr::Float4 ForwardRenderer::ClearColor() const
 	{
 		// Same tone map + gamma as forward.frag, so the sky matches the path tracer's.
 		const cr::Float3 exposed = *SceneRef->Background * SceneRef->Exposure;
-		cr::Float3 c = exposed / (1.0f + exposed);
+		const cr::Float3 c = ToneMap(exposed, i32(SceneRef->ToneMapping));
 		return cr::Float4(cr::Pow(c, cr::Float3(1.0f / SceneRef->Gamma)), 1.0f);
 	}
 	return Settings.ClearColor;

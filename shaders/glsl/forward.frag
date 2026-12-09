@@ -1,6 +1,7 @@
 #version 450 core
 #include "common.glsl"
 #include "brdf.glsl"
+#include "tonemap.glsl"
 
 layout(location = 0) in vec3 vWorldPos;
 layout(location = 1) in vec3 vNormal;
@@ -102,7 +103,7 @@ vec3 SceneRadiance(vec3 origin, vec3 dir, vec2 uv, float lod)
     if (clip.w <= 0.0)   // behind the camera: nothing on screen
         return frame.ibl.x > 0.0 ? Environment(dir, 0.0) : frame.ambient.rgb;
     vec3 c = pow(textureLod(sceneColor, clip.xy / clip.w * 0.5 + 0.5, lod).rgb, vec3(frame.display.x));
-    return c / max(1.0 - c, vec3(1.0 / 255.0)) / frame.ambient.w;   // undo exposure and tone map of main()
+    return InverseToneMap(c, int(frame.display.w)) / frame.ambient.w;   // undo exposure and tone map of main()
 }
 
 void main()
@@ -214,8 +215,8 @@ void main()
         color = mix(color, glass, transmission);
     }
 
-    // Reinhard tone map + gamma: the back buffer is not sRGB.
+    // Tone map (cr::ToneMapper) + gamma: the back buffer is not sRGB.
     color *= frame.ambient.w;   // exposure
-    color = color / (1.0 + color);
+    color = ToneMap(color, int(frame.display.w));
     outColor = vec4(pow(color, vec3(frame.display.y)), blended ? alpha : 1.0);
 }

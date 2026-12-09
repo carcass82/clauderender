@@ -4,6 +4,7 @@
 #include "cr/Image.h"
 #include "cr/Log.h"
 #include "cr/Primitives.h"
+#include "cr/ToneMapNames.h"
 #include "cr/Types.h"
 #include "cr/base/Algorithm.h"
 #include "cr/base/FileSystem.h"
@@ -144,7 +145,18 @@ bool Application::Startup()
 	SceneData.Exposure = cr::Max(1e-4f, ParsedArgs.GetFloat("exposure", SceneData.Exposure)); // NaN: 1e-4
 	SceneData.Gamma = cr::Max(0.1f, ParsedArgs.GetFloat("gamma", SceneData.Gamma));
 
-	if (ParsedArgs.Has("debug-view") && !ParseDebugView(ParsedArgs.Get("debug-view"), SceneData.DebugMode))
+	if (ParsedArgs.Has("tonemap") && !ParseToneMapper(ParsedArgs.Get("tonemap"), SceneData.ToneMapping))
+	{
+		cr::String valid;
+		for (const cr::String& name : ToneMapperNames())
+		{
+			valid += (valid.empty() ? "" : ", ") + name;
+		}
+		LogError("Unknown --tonemap '{}' (one of: {})", ParsedArgs.Get("tonemap"), valid);
+		return false;
+	}
+
+	if (ParsedArgs.Has("debug-view") &&!ParseDebugView(ParsedArgs.Get("debug-view"), SceneData.DebugMode))
 	{
 		cr::String valid;
 		for (const cr::String& name : DebugViewNames())
@@ -253,6 +265,7 @@ i32 Application::Run(i32 inArgc, char** inArgv)
 		          "  --exposure <f>       radiance multiplier before tone mapping (default: "
 		          "scene, else 1)\n"
 		          "  --gamma <g>          display gamma (default: scene, else 2.2)\n"
+		          "  --tonemap <name>     Reinhard (default), Linear, Uncharted2 or ACES (default: scene, else Reinhard)\n"
 		          "  --debug-view <name>  show one kind of surface data, unlit: None (default), BaseColor, Normal,\n"
 		          "                       Roughness, Metallic, AmbientOcclusion, Emissive, Opacity\n"
 		          "  --novsync            disable vsync\n"

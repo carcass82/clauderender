@@ -13,6 +13,7 @@
 #include <cr/ForwardRenderer.h>
 #include <cr/Log.h>
 #include <cr/Renderer.h>
+#include <cr/ToneMapNames.h>
 #include <cr/Types.h>
 #include <cr/Ui.h>
 #include <cr/base/Algorithm.h>
@@ -111,9 +112,14 @@ protected:
 		{
 			RequestScene(entry);
 		}
-		// Every renderer reads these two each frame.
+		// Every renderer reads these three each frame.
 		cr::ui::SpinBox("Exposure", GetScene().Exposure, 0.1f, 1e-4f);
 		cr::ui::SpinBox("Gamma", GetScene().Gamma, 0.1f, 0.1f);
+		i32 toneMapper = i32(GetScene().ToneMapping);
+		if (cr::ui::Combo("Tone Mapper", toneMapper, cr::ToneMapperNames()))
+		{
+			GetScene().ToneMapping = cr::ToneMapper(toneMapper);
+		}
 		// One kind of surface data, unlit, instead of the lit image (cr/DebugView.h).
 		i32 debugView = i32(GetScene().DebugMode);
 		if (cr::ui::Combo("Debug View", debugView, cr::DebugViewNames()))

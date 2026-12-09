@@ -39,6 +39,8 @@ set(CORE_HEADERS
     include/cr/Scene.h
     include/cr/ShaderLibrary.h
     include/cr/ThreadPool.h
+    include/cr/ToneMap.h
+    include/cr/ToneMapNames.h
     include/cr/Types.h
     include/cr/Ui.h
     include/cr/Window.h
@@ -65,6 +67,7 @@ set(CORE_SOURCES
     src/ForwardRenderer.cpp
     src/Application.cpp
     src/DebugView.cpp
+    src/ToneMap.cpp
     src/Renderer.cpp
     src/ThreadPool.cpp
     src/Bvh.cpp
@@ -106,6 +109,13 @@ target_link_libraries(cr_brdf_test PRIVATE crcore)
 set_target_properties(cr_brdf_test PROPERTIES BUILD_RPATH "$ORIGIN" FOLDER Tests)
 cr_set_warnings(cr_brdf_test)
 add_test(NAME brdf COMMAND cr_brdf_test)
+
+# Tone mapping operators (cr/ToneMap.h).
+add_executable(cr_tonemap_test tests/ToneMapTest.cpp)
+target_link_libraries(cr_tonemap_test PRIVATE crcore)
+set_target_properties(cr_tonemap_test PROPERTIES BUILD_RPATH "$ORIGIN" FOLDER Tests)
+cr_set_warnings(cr_tonemap_test)
+add_test(NAME tonemap COMMAND cr_tonemap_test)
 
 # Scene loading self-test (fixtures in tests/data).
 add_executable(cr_scene_test tests/SceneTest.cpp)

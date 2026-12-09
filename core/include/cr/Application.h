@@ -36,6 +36,7 @@ struct FrameStats
 //   --width/--height <n>  window size
 //   --exposure <f>        radiance multiplier before tone mapping (default: scene file, else 1)
 //   --gamma <g>           display gamma (default: scene file, else 2.2)
+//   --tonemap <name>      tone mapping operator: Reinhard, Linear, Uncharted2, ACES (default: scene file, else Reinhard; cr/ToneMap.h)
 //   --debug-view <name>   show one kind of surface data, unlit, instead of the lit image: None (default), BaseColor, Normal, Roughness,
 //                         Metallic, AmbientOcclusion, Emissive, Opacity (see cr/DebugView.h; Scene::DebugMode)
 //   --novsync             disable vsync

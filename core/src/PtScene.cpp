@@ -143,6 +143,7 @@ PtSceneView PtScene::HostView() const
 	}
 	v.Exposure = Source ? Source->Exposure : 1.0f;
 	v.InvGamma = 1.0f / (Source ? Source->Gamma : 2.2f);
+	v.ToneMapper = Source ? i32(Source->ToneMapping) : 0;
 	return v;
 }
 

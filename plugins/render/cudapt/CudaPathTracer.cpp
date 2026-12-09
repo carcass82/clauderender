@@ -123,6 +123,7 @@ void CudaPathTracer::Render(const cr::Camera& inCamera)
 	DeviceView.Lights = Lights.Data();
 	DeviceView.Exposure = Scene.Source->Exposure;
 	DeviceView.InvGamma = 1.0f / Scene.Source->Gamma;
+	DeviceView.ToneMapper = i32(Scene.Source->ToneMapping);
 	DeviceView.LightCount = u32(lights.size());
 
 	if (TimerBegin && TimerEnd)

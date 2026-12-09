@@ -41,6 +41,7 @@ cbuffer Push : register(b0)
     float3 background; float epsilon;
     int hasTranslucent; int environmentSize; float exposure; int environmentRes;
     float invGamma; int debugView;   // cr::DebugView, 0 = lit
+    int toneMapper;                  // cr::ToneMapper
 };
 
 struct Payload { int hitTriangle; };
@@ -682,10 +683,29 @@ float3 TracePath(Ray ray)
     return radiance;
 }
 
+// Tone mapping operators: port of ToneMap() in core/include/cr/ToneMap.h and of shaders/glsl/tonemap.glsl, change them together.
+float3 Uncharted2Partial(float3 x)
+{
+    const float A = 0.15, B = 0.50, C = 0.10, D = 0.20, E = 0.02, F = 0.30;
+    return (x * (A * x + C * B) + D * E) / (x * (A * x + B) + D * F) - E / F;
+}
+
+float3 ToneMap(float3 c, int mapper)
+{
+    c = max(c, 0.0);
+    if (mapper == 1)
+        return min(c, 1.0);
+    if (mapper == 2)
+        return min(Uncharted2Partial(c * 2.0) / Uncharted2Partial(float3(11.2, 11.2, 11.2)), 1.0);
+    if (mapper == 3)
+        return min((c * (2.51 * c + 0.03)) / (c * (2.43 * c + 0.59) + 0.14), 1.0);
+    return c / (1.0 + c);
+}
+
 uint ToPixel(float3 c)
 {
     c *= exposure;
-    c = c / (1.0 + c);
+    c = ToneMap(c, toneMapper);
     c = float3(Pow(c.r, invGamma), Pow(c.g, invGamma), Pow(c.b, invGamma));
     uint3 bytes = (uint3)(clamp(c, 0.0, 1.0) * 255.0 + 0.5);
     return bytes.r | (bytes.g << 8) | (bytes.b << 16) | 0xff000000u;

@@ -4,6 +4,7 @@
 #include "cr/Environment.h"
 #include "cr/Image.h"
 #include "cr/Mesh.h"
+#include "cr/ToneMap.h"
 #include "cr/base/Containers.h"
 #include "cr/base/MathTypes.h"
 #include "cr/base/String.h"
@@ -82,6 +83,7 @@ struct Scene
 	Environment Sky;     // sky cube map; when valid it replaces `background`
 	f32 Exposure = 1.0f; // radiance multiplier before tone mapping, > 0
 	f32 Gamma = 2.2f;    // display encoding after tone mapping: colour^(1 / gamma), > 0
+	ToneMapper ToneMapping = ToneMapper::eREINHARD; // exposed radiance -> [0, 1], before gamma (cr/ToneMap.h)
 	DebugView DebugMode = DebugView::eNONE; // a viewing mode, not scene data: kept when the scene is switched (cr/DebugView.h)
 
 	CR_API Bounds ComputeBounds() const;

@@ -47,6 +47,7 @@ layout(push_constant, scalar) uniform Push {
     int environmentRes;
     float invGamma;
     int debugView;   // cr::DebugView, 0 = lit
+    int toneMapper;  // cr::ToneMapper
 } pc;
 
 layout(location = 0) rayPayloadEXT int hitTriangle;
@@ -63,6 +64,7 @@ struct Ray { vec3 origin; vec3 direction; float tMax; };
 struct Hit { float t, u, v; int triangle; };
 
 #include "brdf.glsl"
+#include "tonemap.glsl"
 
 // --- PCG32 ---
 uint64_t rngState, rngInc;
@@ -579,7 +581,7 @@ vec3 TracePath(Ray ray)
 uint ToPixel(vec3 c)
 {
     c *= pc.exposure;
-    c = c / (1.0 + c);
+    c = ToneMap(c, pc.toneMapper);
     c = vec3(Pow(c.r, pc.invGamma), Pow(c.g, pc.invGamma), Pow(c.b, pc.invGamma));
     uvec3 bytes = uvec3(clamp(c, 0.0, 1.0) * 255.0 + 0.5);
     return bytes.r | (bytes.g << 8) | (bytes.b << 16) | 0xff000000u;

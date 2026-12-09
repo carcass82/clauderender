@@ -142,7 +142,7 @@ Controls: WASD/QE move, hold right mouse button to look, Shift moves faster, F1 
 
 ## On-screen UI
 
-A panel shows a **Stats** box, a **Scene** drop-down, spinboxes for exposure and gamma and a **Debug View** drop-down (below). It works on every kernel and window plugin, and it is part of `--screenshot` images; pass `--noui` for clean renders (e.g. to compare kernels). While the mouse is over the panel, a field is being typed into, or a drop-down is open, the camera does not react and Esc does not quit.
+A panel shows a **Stats** box, a **Scene** drop-down, spinboxes for exposure and gamma, a **Tone Mapper** drop-down (Reinhard, Linear, Uncharted2, ACES) and a **Debug View** drop-down (below). It works on every kernel and window plugin, and it is part of `--screenshot` images; pass `--noui` for clean renders (e.g. to compare kernels). While the mouse is over the panel, a field is being typed into, or a drop-down is open, the camera does not react and Esc does not quit.
 
 The **Scene** drop-down, just above the exposure and gamma controls, lists every `.json` file of `assets/scenes` (found once, at startup, sorted by name). Picking one unloads the current scene and loads the new one without restarting, on every kernel: raster kernels release and rebuild their meshes, textures, IBL and sky, path tracers rebuild their BVH and acceleration structures and restart accumulation, and the camera goes to the new scene's viewpoint. If the file does not load, the current scene stays. `--scene` decides the first scene (without it, the built-in demo). When `--scene` is a `.json` inside `assets/scenes`, its entry is selected; for any other scene (a `.json` elsewhere, an `.obj`, a `.gltf`) the drop-down shows an extra first entry, `(External Scene)` (`(Built-in Demo)` without `--scene`), and the listed scenes stay selectable; that extra entry disappears as soon as another scene is picked and loaded (it could not be reloaded). The drop-down is part of the UI, so it is absent with `--noui`. Apps add one with `cr::ui::Combo` plus `Application::SceneEntries()`, `SelectedSceneEntry()` and `RequestScene()`, and rebuild what depends on the scene in `OnSceneChanged()`; the switch happens at the start of the next frame, never while rendering.
 
@@ -199,7 +199,7 @@ Shaders are read from `shaders/<language>/` in the source tree at startup. You c
 | `vkpt` | Vulkan 1.3 + KHR ray tracing | The same path tracer, ported to GLSL, on hardware ray tracing |
 | `dx12pt` | Direct3D 12 + DXR (Windows) | The same path tracer, ported to HLSL, on hardware ray tracing |
 
-Apps call `cr::CreateRenderer(Device())`. It returns the kernel's own renderer if it has one (`IRenderDevice::CreateRenderer()`), otherwise a `ForwardRenderer`. Every kernel renders the same `cr::Scene` and `cr::Camera`, so screenshots of one scene can be compared directly. All kernels use the same tone mapping (Reinhard + gamma, 2.2 by default).
+Apps call `cr::CreateRenderer(Device())`. It returns the kernel's own renderer if it has one (`IRenderDevice::CreateRenderer()`), otherwise a `ForwardRenderer`. Every kernel renders the same `cr::Scene` and `cr::Camera`, so screenshots of one scene can be compared directly. All kernels use the same tone mapping (Reinhard by default, selectable with `--tonemap`, then gamma, 2.2 by default).
 
 **Material model.** Every kernel shades with the standard model of [Filament](https://google.github.io/filament/Filament.md.html), see "Materials" below for the parameters:
 - Lambert diffuse and GGX specular with height-correlated Smith visibility and Schlick Fresnel, plus compensation for the energy single-scattering GGX loses (so a white metal stays white when rough).
@@ -283,7 +283,9 @@ The GL, Vulkan and software raster kernels can't use emissive surfaces as lights
   - objects do not reflect each other.
 - Cube arrays and mip levels below the top one are ignored or rejected. Volume textures are not supported.
 
-**Exposure:** `"exposure"` in a scene file or `--exposure <f>` (wins) multiplies radiance before the Reinhard tone map. Default 1.
+**Exposure:** `"exposure"` in a scene file or `--exposure <f>` (wins) multiplies radiance before the tone map. Default 1.
+
+**Tone mapping:** `"tonemap"` in a scene file or `--tonemap <name>` (wins) selects the operator that maps exposed radiance to [0, 1] on every kernel; the UI has a drop-down for it. `Reinhard` (default, `c / (1 + c)`), `Linear` (clamp), `Uncharted2` (Hable filmic, exposure bias 2, white point 11.2) and `ACES` (Narkowicz fit). Per channel, applied to the final image only: path tracer accumulation and `--screenshot-hdr` are unaffected, debug views skip it. The white furnace value (186/255) and the reference comparison assume Reinhard. The operators live in `core/include/cr/ToneMap.h`, `shaders/glsl/tonemap.glsl` and `shaders/hlsl/pathtrace.hlsl`.
 
 **Gamma:** `"gamma"` in a scene file or `--gamma <g>` (wins) is the exponent of the output encoding, applied after the tone map. Default 2.2, minimum 0.1. It does not change how textures are decoded.
 
