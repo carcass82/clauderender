@@ -2,6 +2,7 @@
 "//": "DamageHelmet - ported from Tracy scenes.",
 "//": "model from https://github.com/KhronosGroup/glTF-Sample-Assets/blob/main/Models/DamagedHelmet/glTF-Embedded/DamagedHelmet.gltf",
 "//": "sky HDR from http://www.smartibl.com/store/archive/Helipad_GoldenHour/",
+"//": "Fetch the model first: python tools/assets/fetch_assets.py DamagedHelmet (CC BY-NC, not in git).",
 "camera": { "position": [0, 0.2, -3], "target": [0.0, -0.2, 0.0], "fov": 45 },
 "environment": "../textures/heliport.hdr",
 "objects": [

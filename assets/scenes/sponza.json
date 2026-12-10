@@ -1,0 +1,14 @@
+{
+  "//": "Sponza (Crytek, via the Khronos glTF sample models). Cryengine licence: local use only, not part of this repository.",
+  "//": "Fetch the model first: python tools/assets/fetch_assets.py Sponza",
+  "camera": { "position": [-8, 2, -0.3], "target": [0, 2.8, -0.3], "fov": 65 },
+  "environment": "../textures/sky.hdr",
+  "objects": [
+    { "model": "../meshes/sponza/Sponza.gltf" }
+  ],
+  "lights": [
+    { "type": "directional", "direction": [-0.2, -1, -0.3], "color": [1, 0.95, 0.85], "intensity": 8 },
+    { "type": "point", "position": [-5.6, 2.4, -0.3], "color": [1, 0.8, 0.6], "intensity": 8, "range": 8 },
+    { "type": "point", "position": [4.8, 2.4, -0.3], "color": [1, 0.8, 0.6], "intensity": 8, "range": 8 }
+  ]
+}

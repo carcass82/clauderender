@@ -5,3 +5,8 @@ build/
 /tools/reference/.venv/
 /tools/reference/out/
 /tools/perf/out/
+
+# Fetched test scenes (tools/assets)
+/assets/meshes/sponza/
+/assets/textures/sponza/
+/assets/meshes/DamagedHelmet.gltf

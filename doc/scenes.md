@@ -55,6 +55,7 @@
 - **Paths:** relative to the scene file. Keys named `//` are ignored, so you can use them as comments.
 
 Sample scenes are in `assets/scenes/`: `cornell.json`, `demo.json`, `furnace.json`, `sky.json`, `maps.json` (normal and metallic-roughness maps) and `materials.json` (spheres over a grid of metallic and roughness values).
+Two scenes need a model that isn't in git, because its licence doesn't allow free redistribution. Fetch it with `python tools/assets/fetch_assets.py <model>`: `Sponza` for `sponza.json` (262k triangles, cut-out foliage and chains; Cryengine licence) and `DamagedHelmet` for `helmet.json` (CC BY-NC; also used by `tools/perf/bench.ps1`).
 `assets/textures/uv_checker.png` (8x8 labelled cells, "A1" at the top left) is used on the demo spheres. Apply it to a model to check UV layout and texture filtering.
 
 `cr_viewer` adds a default sun (intensity π) when a scene has no lights, no emissive materials and no background, which is typical for bare model files.
