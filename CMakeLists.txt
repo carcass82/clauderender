@@ -74,6 +74,7 @@ find_package(spirv_cross_core CONFIG QUIET)
 find_package(spirv_cross_glsl CONFIG QUIET)
 find_package(spirv_cross_hlsl CONFIG QUIET)   # SPIR-V -> HLSL for the Direct3D kernels (Windows)
 find_path(SPIRV_HEADERS_INCLUDE_DIR spirv/unified1/spirv.hpp)   # opcodes for the SPIR-V interpreter
+find_package(meshoptimizer CONFIG QUIET)   # optional: reorders meshes for the raster kernels
 
 set(_sdl3_found OFF)
 if(TARGET SDL3::SDL3)
@@ -155,6 +156,12 @@ if(WIN32)
 endif()
 option(CR_BUILD_RENDER_DX12PT "Build the Direct3D 12 ray tracing path tracer render plugin" ${_dxc_found})
 
+set(_meshopt_found OFF)
+if(TARGET meshoptimizer::meshoptimizer)
+    set(_meshopt_found ON)
+endif()
+option(CR_MESHOPTIMIZER "Optimize meshes with meshoptimizer for the raster kernels" ${_meshopt_found})
+
 # CMAKE_FOLDER groups targets in IDE project trees (Visual Studio Solution Explorer).
 set(CMAKE_FOLDER External)
 add_subdirectory(external)
@@ -230,4 +237,5 @@ message(STATUS "  render plugin sw   : ${CR_BUILD_RENDER_SW}")
 message(STATUS "  render plugin dx11 : ${CR_BUILD_RENDER_DX11}")
 message(STATUS "  render plugin dx12 : ${CR_BUILD_RENDER_DX12}")
 message(STATUS "  render plugin dx12pt : ${CR_BUILD_RENDER_DX12PT}")
+message(STATUS "  meshoptimizer      : ${CR_MESHOPTIMIZER}")
 message(STATUS "")

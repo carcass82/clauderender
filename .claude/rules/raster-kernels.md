@@ -27,6 +27,12 @@ Translucent objects in `ForwardRenderer` (every raster kernel) are drawn after t
   - Limits: glass does not see other translucent objects or anything off screen. The refraction is exact only for spheres. A blurred lookup can pick up objects in front of the glass.
 - Scenes without translucent materials run the same single pass as before.
 
+## Mesh optimization
+
+With meshoptimizer installed (`CR_MESHOPTIMIZER`, on when found), `ForwardRenderer::SetScene` reorders its GPU copy of each mesh: vertex cache and overdraw per opaque submesh, then vertex fetch order. Translucent submeshes keep their triangle order. The `Scene` is untouched, so the path tracers don't change.
+- No measurable frame time gain on `sponza` and `helmet` at 1280x720: both models are already well ordered and the frame is pixel bound. Not measured on a badly ordered model.
+- Images differ from a build without it on a few pixels (at most 3), most likely where the draw order decides between triangles of equal depth.
+
 ## `vk`
 
 The Vulkan kernel (`plugins/render/vk`) runs the GLSL files in `shaders/glsl/` unchanged:

@@ -14,6 +14,10 @@
 #include "cr/ShaderLibrary.h"
 #include "cr/ToneMap.h"
 
+#ifdef CR_HAVE_MESHOPTIMIZER
+#include <meshoptimizer.h>
+#endif
+
 namespace cr
 {
 
@@ -105,6 +109,56 @@ TextureHandle CreateTextureFromImage(IRenderDevice& inDevice, const Image& inIma
 	inDevice.GenerateMips(tex);
 	return tex;
 }
+
+#ifdef CR_HAVE_MESHOPTIMIZER
+// Reorders the GPU copy of a mesh: triangles for the vertex cache, then for less overdraw, vertices in the order
+// they are fetched. Translucent submeshes keep their triangle order, blending depends on it.
+void OptimizeMesh(const cr::Array<Material>& inMaterials,
+                  const cr::Array<SubMesh>& inSubMeshes,
+                  cr::Array<Vertex>& inoutVertices,
+                  cr::Array<u32>& inoutIndices)
+{
+	if (inoutVertices.empty() || inoutIndices.empty())
+	{
+		return;
+	}
+	for (const SubMesh& sub : inSubMeshes)
+	{
+		if (inMaterials[sub.MaterialIndex].IsTranslucent() || sub.IndexCount == 0)
+		{
+			continue;
+		}
+		u32* indices = inoutIndices.data() + sub.FirstIndex;
+		// meshoptimizer's cost grows with the vertex count: pass only the range this submesh uses.
+		u32 firstVertex = indices[0];
+		u32 lastVertex = indices[0];
+		for (u32 i = 0; i < sub.IndexCount; ++i)
+		{
+			firstVertex = cr::Min(firstVertex, indices[i]);
+			lastVertex = cr::Max(lastVertex, indices[i]);
+		}
+		for (u32 i = 0; i < sub.IndexCount; ++i)
+		{
+			indices[i] -= firstVertex;
+		}
+		const usize vertexCount = lastVertex - firstVertex + 1;
+		meshopt_optimizeVertexCache(indices, indices, sub.IndexCount, vertexCount);
+		// 1.05: give up at most 5% of the vertex cache efficiency.
+		meshopt_optimizeOverdraw(
+			indices, indices, sub.IndexCount, &inoutVertices[firstVertex].Position.x, vertexCount, sizeof(Vertex), 1.05f);
+		for (u32 i = 0; i < sub.IndexCount; ++i)
+		{
+			indices[i] += firstVertex;
+		}
+	}
+	inoutVertices.resize(meshopt_optimizeVertexFetch(inoutVertices.data(),
+	                                                 inoutIndices.data(),
+	                                                 inoutIndices.size(),
+	                                                 inoutVertices.data(),
+	                                                 inoutVertices.size(),
+	                                                 sizeof(Vertex)));
+}
+#endif
 
 } // namespace
 
@@ -277,8 +331,17 @@ void ForwardRenderer::SetScene(const Scene& inScene)
 	for (const MeshData& mesh : inScene.Meshes)
 	{
 		GpuMesh gpu;
-		gpu.VertexBuffer = Device.CreateBuffer({BufferType::eVERTEX, mesh.Vertices.size() * sizeof(Vertex), mesh.Vertices.data(), false, mesh.Name});
-		gpu.IndexBuffer = Device.CreateBuffer({BufferType::eINDEX, mesh.Indices.size() * sizeof(u32), mesh.Indices.data(), false, mesh.Name});
+#ifdef CR_HAVE_MESHOPTIMIZER
+		// Copies: the scene stays as loaded, the path tracers and other users of it are not affected.
+		cr::Array<Vertex> vertices = mesh.Vertices;
+		cr::Array<u32> indices = mesh.Indices;
+		OptimizeMesh(inScene.Materials, mesh.SubMeshes, vertices, indices);
+#else
+		const cr::Array<Vertex>& vertices = mesh.Vertices;
+		const cr::Array<u32>& indices = mesh.Indices;
+#endif
+		gpu.VertexBuffer = Device.CreateBuffer({BufferType::eVERTEX, vertices.size() * sizeof(Vertex), vertices.data(), false, mesh.Name});
+		gpu.IndexBuffer = Device.CreateBuffer({BufferType::eINDEX, indices.size() * sizeof(u32), indices.data(), false, mesh.Name});
 		gpu.SubMeshes = mesh.SubMeshes;
 		Meshes.push_back(cr::Move(gpu));
 	}

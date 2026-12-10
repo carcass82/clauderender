@@ -113,6 +113,7 @@ You need:
   ```powershell
   & "$env:VCPKG_ROOT\vcpkg.exe" install --triplet x64-windows glm stb nlohmann-json imgui "sdl3[vulkan]" glfw3 glew opengl-registry egl-registry glslang spirv-tools spirv-headers spirv-cross
   ```
+- Optional: [meshoptimizer](https://github.com/zeux/meshoptimizer) (vcpkg `meshoptimizer`) reorders meshes for the raster kernels.
 - The [Vulkan SDK](https://vulkan.lunarg.com/) for `render_vk` and `render_vkpt` (headers, and the validation layer used by `--debug`).
 - The CUDA toolkit for `render_cudapt` (tested: 13.5).
 

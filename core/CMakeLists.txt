@@ -88,6 +88,10 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES ${CORE_SOURCES} ${CORE_HEADE
 target_include_directories(crcore PUBLIC include PRIVATE src)
 target_include_directories(crcore SYSTEM PRIVATE ${STB_INCLUDE_DIR})
 target_link_libraries(crcore PUBLIC glm::glm Threads::Threads ${CMAKE_DL_LIBS} PRIVATE nlohmann_json::nlohmann_json tinyobjloader tinygltf bcdec imgui::imgui)
+if(CR_MESHOPTIMIZER)
+    target_link_libraries(crcore PRIVATE meshoptimizer::meshoptimizer)
+    target_compile_definitions(crcore PRIVATE CR_HAVE_MESHOPTIMIZER)
+endif()
 target_compile_definitions(crcore
     PUBLIC
         CR_SHADER_DIR="${PROJECT_SOURCE_DIR}/shaders"
