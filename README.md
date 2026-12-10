@@ -26,7 +26,7 @@ Finally *ClaudeRender* tries to achieve the same rendering results for both rayt
 
 |![sponza](doc/img/sponza.jpg)|
 |:---:|
-|and how could a renderer not have the rendering of the Sponza model|
+|and what's a renderer without a render of the Sponza model?|
 
 *\*DamagedHelmet and Sponza models are not included in repository for licensing reasons, they can be downloaded with the `tools/assets/fetch_assets.py` script, i.e.:*
 `tools/assets/fetch_assets.py Sponza`
