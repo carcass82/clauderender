@@ -2,7 +2,21 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-`README.md` is detailed and current (build prerequisites, run options, scene format, per-kernel behaviour). Read it for specifics; this file only covers what you need to get oriented.
+This file covers what you need to get oriented. Details live in other files, read them when the task touches them:
+
+| File | Read it for |
+|---|---|
+| `README.md` | build prerequisites (vcpkg packages, Windows shell), run options, kernel list |
+| `doc/scenes.md` | scene JSON format, materials, textures, environment, tone mapping, debug views |
+| `doc/reference-comparison.md` | Mitsuba comparison, linear radiance output, expected results per scene |
+| `doc/extending.md` | adding a technique (app) or a plugin, conventions |
+| `.claude/rules/path-tracers.md` | integrator behaviour, `vkpt`/`dx12pt` specifics, parity baselines |
+| `.claude/rules/raster-kernels.md` | translucency, `vk`/`dx11`/`dx12`/`sw` internals, output baselines |
+| `.claude/rules/app-and-ui.md` | UI, scene switching, Stats timings |
+
+The rule files also load by themselves when you read files matching their `paths`. Keep `README.md` short and meant for people: put implementation notes and measurements in the rule files, user reference in `doc/`.
+
+Documentation has one home per fact: when behaviour changes, update that file.
 
 ## Build, test, run
 
@@ -17,12 +31,13 @@ ctest --test-dir build --output-on-failure
 - **Correctness check: every change must also compile with clang, on Windows too**, then pass `ctest`. Use a separate directory: `cmake -S . -B build/clang -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++` (Windows: `clang-cl` for both, plus the vcpkg flags). Add `-DCR_PCH=OFF` there: the precompiled header would hide a missing include. Clang does not replace GCC here: it accepts a member named like its type (`Viewport Viewport;`), which GCC rejects.
 - Outputs go to `build/bin/` (executables) and `build/bin/plugins/` (plugins); multi-config generators use `build/bin/<config>/`. An existing `build/` dir may use such a generator (Ninja Multi-Config, VS solution): then pass `--config` to the build and `-C` to ctest.
 - Configurations: `Debug`, `Development` (optimized + debug info, replaces `RelWithDebInfo`), `Release`.
-- Single test: `ctest --test-dir build -R <name>`. Tests: `spirv_interpreter` (`cr_spirv_test`, in `plugins/render/sw`), the image and `brdf` tests in `core/tests`, `hlsl_translation` (Windows) and `wrapper_containment` (`cmake/CheckWrappers.cmake`: wrappers and short number types).
+- Single test: `ctest --test-dir build -R <name>`. Tests: `spirv_interpreter` (`cr_spirv_test`, in `plugins/render/sw`), the image, `brdf`, `tonemap` and `scene_loader` tests in `core/tests`, `hlsl_translation` (Windows) and `wrapper_containment` (`cmake/CheckWrappers.cmake`: wrappers and short number types).
 - Pass `--noui` when comparing screenshots across kernels or commits: the UI panel is captured otherwise.
-- `--screenshot-hdr out.pfm` (swpt, cudapt) writes linear radiance; `tools/reference/run.py` compares it with Mitsuba 3 (needs its own venv, see README "Reference comparison"). Run it after changing the BRDF, sampling or light code of the path tracers: `metals_rough` differs by design (energy compensation), the other scenes must stay `ok`.
+- `--screenshot-hdr out.pfm` (the four path tracers) writes linear radiance; `tools/reference/run.py` compares it with Mitsuba 3 (needs its own venv, see `doc/reference-comparison.md`). Run it after changing the BRDF, sampling or light code of the path tracers: `metals_rough` differs by design (energy compensation), the other scenes must stay `ok`.
 - Run: `cr_viewer --scene assets/scenes/cornell.json --render <gl|vk|sw|dx11|dx12|swpt|cudapt|vkpt|dx12pt> [--window sdl3|glfw] [--frames N --screenshot out.png]`. `--list-plugins` and `--help` list options.
 - Plugins are toggled with `CR_BUILD_*` CMake options (autodetected from installed libs); the configure step prints which are enabled. Use `-DCR_BUILD_RENDER_CUDAPT=OFF` without a CUDA toolkit.
 - Style: see "Coding style" below. `.clang-format` (layout) and `.clang-tidy` (naming) are checked in; format new code with clang-format, and check naming with `clang-tidy -p <build dir> <file>` (the build writes `compile_commands.json`).
+- Performance: `--stats` prints load time, frame times and peak memory; `tools/perf/bench.ps1` runs a kernel/scene matrix and compares two runs (speed, memory, byte-identical images). See its header.
 - GLSL shaders are read from `shaders/glsl/` at runtime from the source tree, so shader edits need no rebuild.
 
 ## Architecture
@@ -63,5 +78,5 @@ Applies to all new and edited code. `.clang-tidy` enforces the naming rules (`re
 - Debug views (`cr::DebugView`, `core/include/cr/DebugView.h`) are written four times: the debug branch of `shaders/glsl/forward.frag`, `PtDebugColor` in `core/include/cr/PathTracing.h`, `shaders/glsl/pathtrace.rgen` and `shaders/hlsl/pathtrace.hlsl`: **change them together**; enum order = shader constants = `DebugViewNames()` order.
 - Tone mapping operators (`cr::ToneMapper`) are written three times: `core/include/cr/ToneMap.h`, `shaders/glsl/tonemap.glsl` (forward.frag, sky.frag, pathtrace.rgen) and `shaders/hlsl/pathtrace.hlsl`: **change them together**; enum order = shader constants = `ToneMapperNames()` order. The furnace and reference checks assume the default, Reinhard.
 - `assets/scenes/furnace.json` (white furnace: Lambert, white metal and rough glass spheres) must render uniform at 186/255 in the path tracers (judge at 1024 spp: the metal sphere is noisy).
-- Conventions on every kernel: OpenGL clip space (depth -1..1), render targets stored bottom-up, 256-byte aligned uniform buffer offsets. `gl_FragCoord.y` on the back buffer is not portable between GL and Vulkan.
+- Conventions on every kernel: OpenGL clip space (depth -1..1), render targets stored bottom-up, 256-byte aligned uniform buffer offsets (slots: the `ForwardRenderer::k*_SLOT` constants and `shaders/glsl/common.glsl`). `gl_FragCoord.y` on the back buffer is not portable between GL and Vulkan.
 - `external/` holds vendored deps (tinyobjloader, tinygltf, volk, VMA, bcdec); versions in `external/README.md`. `.hdr` files are marked binary in `.gitattributes`.

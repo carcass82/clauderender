@@ -5,7 +5,7 @@ set_property(GLOBAL PROPERTY CR_PLUGIN_TARGETS "")
 function(cr_set_warnings target)
     if(MSVC)
         # C4251/C4275: STL members of exported classes. Fine here, since everything is built
-        # with the same compiler (see "Adding a plugin" in README.md).
+        # with the same compiler (see "Adding a plugin" in doc/extending.md).
         # nvcc needs the standard preprocessor and does not inherit /utf-8; 1394 is its form of C4251.
         target_compile_options(${target} PRIVATE
             "$<$<COMPILE_LANGUAGE:CXX>:/W4;/wd4251;/wd4275>"

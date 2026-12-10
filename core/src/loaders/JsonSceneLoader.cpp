@@ -1,4 +1,4 @@
-// Loads the framework's JSON scene description (see README.md, "Scene files").
+// Loads the framework's JSON scene description (see doc/scenes.md).
 
 #include "cr/Log.h"
 #include "cr/Primitives.h"

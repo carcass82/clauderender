@@ -4,7 +4,7 @@
     run.py [--kernel cudapt] [--viewer build/bin/Development/cr_viewer.exe] [--scene asym metals ...] [--spp-ours 512] [--spp-ref 2048]
 
 Needs the venv of tools/reference (mitsuba, numpy). Writes PFMs and diff PNGs to tools/reference/out/.
-Scenes marked "informative" are modelling differences (see README, "Reference comparison"), not pass/fail.
+Scenes marked "informative" are modelling differences (see doc/reference-comparison.md), not pass/fail.
 """
 import argparse
 import os
